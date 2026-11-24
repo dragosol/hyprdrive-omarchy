@@ -63,6 +63,28 @@ namespace Hyprdrive::TextScale {
         return 1.F;
     }
 
+    // THE SEARCH RESULTS' OWN SIZE (#19, owner 2026-11-24): the results card
+    // under the pill -- its headings, rows, their descriptions, the preview
+    // pane and its key hints -- at a size of its own, MULTIPLIED with the text
+    // size above. Unlike that one it is not capped at 14/12: the card's rows,
+    // headings, gaps, pane and row budget are laid out at this factor too
+    // (SearchView.cpp, SearchBand.hpp), so the text never outgrows its rows.
+    // search:results_text_size is small, default, large, larger or custom
+    // (search:results_text_scale); anything else is default.
+    constexpr float RESULTS_MIN = 0.8F;
+    constexpr float RESULTS_MAX = 1.5F;
+    inline float resultsScale(const std::string& mode, float custom) {
+        if (mode == "small")
+            return 0.9F;
+        if (mode == "large")
+            return 1.15F;
+        if (mode == "larger")
+            return 1.3F;
+        if (mode == "custom")
+            return std::isfinite(custom) ? std::clamp(custom, RESULTS_MIN, RESULTS_MAX) : 1.F;
+        return 1.F;
+    }
+
     // A font size in px under `scale`; never below 1.
     inline int scaled(int fontSize, float scale) {
         return std::max(1, static_cast<int>(std::lround(static_cast<float>(fontSize) * scale)));

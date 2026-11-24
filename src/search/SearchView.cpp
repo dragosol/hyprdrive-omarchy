@@ -116,6 +116,7 @@ SSearchLayout layoutSearch(const SSearchLayoutInputs& IN, const std::vector<SSea
     // so the badge and the type follow the card transform for free.
     out.scale          = TRANSFORMSCALE;
     out.cardScale      = CARDSCALE;
+    out.bodyScale      = TRANSFORMSCALE * overviewResultsTextK();
     const float SCALE  = out.scale;
     const float BADGED = std::round(OVERVIEW_PILL_BADGEL * SCALE);
     const float PADL   = std::round(OVERVIEW_PILL_PADL * SCALE);
@@ -175,8 +176,10 @@ SSearchLayout layoutSearch(const SSearchLayoutInputs& IN, const std::vector<SSea
     if (out.selection >= sc<int>(RESULTS.size()))
         out.selection = sc<int>(RESULTS.size()) - 1;
 
-    // Inside the results everything is part of the rows: type factor.
-    const float UT         = UI.type;
+    // Inside the results everything is part of the rows: type factor, times
+    // the results' own text size -- the rows, headings, gaps and the pane grow
+    // with the text drawn in them (search:results_text_size).
+    const float UT         = overviewResultsT(MONITOR);
     const float PAD_L      = SEARCH_PAD_L * UT;
     const float DIV_GAPL   = SEARCH_DIV_GAPL * UT;
     const float MAX_SPANWL = overviewResultsSpanW(MONITOR);
@@ -523,6 +526,18 @@ bool searchHoverEasing() {
 }
 }
 
+// THE RESULTS' TEXT AS LAST DRAWN, per monitor, for `hyprdrive:debug search`
+// (tests/gates/search_results_text.sh): every heading, row name, description
+// and preview line with the box it was drawn in -- which is what "a heading
+// meets its first row" and "the preview loses lines" are measured from.
+namespace {
+    struct SBodyNote {
+        char kind = 'r'; // h heading, r row name, d description, i preview line
+        CBox box, in;    // the text, and the box it must stay inside
+    };
+    std::unordered_map<MONITORID, std::vector<SBodyNote>> g_bodyNotes;
+}
+
 void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool resultsLit, int part) {
     if (!L.drawable)
         return;
@@ -593,6 +608,10 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
     }
 
     if (DRAWBODY) {
+    // The results card: at its own text size (SSearchLayout::bodyScale).
+    const float BSCALE = L.bodyScale;
+    auto&       NOTES  = g_bodyNotes[L.monitorId];
+    NOTES.clear();
     if (L.containerBox.width > 1.F) {
         OverviewRender::themePlate(L.containerBox, roundFor(L.containerBox), POWER, FADE, true, resultsLit, Hyprdrive::BorderFade::key("search-results", renderMonitorId()));
 
@@ -616,38 +635,38 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
         // Glyph, headword, source -- and on the right, what Enter does.
         const char* GLYPH  = L.tool.kind == 1 ? "\uf02d" : "\uf1ab"; // book / language
         float       headX  = HEAD.x;
-        if (const auto GTEX = OverviewRender::text(GLYPH, ACCENT, std::max(1, sc<int>(std::round(20.F * SCALE))), false, "JetBrainsMono Nerd Font", 0); GTEX && GTEX->ok()) {
+        if (const auto GTEX = OverviewRender::text(GLYPH, ACCENT, std::max(1, sc<int>(std::round(20.F * BSCALE))), false, "JetBrainsMono Nerd Font", 0); GTEX && GTEX->ok()) {
             CBox g{HEAD.x, HEAD.y + std::round((HEAD.height - sc<float>(GTEX->m_size.y)) / 2.F), sc<float>(GTEX->m_size.x), sc<float>(GTEX->m_size.y)};
             ADDTEX(GTEX, g.round());
-            headX += sc<float>(GTEX->m_size.x) + std::round(12.F * SCALE);
+            headX += sc<float>(GTEX->m_size.x) + std::round(12.F * BSCALE);
         }
 
         float hintW = 0.F;
         if (!L.tool.entries.empty() && !L.tool.entries.front().status) {
-            if (const auto HINT = OverviewRender::text("\u21b5  copy", MUTED, std::max(1, sc<int>(std::round(11.F * SCALE))), false, "", 0, 500); HINT && HINT->ok()) {
+            if (const auto HINT = OverviewRender::text("\u21b5  copy", MUTED, std::max(1, sc<int>(std::round(11.F * BSCALE))), false, "", 0, 500); HINT && HINT->ok()) {
                 CBox h{HEAD.x + HEAD.width - sc<float>(HINT->m_size.x), HEAD.y + std::round((HEAD.height - sc<float>(HINT->m_size.y)) / 2.F), sc<float>(HINT->m_size.x),
                        sc<float>(HINT->m_size.y)};
                 ADDTEX(HINT, h.round());
-                hintW = sc<float>(HINT->m_size.x) + std::round(16.F * SCALE);
+                hintW = sc<float>(HINT->m_size.x) + std::round(16.F * BSCALE);
             }
         }
 
         const int  TITLEW = std::max(1, sc<int>(HEAD.x + HEAD.width - hintW - headX));
-        const auto TITLE  = OverviewRender::text(L.tool.title, FGCOL, std::max(1, sc<int>(std::round(18.F * SCALE))), false, "", TITLEW, 600);
-        const auto SUB    = OverviewRender::text(L.tool.subtitle, MUTED, std::max(1, sc<int>(std::round(11.F * SCALE))), false, "", TITLEW, 500);
+        const auto TITLE  = OverviewRender::text(L.tool.title, FGCOL, std::max(1, sc<int>(std::round(18.F * BSCALE))), false, "", TITLEW, 600);
+        const auto SUB    = OverviewRender::text(L.tool.subtitle, MUTED, std::max(1, sc<int>(std::round(11.F * BSCALE))), false, "", TITLEW, 500);
         const float TH    = TITLE && TITLE->ok() ? sc<float>(TITLE->m_size.y) : 0.F;
         const float SH    = SUB && SUB->ok() ? sc<float>(SUB->m_size.y) : 0.F;
-        float       ty    = HEAD.y + std::round((HEAD.height - TH - SH - (SH > 0 ? 2.F * SCALE : 0.F)) / 2.F);
+        float       ty    = HEAD.y + std::round((HEAD.height - TH - SH - (SH > 0 ? 2.F * BSCALE : 0.F)) / 2.F);
         if (TH > 0) {
             ADDTEX(TITLE, CBox{headX, ty, sc<float>(TITLE->m_size.x), TH}.round());
-            ty += TH + 2.F * SCALE;
+            ty += TH + 2.F * BSCALE;
         }
         if (SH > 0)
             ADDTEX(SUB, CBox{headX, ty, sc<float>(SUB->m_size.x), SH}.round());
 
         // The entries.
-        const float TAGW   = L.tool.kind == 1 ? std::round(92.F * SCALE) : std::round(52.F * SCALE);
-        const float ROWPAD = std::round(10.F * SCALE);
+        const float TAGW   = L.tool.kind == 1 ? std::round(92.F * BSCALE) : std::round(52.F * BSCALE);
+        const float ROWPAD = std::round(10.F * BSCALE);
         for (const auto& E : L.tool.entries) {
             const CBox& ROW = L.hits[E.hit].box;
 
@@ -661,7 +680,7 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
             }
 
             if (E.status) {
-                if (const auto ST = OverviewRender::text(E.text, MUTED, std::max(1, sc<int>(std::round(13.F * SCALE))), false, "", sc<int>(ROW.width - 2.F * ROWPAD), 500);
+                if (const auto ST = OverviewRender::text(E.text, MUTED, std::max(1, sc<int>(std::round(13.F * BSCALE))), false, "", sc<int>(ROW.width - 2.F * ROWPAD), 500);
                     ST && ST->ok())
                     ADDTEX(ST, CBox{ROW.x + ROWPAD, ROW.y + std::round((ROW.height - sc<float>(ST->m_size.y)) / 2.F), sc<float>(ST->m_size.x), sc<float>(ST->m_size.y)}.round());
                 continue;
@@ -671,18 +690,18 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
             const int   TEXTW = std::max(16, sc<int>(ROW.x + ROW.width - ROWPAD - TEXTX));
 
             if (!E.tag.empty()) {
-                if (const auto TG = OverviewRender::text(E.tag, E.selected ? FGCOL : HEADCO, std::max(1, sc<int>(std::round(10.F * SCALE))), false, "", sc<int>(TAGW - ROWPAD), 600);
+                if (const auto TG = OverviewRender::text(E.tag, E.selected ? FGCOL : HEADCO, std::max(1, sc<int>(std::round(10.F * BSCALE))), false, "", sc<int>(TAGW - ROWPAD), 600);
                     TG && TG->ok())
-                    ADDTEX(TG, CBox{ROW.x + ROWPAD, ROW.y + std::round(8.F * SCALE), sc<float>(TG->m_size.x), sc<float>(TG->m_size.y)}.round());
+                    ADDTEX(TG, CBox{ROW.x + ROWPAD, ROW.y + std::round(8.F * BSCALE), sc<float>(TG->m_size.x), sc<float>(TG->m_size.y)}.round());
             }
 
-            const int   TEXTPX = std::max(1, sc<int>(std::round(14.F * SCALE)));
-            const int   EXPX   = std::max(1, sc<int>(std::round(11.F * SCALE)));
+            const int   TEXTPX = std::max(1, sc<int>(std::round(14.F * BSCALE)));
+            const int   EXPX   = std::max(1, sc<int>(std::round(11.F * BSCALE)));
             const auto  EX     = E.example.empty() ? SP<Render::ITexture>{} :
                                                      OverviewRender::text("\u201c" + E.example + "\u201d", MUTED, EXPX, true, "", TEXTW, 400);
             const float EXH    = EX && EX->ok() ? sc<float>(EX->m_size.y) : 0.F;
             // The text wraps into whatever the example leaves of the row.
-            const int   MAXH   = std::max(1, sc<int>(ROW.height - 2.F * std::round(5.F * SCALE) - EXH));
+            const int   MAXH   = std::max(1, sc<int>(ROW.height - 2.F * std::round(5.F * BSCALE) - EXH));
             if (const auto TX = OverviewRender::textWrapped(E.text, FGCOL, TEXTPX, std::max(16, ((TEXTW + 15) / 16) * 16), MAXH, false, "", 400); TX && TX->ok()) {
                 const float TXH = sc<float>(TX->m_size.y);
                 const float TOP = ROW.y + std::round((ROW.height - TXH - EXH) / 2.F);
@@ -697,26 +716,27 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
         texFade = FADE * CARD.alpha;
 
         // Header at top of column
-        const float PADL       = std::round(8.F * SCALE);
+        const float PADL       = std::round(8.F * BSCALE);
         float       headIndent = PADL;
 
         const auto  HEADICON   = OverviewRender::appIcon(CARD.icon);
-        const float HEAD_ICOND = std::round(16.F * SCALE);
+        const float HEAD_ICOND = std::round(16.F * BSCALE);
         if (HEADICON && HEADICON->ok()) {
-            CBox iconBox{CARD.box.x + headIndent, CARD.box.y + PADL + std::round((18.F * SCALE - HEAD_ICOND) / 2.F), HEAD_ICOND, HEAD_ICOND};
+            CBox iconBox{CARD.box.x + headIndent, CARD.box.y + PADL + std::round((18.F * BSCALE - HEAD_ICOND) / 2.F), HEAD_ICOND, HEAD_ICOND};
             ADDTEX(HEADICON, iconBox.round());
-            headIndent += HEAD_ICOND + std::round(8.F * SCALE);
+            headIndent += HEAD_ICOND + std::round(8.F * BSCALE);
         }
 
-        const int  HEADPX  = std::max(1, sc<int>(std::round(12.F * SCALE)));
+        const int  HEADPX  = std::max(1, sc<int>(std::round(12.F * BSCALE)));
         const auto HEADTEX = OverviewRender::text(CARD.title, Hyprdrive::Config::themeHeading(), HEADPX, false, "", std::max(1, sc<int>(CARD.box.width - headIndent - PADL)), 600);
         if (HEADTEX && HEADTEX->ok()) {
             CBox headText{CARD.box.x + headIndent, CARD.box.y + PADL, sc<float>(HEADTEX->m_size.x), sc<float>(HEADTEX->m_size.y)};
             ADDTEX(HEADTEX, headText.round());
+            NOTES.push_back({'h', headText, CARD.box});
         }
 
         if (CARD.more > 0) {
-            const int   MOREPX  = std::max(1, sc<int>(std::round(11.F * SCALE)));
+            const int   MOREPX  = std::max(1, sc<int>(std::round(11.F * BSCALE)));
             std::string moreStr = "+" + std::to_string(CARD.more);
             const auto  MORETEX = OverviewRender::text(moreStr, Hyprdrive::Config::themeMutedText(), MOREPX, false, "", 100, 500);
             if (MORETEX && MORETEX->ok()) {
@@ -731,7 +751,7 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
             const float LIT = searchLit(L.hits[ITEM.hit].index);
             // The lift: ITEMSHIFT to the right, ITEMGROW about the content's
             // own centre line (GROWBOX), the fill fading in under it.
-            const float ITEMSHIFT = std::round(4.F * SCALE * LIT);
+            const float ITEMSHIFT = std::round(4.F * BSCALE * LIT);
             const float ITEMGROW  = 1.F + 0.035F * LIT;
             const auto  GROWBOX   = [&](CBox b) {
                 const double CY = b.y + b.height / 2.0;
@@ -752,29 +772,29 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
                 g_pHyprRenderer->addPassElement(makeUnique<CRectPassElement>(sel));
             }
 
-            const float ROWPAD     = std::round(6.F * SCALE);
+            const float ROWPAD     = std::round(6.F * BSCALE);
             float       textIndent = ROWPAD;
 
-            const float ICOND = std::round(18.F * SCALE);
+            const float ICOND = std::round(18.F * BSCALE);
             if (SearchBackend::isGlyphIcon(ITEM.icon)) {
-                const int         GLYPHPX = std::max(1, sc<int>(std::round(16.F * SCALE)));
+                const int         GLYPHPX = std::max(1, sc<int>(std::round(16.F * BSCALE)));
                 const std::string FAMILY  = ITEM.iconFont.empty() ? "JetBrainsMono Nerd Font" : ITEM.iconFont;
                 const auto        GLYPHTEX =
                     OverviewRender::text(ITEM.icon, ITEM.selected ? Hyprdrive::Config::themeSelectedText() : Hyprdrive::Config::themeForeground(), GLYPHPX, false,
-                                         FAMILY, sc<int>(ICOND + std::round(8.F * SCALE)), 400);
+                                         FAMILY, sc<int>(ICOND + std::round(8.F * BSCALE)), 400);
                 if (GLYPHTEX && GLYPHTEX->ok()) {
                     CBox glyphBox{ROW.x + ROWPAD, ROW.y + std::round((ROW.height - sc<float>(GLYPHTEX->m_size.y)) / 2.F), sc<float>(GLYPHTEX->m_size.x),
                                   sc<float>(GLYPHTEX->m_size.y)};
                     ADDTEX(GLYPHTEX, GROWBOX(glyphBox));
-                    textIndent += std::max(ICOND, sc<float>(GLYPHTEX->m_size.x)) + std::round(8.F * SCALE);
+                    textIndent += std::max(ICOND, sc<float>(GLYPHTEX->m_size.x)) + std::round(8.F * BSCALE);
                 }
             } else if (const auto ICONTEX = OverviewRender::appIcon(ITEM.icon); ICONTEX && ICONTEX->ok()) {
                 CBox iconBox{ROW.x + ROWPAD, ROW.y + std::round((ROW.height - ICOND) / 2.F), ICOND, ICOND};
                 ADDTEX(ICONTEX, GROWBOX(iconBox));
-                textIndent += ICOND + std::round(8.F * SCALE);
+                textIndent += ICOND + std::round(8.F * BSCALE);
             }
 
-            const int  ROWPX  = std::max(1, sc<int>(std::round(13.F * SCALE)));
+            const int  ROWPX  = std::max(1, sc<int>(std::round(13.F * BSCALE)));
             const auto FG     = ITEM.selected ? Hyprdrive::Config::themeSelectedText() : Hyprdrive::Config::themeForeground();
             const auto ROWTEX = OverviewRender::text(ITEM.name, FG, ROWPX, false, "", std::max(1, sc<int>(ROW.width - textIndent) - sc<int>(ROWPAD)), 500);
             if (ROWTEX && ROWTEX->ok()) {
@@ -782,17 +802,19 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
                 // The icon grew by (ITEMGROW - 1) of its width: the name moves
                 // over with it, so the two do not touch.
                 ADDTEX(ROWTEX, GROWBOX(CBox{rowText.x + ICOND * (ITEMGROW - 1.F), rowText.y, rowText.width, rowText.height}));
+                NOTES.push_back({'r', rowText, ROW});
 
                 if (!ITEM.description.empty()) {
-                    const float DESCX = rowText.x + rowText.width + std::round(8.F * SCALE);
+                    const float DESCX = rowText.x + rowText.width + std::round(8.F * BSCALE);
                     const int   DESCW = sc<int>((ROW.x + ROW.width - ROWPAD) - DESCX);
-                    if (DESCW > sc<int>(std::round(24.F * SCALE))) {
+                    if (DESCW > sc<int>(std::round(24.F * BSCALE))) {
                         const auto DESCFG = ITEM.selected ? FG : Hyprdrive::Config::themeMutedText();
-                        const int  DESCPX = std::max(1, sc<int>(std::round(11.F * SCALE)));
+                        const int  DESCPX = std::max(1, sc<int>(std::round(11.F * BSCALE)));
                         if (const auto DESCTEX = OverviewRender::text(ITEM.description, DESCFG, DESCPX, false, "", DESCW); DESCTEX && DESCTEX->ok()) {
                             CBox descText{DESCX, ROW.y + std::round((ROW.height - sc<float>(DESCTEX->m_size.y)) / 2.F), sc<float>(DESCTEX->m_size.x), sc<float>(DESCTEX->m_size.y)};
                             // Past the grown name, on the same lift.
                             ADDTEX(DESCTEX, GROWBOX(CBox{descText.x + ICOND * (ITEMGROW - 1.F) + rowText.width * (ITEMGROW - 1.F), descText.y, descText.width, descText.height}));
+                            NOTES.push_back({'d', descText, ROW});
                         }
                     }
                 }
@@ -800,10 +822,10 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
         }
 
         if (CARD.items.empty()) {
-            const int  EMPTYPX  = std::max(1, sc<int>(std::round(12.F * SCALE)));
+            const int  EMPTYPX  = std::max(1, sc<int>(std::round(12.F * BSCALE)));
             const auto EMPTYTEX = OverviewRender::text(CARD.emptyHint.empty() ? "No items" : CARD.emptyHint, Hyprdrive::Config::themeMutedText(), EMPTYPX, false, "", sc<int>(CARD.box.width - PADL * 2.F), 400);
             if (EMPTYTEX && EMPTYTEX->ok()) {
-                CBox emptyBox{CARD.box.x + PADL, CARD.box.y + PADL + std::round(30.F * SCALE), sc<float>(EMPTYTEX->m_size.x), sc<float>(EMPTYTEX->m_size.y)};
+                CBox emptyBox{CARD.box.x + PADL, CARD.box.y + PADL + std::round(30.F * BSCALE), sc<float>(EMPTYTEX->m_size.x), sc<float>(EMPTYTEX->m_size.y)};
                 ADDTEX(EMPTYTEX, emptyBox.round());
             }
         }
@@ -813,8 +835,8 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
     if (L.inspector.visible) {
         texFade = FADE * L.inspector.alpha;
         const CBox& IBOX = L.inspector.box;
-        const float PADL  = std::round(14.F * SCALE);
-        const float ICOND = std::round(48.F * SCALE);
+        const float PADL  = std::round(14.F * BSCALE);
+        const float ICOND = std::round(48.F * BSCALE);
         const float CLIPB = IBOX.y + IBOX.height - PADL;
 
         const auto ADDINSP = [&](const SP<Render::ITexture>& tex, CBox box) {
@@ -833,7 +855,7 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
             CBox iconBox{IBOX.x + PADL, IBOX.y + PADL, ICOND, ICOND};
             ADDINSP(ICONTEX, iconBox.round());
         } else if (!L.inspector.icon.empty()) {
-            const int  GLYPHPX = std::max(1, sc<int>(std::round(28.F * SCALE)));
+            const int  GLYPHPX = std::max(1, sc<int>(std::round(28.F * BSCALE)));
             const auto GLYPHTEX = OverviewRender::text(L.inspector.icon, Hyprdrive::Config::themeHeading(), GLYPHPX, false, "", sc<int>(ICOND), 400);
             if (GLYPHTEX && GLYPHTEX->ok()) {
                 CBox glyphBox{IBOX.x + PADL, IBOX.y + PADL, sc<float>(GLYPHTEX->m_size.x), sc<float>(GLYPHTEX->m_size.y)};
@@ -842,7 +864,7 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
         }
 
         float textY = IBOX.y + PADL;
-        const float TEXTX = IBOX.x + PADL + ICOND + std::round(12.F * SCALE);
+        const float TEXTX = IBOX.x + PADL + ICOND + std::round(12.F * BSCALE);
         const int   TEXTW = std::max(1, sc<int>(IBOX.width - (TEXTX - IBOX.x) - PADL));
         const int   FULLW = std::max(1, sc<int>(IBOX.width - (PADL * 2.F)));
 
@@ -855,21 +877,22 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
                 return;
             CBox box{x, textY, sc<float>(TEX->m_size.x), sc<float>(TEX->m_size.y)};
             ADDINSP(TEX, box.round());
+            NOTES.push_back({'i', box, IBOX});
             textY += sc<float>(TEX->m_size.y) + gapAfter;
         };
 
         if (!L.inspector.category.empty()) {
             auto catCol = Hyprdrive::Config::themeHeading();
-            paintWrap(L.inspector.category, catCol, std::max(1, sc<int>(std::round(10.F * SCALE))), 600, TEXTX, TEXTW, sc<int>(18.F * SCALE), std::round(3.F * SCALE));
+            paintWrap(L.inspector.category, catCol, std::max(1, sc<int>(std::round(10.F * BSCALE))), 600, TEXTX, TEXTW, sc<int>(18.F * BSCALE), std::round(3.F * BSCALE));
         }
         if (!L.inspector.status.empty()) {
             const auto STCOL = L.inspector.running ? Hyprdrive::Config::themeHeading() : Hyprdrive::Config::themeMutedText();
-            paintWrap(L.inspector.status, STCOL, std::max(1, sc<int>(std::round(11.F * SCALE))), 600, TEXTX, TEXTW, sc<int>(18.F * SCALE), std::round(3.F * SCALE));
+            paintWrap(L.inspector.status, STCOL, std::max(1, sc<int>(std::round(11.F * BSCALE))), 600, TEXTX, TEXTW, sc<int>(18.F * BSCALE), std::round(3.F * BSCALE));
         }
-        paintWrap(L.inspector.title, Hyprdrive::Config::themeForeground(), std::max(1, sc<int>(std::round(15.F * SCALE))), 600, TEXTX, TEXTW, sc<int>(40.F * SCALE),
-                  std::round(4.F * SCALE));
+        paintWrap(L.inspector.title, Hyprdrive::Config::themeForeground(), std::max(1, sc<int>(std::round(15.F * BSCALE))), 600, TEXTX, TEXTW, sc<int>(40.F * BSCALE),
+                  std::round(4.F * BSCALE));
 
-        textY = std::max(textY, sc<float>(IBOX.y + PADL + ICOND)) + std::round(10.F * SCALE);
+        textY = std::max(textY, sc<float>(IBOX.y + PADL + ICOND)) + std::round(10.F * BSCALE);
 
         // THE SUBTITLE GETS WHAT THE CARD HAS LEFT (user, 2026-09-24: "wrap
         // needs to scale with panel size"). A fixed line budget cut a definition
@@ -878,9 +901,9 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
         // between the header and them -- a tall card shows the whole answer, a
         // short one ellipsizes on the last line that fits.
         const auto DETCOL  = Hyprdrive::Config::themeMutedText();
-        const int  DETPX   = std::max(1, sc<int>(std::round(11.F * SCALE)));
-        const int  DET3PX  = std::max(1, sc<int>(std::round(10.F * SCALE)));
-        const int  HINTPX  = std::max(1, sc<int>(std::round(11.F * SCALE)));
+        const int  DETPX   = std::max(1, sc<int>(std::round(11.F * BSCALE)));
+        const int  DET3PX  = std::max(1, sc<int>(std::round(10.F * BSCALE)));
+        const int  HINTPX  = std::max(1, sc<int>(std::round(11.F * BSCALE)));
         const auto HINTCOL = Hyprdrive::Config::themeMutedText();
         const int  WRAPW   = std::max(16, ((FULLW + 15) / 16) * 16);
         const auto measure = [&](const std::string& str, const CHyprColor& col, int px, int weight, int maxH, float gapAfter) -> float {
@@ -889,34 +912,34 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
             const auto TEX = OverviewRender::textWrapped(str, col, px, WRAPW, maxH, false, "", weight);
             return (TEX && TEX->ok()) ? sc<float>(TEX->m_size.y) + gapAfter : 0.F;
         };
-        const int DET1H = sc<int>(40.F * SCALE), DET2H = sc<int>(44.F * SCALE), DET3H = sc<int>(36.F * SCALE), HINTH = sc<int>(36.F * SCALE);
-        const float BELOW = measure(L.inspector.detail1, DETCOL, DETPX, 400, DET1H, std::round(6.F * SCALE)) +
-            measure(L.inspector.detail2, DETCOL, DETPX, 400, DET2H, std::round(6.F * SCALE)) + measure(L.inspector.detail3, DETCOL, DET3PX, 400, DET3H, std::round(8.F * SCALE)) +
-            measure(L.inspector.shortcutHint2, HINTCOL, HINTPX, 500, HINTH, std::round(4.F * SCALE)) +
-            measure(L.inspector.shortcutHint, HINTCOL, HINTPX, 500, HINTH, std::round(4.F * SCALE)) + std::round(16.F * SCALE);
-        const int SUBH = std::max(sc<int>(48.F * SCALE), sc<int>(CLIPB - textY - BELOW));
+        const int DET1H = sc<int>(40.F * BSCALE), DET2H = sc<int>(44.F * BSCALE), DET3H = sc<int>(36.F * BSCALE), HINTH = sc<int>(36.F * BSCALE);
+        const float BELOW = measure(L.inspector.detail1, DETCOL, DETPX, 400, DET1H, std::round(6.F * BSCALE)) +
+            measure(L.inspector.detail2, DETCOL, DETPX, 400, DET2H, std::round(6.F * BSCALE)) + measure(L.inspector.detail3, DETCOL, DET3PX, 400, DET3H, std::round(8.F * BSCALE)) +
+            measure(L.inspector.shortcutHint2, HINTCOL, HINTPX, 500, HINTH, std::round(4.F * BSCALE)) +
+            measure(L.inspector.shortcutHint, HINTCOL, HINTPX, 500, HINTH, std::round(4.F * BSCALE)) + std::round(16.F * BSCALE);
+        const int SUBH = std::max(sc<int>(48.F * BSCALE), sc<int>(CLIPB - textY - BELOW));
 
-        paintWrap(L.inspector.subtitle, Hyprdrive::Config::themeMutedText(), std::max(1, sc<int>(std::round(12.F * SCALE))), 400, IBOX.x + PADL, FULLW, SUBH,
-                  std::round(8.F * SCALE));
-        paintWrap(L.inspector.detail1, DETCOL, DETPX, 400, IBOX.x + PADL, FULLW, DET1H, std::round(6.F * SCALE));
-        paintWrap(L.inspector.detail2, DETCOL, DETPX, 400, IBOX.x + PADL, FULLW, DET2H, std::round(6.F * SCALE));
-        paintWrap(L.inspector.detail3, DETCOL, DET3PX, 400, IBOX.x + PADL, FULLW, DET3H, std::round(8.F * SCALE));
+        paintWrap(L.inspector.subtitle, Hyprdrive::Config::themeMutedText(), std::max(1, sc<int>(std::round(12.F * BSCALE))), 400, IBOX.x + PADL, FULLW, SUBH,
+                  std::round(8.F * BSCALE));
+        paintWrap(L.inspector.detail1, DETCOL, DETPX, 400, IBOX.x + PADL, FULLW, DET1H, std::round(6.F * BSCALE));
+        paintWrap(L.inspector.detail2, DETCOL, DETPX, 400, IBOX.x + PADL, FULLW, DET2H, std::round(6.F * BSCALE));
+        paintWrap(L.inspector.detail3, DETCOL, DET3PX, 400, IBOX.x + PADL, FULLW, DET3H, std::round(8.F * BSCALE));
 
         float hintY = CLIPB;
         const auto measureHint = [&](const std::string& s) -> float {
             if (s.empty())
                 return 0.F;
             const int W = std::max(16, ((FULLW + 15) / 16) * 16);
-            const auto TEX = OverviewRender::textWrapped(s, HINTCOL, HINTPX, W, sc<int>(36.F * SCALE), false, "", 500);
-            return (TEX && TEX->ok()) ? sc<float>(TEX->m_size.y) + std::round(4.F * SCALE) : 0.F;
+            const auto TEX = OverviewRender::textWrapped(s, HINTCOL, HINTPX, W, sc<int>(36.F * BSCALE), false, "", 500);
+            return (TEX && TEX->ok()) ? sc<float>(TEX->m_size.y) + std::round(4.F * BSCALE) : 0.F;
         };
         hintY -= measureHint(L.inspector.shortcutHint2);
         hintY -= measureHint(L.inspector.shortcutHint);
-        if (hintY > textY + std::round(8.F * SCALE))
+        if (hintY > textY + std::round(8.F * BSCALE))
             textY = hintY;
 
-        paintWrap(L.inspector.shortcutHint, HINTCOL, HINTPX, 500, IBOX.x + PADL, FULLW, sc<int>(36.F * SCALE), std::round(4.F * SCALE));
-        paintWrap(L.inspector.shortcutHint2, HINTCOL, HINTPX, 500, IBOX.x + PADL, FULLW, sc<int>(36.F * SCALE), 0.F);
+        paintWrap(L.inspector.shortcutHint, HINTCOL, HINTPX, 500, IBOX.x + PADL, FULLW, sc<int>(36.F * BSCALE), std::round(4.F * BSCALE));
+        paintWrap(L.inspector.shortcutHint2, HINTCOL, HINTPX, 500, IBOX.x + PADL, FULLW, sc<int>(36.F * BSCALE), 0.F);
     }
     } // DRAWBODY
 
@@ -1285,6 +1308,12 @@ std::string COverview::searchReport() const {
         out += std::format(" ui={:.3f},{:.3f}", UI.layout, UI.type);
         const CBox TIP = stripTip.text.empty() ? CBox{} : OverviewRender::labelPillBox(MON, stripTip.text, stripTip.cx, stripTip.bottom, MON->m_scale, UI.type);
         out += TIP.width > 0 ? std::format(" tip={:.0f},{:.0f},{:.0f},{:.0f}", TIP.x, TIP.y, TIP.width, TIP.height) : std::string{" tip=none"};
+    }
+    out += std::format(" rk={:.3f}", overviewResultsTextK());
+    if (const auto N = g_bodyNotes.find(searchMonitorId()); N != g_bodyNotes.end()) {
+        for (const auto& T : N->second)
+            out += std::format("\n    text {} box {:.0f},{:.0f},{:.0f},{:.0f} in {:.0f},{:.0f},{:.0f},{:.0f}", T.kind, T.box.x, T.box.y, T.box.width, T.box.height, T.in.x, T.in.y,
+                               T.in.width, T.in.height);
     }
     for (size_t i = 0; i < L.hits.size() && i < 16; ++i) {
         const auto& H = L.hits[i];

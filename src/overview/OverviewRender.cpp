@@ -475,6 +475,7 @@ namespace {
         for (const auto& M : State::monitorState()->monitors())
             if (M)
                 key += std::format("|{}", M->m_scale);
+        key += std::format("|{}", Hyprdrive::Config::getSearchResultsTextScale()); // the results' own text size
         return key;
     }
 
@@ -493,7 +494,10 @@ namespace {
         // Popped from the back: push in REVERSE priority.
         const auto HEADING = Hyprdrive::Config::themeHeading();
         const auto& ITEMS  = warmSearchItems();
-        for (const float S : scales) {
+        // The results card is drawn at its own text size (search:results_text_size).
+        const float RK = Hyprdrive::Config::getSearchResultsTextScale();
+        for (const float PILLS : scales) {
+            const float S = PILLS * RK;
             for (const auto& E : AppSearch::inventory())
                 g_warmTexts.push_back({E.name, FG, px(13.F, S), 500}); // drawSearch's card rows
             for (const auto& I : ITEMS)

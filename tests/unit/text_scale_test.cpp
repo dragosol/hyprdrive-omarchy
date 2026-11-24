@@ -33,6 +33,11 @@ int main() {
     check(near(fromShellToml("[font]\nbase-size = 0\n"), 1.F), "zero: 1");
     check(near(fromShellToml("[font]\nbase-size = -4\n"), 1.F), "negative: 1");
     check(scaled(15, 10.F / 12.F) == 13 && scaled(12, 1.F) == 12 && scaled(1, 0.5F) == 1 && scaled(16, 1.5F) == 24, "sizes round, never below 1");
+    check(resultsScale("default", 1.4F) == 1.F && resultsScale("", 1.4F) == 1.F && resultsScale("huge", 1.4F) == 1.F, "results: default (and anything unknown) is exactly 1");
+    check(near(resultsScale("small", 1.F), 0.9F) && near(resultsScale("large", 1.F), 1.15F) && near(resultsScale("larger", 1.F), 1.3F), "results: the presets");
+    check(near(resultsScale("custom", 1.25F), 1.25F) && near(resultsScale("custom", 3.F), RESULTS_MAX) && near(resultsScale("custom", 0.1F), RESULTS_MIN),
+          "results: custom, clamped to 0.8-1.5");
+    check(resultsScale("custom", NAN) == 1.F, "results: a custom that is not a number is 1");
     std::printf("text_scale_test: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -45,7 +45,7 @@ Search::SFrameRows Search::frameRows(CSession& S, PHLMONITOR monitor, MONITORID 
     float      toolRowsHL = -1.F;
     if (PANEL && TOOLPANE) {
         const float SPAN = overviewResultsSpanW(monitor);
-        const float UT   = overviewUiT(monitor); // the rows are type (UiScale.hpp)
+        const float UT   = overviewResultsT(monitor); // the rows are type (UiScale.hpp), at the results' own size
         toolRowsHL       = 0.F;
         for (const auto& ROW : RESULTS)
             toolRowsHL += overviewToolRowHL(ROW, SPAN, UT) + OVERVIEW_TOOL_GAPL * UT;

@@ -1,5 +1,6 @@
 #include "ConfigParts.hpp"
 #include "MotionClock.hpp"
+#include "TextScale.hpp"
 #include "UiScale.hpp"
 using namespace ConfigDetail;
 
@@ -137,6 +138,15 @@ static void registerConfigValuesFor() {
                                     Hyprlang::STRING{"default"}));
     addKey(makeShared<CFloatValue>(KEY("general:text_scale"), "the text size used when general:text_size is custom; 1 = Hyprdrive's own sizes", 1.F,
                                    SFloatValueOptions{.min = 0.7F, .max = 1.15F}));
+    // THE SEARCH RESULTS' TEXT SIZE (TextScale::resultsScale; #19, owner
+    // 2026-11-24). The results card only, never the pill; it multiplies with
+    // general:text_size, and the card's rows grow with it.
+    addKey(makeShared<CStringValue>(KEY("search:results_text_size"),
+                                    "the text size of the overview search's results (not the search pill), times general:text_size: small (90%), default (100%), large "
+                                    "(115%), larger (130%) or custom (search:results_text_scale); the rows and the preview pane grow with it",
+                                    Hyprlang::STRING{"default"}));
+    addKey(makeShared<CFloatValue>(KEY("search:results_text_scale"), "the search results' text size when search:results_text_size is custom; 1 = the default size",
+                                   1.F, SFloatValueOptions{.min = 0.8F, .max = 1.5F}));
     addKey(makeShared<CBoolValue>(KEY("general:open_tiled"),
                                   "windows float only when you float them: a window the app opens floating (a dialog, a fixed-size window, Wine and Proton's too) is "
                                   "tiled, on every desktop -- Mosaic desktops always do this; float rules, the hyprdrive-float tag, splash screens and tool palettes "
@@ -853,6 +863,12 @@ int getStripGap() {
 float getUiScale() {
     static auto& VAL = valueRef<std::string>("plugin:hyprdrive:ui_scale");
     return Hyprdrive::UiScale::parse(*VAL);
+}
+
+float getSearchResultsTextScale() {
+    static auto& MODE = valueRef<std::string>("plugin:hyprdrive:search:results_text_size");
+    static auto& OWN  = valueRef<Hyprlang::FLOAT>("plugin:hyprdrive:search:results_text_scale");
+    return Hyprdrive::TextScale::resultsScale(*MODE, sc<float>(*OWN));
 }
 
 float getDragMiniScale() {
