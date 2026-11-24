@@ -327,6 +327,7 @@ std::string   getSearchTranslateEndpoint();
 std::string   getSearchTranslateTarget();
 int           getStripGap();
 float         getUiScale(); // plugin:hyprdrive:ui_scale: UiScale::AUTO or the pinned factor
+float         getSearchResultsTextScale(); // search:results_text_size (+ _scale): the results card's own text factor, 1 by default
 bool          getTapSuper();
 int           getTapSuperTimeoutMs();
 ::Config::CCssGapData getCssGapData(const std::string& name);

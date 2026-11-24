@@ -90,9 +90,18 @@ namespace Hyprdrive::UiScale {
         return f;
     }
 
-    // min(360 x uT, share x H).
-    inline float resultsBudgetL(float logicalH, const SFactors& f) {
-        return std::min(BUDGET_L * f.type, logicalH * (f.pinned ? BUDGET_SHARE_PINNED : BUDGET_SHARE));
+    // min(360 x uT, share x H). `textK` is the results' own text size
+    // (TextScale::resultsScale): its rows and its preview pane are that much
+    // taller, so past 1 the 360 and the share grow with it -- the share never
+    // past half the screen, so the strip and the windows keep the other half
+    // and a larger size on a short screen shows fewer rows. At 1 (and below)
+    // it is the old budget, bit for bit.
+    inline constexpr float BUDGET_SHARE_MAX = 0.5F;
+    inline float resultsBudgetL(float logicalH, const SFactors& f, float textK = 1.F) {
+        const float SHARE = f.pinned ? BUDGET_SHARE_PINNED : BUDGET_SHARE;
+        if (!(textK > 1.F))
+            return std::min(BUDGET_L * f.type, logicalH * SHARE);
+        return std::min(BUDGET_L * f.type * textK, logicalH * std::min(SHARE * textK, BUDGET_SHARE_MAX));
     }
 
     inline bool inspectorShown(float logicalW, const SFactors& f) {

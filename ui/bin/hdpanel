@@ -74,6 +74,14 @@ TEXT_SIZES = [
     {"value": "system", "label": "Match the system"},
     {"value": "custom", "label": "Custom"},
 ]
+# plugin:hyprdrive:search:results_text_size (TextScale::resultsScale).
+RESULTS_TEXT_SIZES = [
+    {"value": "small", "label": "Small"},
+    {"value": "default", "label": "Default"},
+    {"value": "large", "label": "Large"},
+    {"value": "larger", "label": "Larger"},
+    {"value": "custom", "label": "Custom"},
+]
 # plugin:hyprdrive:ui_scale (src/core/UiScale.hpp): "auto", or a number from
 # 0.5 to 1 used on every monitor. The panel offers these; a number set by hand
 # in the config is shown as its own entry (ui_scale_options).
@@ -179,6 +187,8 @@ KEY_META = [
     _k(PLUGIN + "ui_scale", "enum", "overview", "1", options=UI_SCALES),
     _k(PLUGIN + "overview_tile_order", "enum", "overview", "recent", options=TILE_ORDERS),
     _k(PLUGIN + "backdrop", "enum", "overview", "snapshot", options=BACKDROPS),
+    _k(PLUGIN + "search:results_text_size", "enum", "overview", "default", options=RESULTS_TEXT_SIZES),
+    _k(PLUGIN + "search:results_text_scale", "float", "overview", 1.0, min=0.8, max=1.5),
     _k(PLUGIN + "search:dictionary", "bool", "overview", False),
     _k(PLUGIN + "search:translate", "bool", "overview", False),
     _k(PLUGIN + "search:browse_on_click", "bool", "overview", False),

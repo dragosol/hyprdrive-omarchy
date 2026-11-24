@@ -584,6 +584,28 @@ inline float overviewUiT(const PHLMONITOR& monitor) {
     return overviewUi(monitor).type;
 }
 
+// THE SEARCH RESULTS' OWN TEXT SIZE (search:results_text_size; TextScale::
+// resultsScale, #19). Read once per drawn frame like the ui_scale above; 1 by
+// default, and every product with it is then the old number bit for bit.
+inline float overviewResultsTextK() {
+    static uint64_t frame  = 0;
+    static float    value  = 1.F;
+    static bool     filled = false;
+
+    if (!filled || frame != g_overviewFrame) {
+        frame  = g_overviewFrame;
+        value  = Hyprdrive::Config::getSearchResultsTextScale();
+        filled = true;
+    }
+
+    return value;
+}
+// The factor the results card is laid out AND drawn at: the monitor's type
+// factor times the results' own size. The pill keeps overviewUiT alone.
+inline float overviewResultsT(const PHLMONITOR& monitor) {
+    return overviewUi(monitor).type * overviewResultsTextK();
+}
+
 // mission_control_gap is px at the 2160 reference: with a monitor it is that
 // monitor's gap, scaled by the space factor.
 inline float overviewMissionControlGap(const PHLMONITOR& monitor = nullptr) {

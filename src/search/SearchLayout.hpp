@@ -134,6 +134,10 @@ struct SSearchLayout {
     // the transform alone -- rendered px per LOGICAL px -- for converting a
     // rendered distance back into the logical space the layout works in.
     float cardScale = 1.F;
+    // `scale` times the results' own text size (search:results_text_size,
+    // overviewResultsTextK): everything in the results card is drawn at this,
+    // the pill at `scale`. Equal to `scale` by default.
+    float bodyScale = 1.F;
     // decoration:rounding / rounding_power, same source as workspace cards.
     int   rounding      = 0;
     float roundingPower = 2.F;

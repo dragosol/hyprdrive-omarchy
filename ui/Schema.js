@@ -106,6 +106,10 @@ var sections = [
           desc: "What is blurred and darkened behind the desktop cards. Snapshot freezes a live wallpaper as the overview opens; Live keeps blurring it as it moves (more GPU); Auto is Live while it changes rarely, Snapshot while it animates. The cards always show the live desktop." }
       ]},
       { title: "Search", rows: [
+        { type: "choice", key: P + "search:results_text_size", label: "Search results text size",
+          desc: "How large the text in the search results is: the headings, the rows and the preview on the right. The search bar keeps its size. The rows grow with the text, so a larger size can show fewer results at once. It adds to the Text size in General." },
+        { type: "slider", key: P + "search:results_text_scale", label: "Custom size", min: 0.8, max: 1.5, step: 0.05, fmt: "percent", when: "resultsTextCustom",
+          desc: "100% is the default size." },
         { type: "toggle", key: P + "search:browse_on_click", label: "Browse on click",
           desc: "Clicking the search bar opens the results before you type: the menu, your folders and the AI tools." },
         { type: "toggle", key: P + "search:dictionary", label: "Dictionary",

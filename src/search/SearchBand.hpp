@@ -237,7 +237,8 @@ inline float overviewResultsBudgetL(Search::CSession& S, PHLMONITOR monitor, siz
 
     // min(360 x uT, a share of the screen): UiScale::resultsBudgetL. Pinned
     // (ui_scale a number) the share is the old 0.42, so 1 is the old budget.
-    float budget = Hyprdrive::UiScale::resultsBudgetL(sc<float>(monitor->m_size.y), overviewUi(monitor));
+    // The results' own text size grows it (and the rows it is spent on).
+    float budget = Hyprdrive::UiScale::resultsBudgetL(sc<float>(monitor->m_size.y), overviewUi(monitor), overviewResultsTextK());
 
     // With no previews the grid's own height goes to ZERO, so everything under
     // the strip is the panel's (user, 2026-09-23). What stays behind is one
@@ -265,10 +266,12 @@ inline size_t overviewResultsRowCap(Search::CSession& S, PHLMONITOR monitor, siz
     // The ratio is the intent; the room is the hard limit. Trimming to more
     // rows than the budget can draw would spill the card past its container.
     // The rows are drawn at the type factor, the gaps around the card at the
-    // space factor (UiScale.hpp).
+    // space factor (UiScale.hpp). The rows and the card's chrome are also at
+    // the results' own text size (overviewResultsT): they grow with the text.
     const auto   UI   = overviewUi(monitor);
-    const float  ROWL = OVERVIEW_RESULT_ROWHL_FULL * UI.type;
-    const float  ROOM = overviewResultsBudgetL(S, monitor, gridTiles) - OVERVIEW_RESULT_CARD_CHROMEL * UI.type - (OVERVIEW_RESULT_PANELGAPL * UI.layout * 2.F);
+    const float  RT   = overviewResultsT(monitor);
+    const float  ROWL = OVERVIEW_RESULT_ROWHL_FULL * RT;
+    const float  ROOM = overviewResultsBudgetL(S, monitor, gridTiles) - OVERVIEW_RESULT_CARD_CHROMEL * RT - (OVERVIEW_RESULT_PANELGAPL * UI.layout * 2.F);
     const size_t FITS = ROOM >= ROWL ? sc<size_t>(ROOM / ROWL) : 1;
 
     return std::max<size_t>(1, std::min(RATIO, FITS));
@@ -325,12 +328,14 @@ inline float overviewResultsBandTarget(Search::CSession& S, PHLMONITOR monitor, 
     // arrive already trimmed to overviewResultsRowCap, so this only has to
     // honour what actually survived.
     // Type factor inside the card (the tool rows arrive already scaled), space
-    // factor for the gaps around it (UiScale.hpp).
+    // factor for the gaps around it (UiScale.hpp); inside, the type factor is
+    // times the results' own text size (overviewResultsT).
     const auto  UI     = overviewUi(monitor);
+    const float RT     = overviewResultsT(monitor);
     const float CARD_H = toolPane ?
-        (2.F * OVERVIEW_TOOL_PADL * UI.type) + OVERVIEW_TOOL_HEADL * UI.type +
-            (toolRowsHL >= 0.F ? toolRowsHL : sc<float>(maxRows) * (OVERVIEW_TOOL_ROWHL + OVERVIEW_TOOL_GAPL) * UI.type) + (OVERVIEW_RESULT_PANELGAPL * UI.layout * 2.F) :
-        (OVERVIEW_RESULT_CARD_CHROMEL + (sc<float>(maxRows) * OVERVIEW_RESULT_ROWHL_FULL)) * UI.type + (OVERVIEW_RESULT_PANELGAPL * UI.layout * 2.F);
+        (2.F * OVERVIEW_TOOL_PADL * RT) + OVERVIEW_TOOL_HEADL * RT +
+            (toolRowsHL >= 0.F ? toolRowsHL : sc<float>(maxRows) * (OVERVIEW_TOOL_ROWHL + OVERVIEW_TOOL_GAPL) * RT) + (OVERVIEW_RESULT_PANELGAPL * UI.layout * 2.F) :
+        (OVERVIEW_RESULT_CARD_CHROMEL + (sc<float>(maxRows) * OVERVIEW_RESULT_ROWHL_FULL)) * RT + (OVERVIEW_RESULT_PANELGAPL * UI.layout * 2.F);
 
     return std::min(CARD_H, overviewResultsBudgetL(S, monitor, gridTiles));
 }

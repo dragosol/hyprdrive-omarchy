@@ -50,6 +50,16 @@ int main() {
     check(near(resultsBudgetL(1440.F, factors(1440.F, AUTO)), 324.F), "1440 tall: 360 x 0.9");
     check(near(resultsBudgetL(800.F, ONE), 336.F), "ui_scale = 1 at 800 tall: the old min(360, 0.42 H)");
 
+    // ...times the results' own text size: past 1 the 360 and the share grow
+    // with it, the share never past half the screen.
+    check(resultsBudgetL(2160.F, REF, 1.F) == resultsBudgetL(2160.F, REF) && resultsBudgetL(800.F, ONE, 0.9F) == resultsBudgetL(800.F, ONE),
+          "results text 1 (or smaller): the budget bit for bit");
+    check(near(resultsBudgetL(2160.F, REF, 1.5F), 540.F), "4K, results text 150%: 360 x 1.5");
+    check(near(resultsBudgetL(675.F, factors(675.F, AUTO), 1.5F), 675.F * 0.375F), "1200x675 auto, 150%: a 0.375 share");
+    check(near(resultsBudgetL(675.F, factors(675.F, AUTO), 2.F), 675.F * 0.5F), "the share stops at half the screen");
+    check(near(resultsBudgetL(675.F, factors(675.F, parse("1")), 1.15F), 675.F * 0.483F), "pinned, 115%: 0.42 x 1.15 of the screen");
+    check(near(resultsBudgetL(675.F, factors(675.F, parse("1")), 1.5F), 675.F * 0.5F), "pinned, 150%: half the screen at most");
+
     // The inspector.
     check(inspectorShown(1280.F, factors(800.F, AUTO)) && inspectorShown(1200.F, factors(800.F, AUTO)), "1280 and 1200 wide: inspector shown");
     check(!inspectorShown(1080.F, factors(1920.F, AUTO)), "1080 wide (portrait): no inspector");

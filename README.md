@@ -54,6 +54,12 @@ your Omarchy theme instead of shipping one of its own.
   4K one, so the windows keep the room. Text and click targets shrink by a
   tenth at most. A number from 0.5 to 1 picks one size for every monitor; `1`,
   the default, is the full size everywhere.
+- **Search results text size** (`search:results_text_size`): small, default,
+  large, larger, or custom with a slider from 80% to 150%
+  (`search:results_text_scale`). It sizes the results under the search bar --
+  their headings, rows and the preview -- and not the bar itself, on top of
+  General's Text size. The rows grow with the text, so a larger size shows
+  fewer results at once.
 - **Keys act on what you point at:** Super+F, Super+T and the other window
   shortcuts act on the hovered tile, and on a hovered window preview in the
   dock.

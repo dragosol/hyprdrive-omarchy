@@ -146,7 +146,10 @@ void COverview::renderSearch(PHLMONITOR monitor, float renderScale) {
     // INSPECTOR_MIN_WL no inspector at all.
     const auto    UI       = overviewUi(monitor);
     const float   MONWL = sc<float>(monitor->m_size.x), MONHL = sc<float>(monitor->m_size.y);
-    const auto    COL_TGT  = overviewSearchColWidths(resultsWidth->value(), COL_MASK, UI.type, Hyprdrive::UiScale::narrowK(MONWL, MONHL, UI),
+    // The results' own text size (overviewResultsT) widens the paddings, the
+    // inspector and the columns' floor with the text they hold.
+    const float   RK       = overviewResultsTextK();
+    const auto    COL_TGT  = overviewSearchColWidths(resultsWidth->value(), COL_MASK, UI.type * RK, Hyprdrive::UiScale::narrowK(MONWL, MONHL, UI) * RK,
                                                      Hyprdrive::UiScale::inspectorShown(MONWL, UI));
 
     // The LIVE FIELD. Aimed off the text as it was drawn last frame (the draw
