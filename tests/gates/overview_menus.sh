@@ -32,7 +32,8 @@
 #       its widest row (Suggest First for "gs", no hint), hovered, ends 14 px
 #       inside the plate's right edge
 #    9. Suggest First: gslaunch is row 0, " pinned", and selected; the
-#       store ~/.local/state/hyprdrive/search is 0600 with a pin line
+#       store ~/.local/state/hyprdrive/search is 0600 with a pin line;
+#       `hyprdrive:debug searchprefs` answers with the one pin
 #   10. retyped "gsl" (extends the pin's query) and "g s" -> no ("g" is one
 #       letter): the pin applies to "gsl", the row order is untouched for "g"
 #   11. Never Show This on gsalpha: its row is gone for "gs" and "gsalpha"
@@ -51,11 +52,11 @@
 #   2026-11-26 on the 1.9.70 integration, both trees: with the build 1-10, 12
 #   and 13 fail (no menu: the clicks fall through, so 2 and 7 go too); learn
 #   off alone, 13 only. Control FAILS as it must.
-#   The text-edge and plate-width checks (6, 8) have the
+#   The text-edge, plate-width and searchprefs checks (6, 8, 9) have the
 #   build before them as their control (1.9.70 e3a59ce / dbb9d859, run with
 #   --so on it): recorded 2026-11-26, both trees: the plate widened under the
 #   click, the confirm's text ended 4 px inside the edge and Suggest First's
-#   inside the padding too.
+#   inside the padding too, and the dispatcher refused `searchprefs`.
 source "$(dirname "$0")/lib.sh"
 gate_begin ovm
 # The full control is a build (overview_menus.patch); without --control-so the
@@ -202,6 +203,7 @@ check "9: ... and selected" "$(is "$(selrow)" 'Gslaunch Fixture')" "$(selrow)"
 sleep 2 # the store is written 1.5 s after the edit
 check "9: the store is 0600" "$(is "$(SU stat -c %a "$STORE" 2>/dev/null)" 600)" "$(SU ls -l "$STORE" 2>&1)"
 check "9: ... with the pin" "$(SU grep -qP '^pin\t[0-9]+\tgs\tapp:gslaunch' "$STORE" && echo 1)" "$(SU cat "$STORE" 2>&1)"
+check "9: debug searchprefs answers: 1 pin" "$(dbg searchprefs | grep -q 'searchprefs: .* pins 1 hidden ' && echo 1)" "$(dbg searchprefs)"
 shot "$GOUT/pinned-row.png"
 
 $R type l >/dev/null; until_s 3 '[ "$(sq)" = gsl ]'

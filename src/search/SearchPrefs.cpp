@@ -196,7 +196,7 @@ namespace Hyprdrive::SearchPrefs {
 
     std::string report() {
         const auto& S = store();
-        return std::format("searchprefs: {} pins {} hidden {} learned{} owed {} gen {}{}", path(), S.pins.size(), S.hidden.size(), S.learned.size(),
+        return std::format("searchprefs: {} pins {} hidden {} learned {}{} owed {} gen {}{}", path(), S.pins.size(), S.hidden.size(), S.learned.size(),
                            S.skipped ? std::format(" ({} lines skipped)", S.skipped) : std::string{}, live().owed.size(), live().generation,
                            S.foreign ? " (newer version: read-only)" : "");
     }
