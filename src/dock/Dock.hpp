@@ -10,6 +10,9 @@
 
 #include <string>
 #include <vector>
+#include <functional>
+
+#include "OverlayMenu.hpp"
 
 // OVERVIEW_CPP_SPEC §13.9 X27. hyprgnomedock's SURFACE: a floating pill at the
 // bottom of the monitor, proportioned from the reference Dash to Dock config.
@@ -343,7 +346,28 @@ bool openMenu(PHLMONITOR monitor, const Vector2D& point);
 // (false: no preview under `point`).
 bool openWindowMenu(PHLMONITOR monitor, const Vector2D& point);
 bool menuOpen();
+// Only the dock's own menu (an app's, a preview's, a stack's): it holds the
+// dock revealed. An overlay menu is the overview's and does not.
+bool dockMenuOpen();
 void closeMenu();
+
+// THE OVERVIEW'S MENUS (OverlayMenu.hpp; owner, 2026-11-26): the dock's
+// context menu -- its plate, rows, motion, press handling and Escape --
+// opened at `at` (monitor-local render px) over the overview, with `items` as
+// its rows. `act` is told the action of the row the user picks (click, or
+// Enter on the keyboard's row) and answers what the menu does next; it may
+// close the overview. `byKey`: opened from the keyboard, its first row lit
+// for Enter. Only one menu is ever up: this replaces the dock's, and the
+// dock's next one replaces this. Drawn by renderOverlayMenu, last of the
+// overview's chrome; overlayMenuAnimating asks for its eases' frames.
+bool openOverlayMenu(PHLMONITOR monitor, const Vector2D& at, std::vector<OverlayMenu::SItem> items, std::function<OverlayMenu::SReply(const std::string&)> act,
+                     bool byKey);
+bool overlayMenuOpen();
+void renderOverlayMenu(PHLMONITOR monitor);
+bool overlayMenuAnimating(PHLMONITOR monitor);
+// The favourites (the dock's pinned apps), for a search result's Add to Dock.
+bool isFavorite(const std::string& desktopId);
+void setFavorite(const std::string& desktopId, bool on);
 // Dock stacks A: while Rename in Dock's field is up the menu owns the keyboard.
 bool menuWantsKeyboard();
 bool menuHandleKey(uint32_t keycode); // a PRESS; true = claimed
@@ -484,6 +508,11 @@ void dismissHoverPanelNow();
 void onWindowOpen(const PHLWINDOW& window);
 // A window closed (main.cpp's window.close listener): a menu row for it goes.
 void onWindowClose(const PHLWINDOW& window);
+// A window asked for attention (main.cpp's window.urgent listener): its app's
+// Get Info choice -- focus it, or drop the request (DockAttention.cpp).
+void onWindowUrgent(const PHLWINDOW& window);
+// PLUGIN_EXIT: the pending focus and every focus hold we set, undone.
+void shutdownAttention();
 
 // Y5. Draw one flight frame: the REAL window, live, through the same path the
 // overview draws a tile with. `now` and `ownsPass` are this frame's render

@@ -15,10 +15,24 @@
 # or a reboot the same way a scrolling one does, and Omarchy's own toggle
 # keeps reading what this one wrote.
 
-ACTIVE=$(hyprctl activeworkspace -j) || exit 1
-ACTIVE_WORKSPACE=$(jq -r '.id' <<<"$ACTIVE")
-[[ $ACTIVE_WORKSPACE =~ ^-?[0-9]+$ ]] || exit 1
-CURRENT_LAYOUT=$(jq -r '.tiledLayout' <<<"$ACTIVE")
+# --set WORKSPACE LAYOUT (the overview's desktop menu, "Layout": owner,
+# 2026-11-26): that desktop gets that layout -- dwindle, scrolling, or mosaic
+# while Mosaic is on -- written and applied exactly as a cycle step is. The
+# plugin runs it with an argv, never through a shell; anything else is refused.
+SET_LAYOUT=
+if [[ ${1:-} == --set ]]; then
+  [[ $# -eq 3 && $2 =~ ^[0-9]+$ && $3 =~ ^(dwindle|scrolling|mosaic)$ ]] || {
+    echo "usage: hd-layout-cycle [--set WORKSPACE dwindle|scrolling|mosaic]" >&2
+    exit 2
+  }
+  ACTIVE_WORKSPACE=$2
+  SET_LAYOUT=$3
+else
+  ACTIVE=$(hyprctl activeworkspace -j) || exit 1
+  ACTIVE_WORKSPACE=$(jq -r '.id' <<<"$ACTIVE")
+  [[ $ACTIVE_WORKSPACE =~ ^-?[0-9]+$ ]] || exit 1
+  CURRENT_LAYOUT=$(jq -r '.tiledLayout' <<<"$ACTIVE")
+fi
 LAYOUTS_DIR="$HOME/.local/state/omarchy/workspace-layouts"
 LAYOUT_FILE="$LAYOUTS_DIR/$ACTIVE_WORKSPACE.lua"
 
@@ -29,17 +43,26 @@ mosaic_enabled() {
     jq -e 'if has("bool") then .bool elif has("int") then .int != 0 else false end' >/dev/null 2>&1
 }
 
-case "$CURRENT_LAYOUT" in
-  dwindle) NEW_LAYOUT=scrolling ;;
-  scrolling)
-    if mosaic_enabled; then
-      NEW_LAYOUT=mosaic
-    else
-      NEW_LAYOUT=dwindle
-    fi
-    ;;
-  *) NEW_LAYOUT=dwindle ;;
-esac
+if [[ -n $SET_LAYOUT ]]; then
+  # Mosaic only while it is on, as the cycle has it.
+  if [[ $SET_LAYOUT == mosaic ]] && ! mosaic_enabled; then
+    echo "hd-layout-cycle: Mosaic is off" >&2
+    exit 2
+  fi
+  NEW_LAYOUT=$SET_LAYOUT
+else
+  case "$CURRENT_LAYOUT" in
+    dwindle) NEW_LAYOUT=scrolling ;;
+    scrolling)
+      if mosaic_enabled; then
+        NEW_LAYOUT=mosaic
+      else
+        NEW_LAYOUT=dwindle
+      fi
+      ;;
+    *) NEW_LAYOUT=dwindle ;;
+  esac
+fi
 
 mkdir -p "$LAYOUTS_DIR"
 printf 'hl.workspace_rule({ workspace = "%s", layout = "%s" })\n' "$ACTIVE_WORKSPACE" "$NEW_LAYOUT" >"$LAYOUT_FILE"

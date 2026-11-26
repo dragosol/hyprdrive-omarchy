@@ -50,7 +50,9 @@ void COverview::onMouseMove(Vector2D, Event::SCallbackInfo& info) {
         // Search hover is motion-only: results appearing under a parked cursor
         // must not steal SPACE from the query. Moving onto the pill puts SPACE
         // back to typing even if a file is still highlighted for Enter.
-        if (!drag.activeWindow && !resize.activeWindow && Search::onPointerMove(S, searchMonitorId(), lastMousePosLocal))
+        // Not while one of the overview's own menus is up: the result it was
+        // opened on stays lit under it as the pointer crosses to the menu.
+        if (!drag.activeWindow && !resize.activeWindow && !Hyprdrive::Dock::overlayMenuOpen() && Search::onPointerMove(S, searchMonitorId(), lastMousePosLocal))
             damage();
 
         // The dock's hover highlight is the only thing on screen that changes on
@@ -341,7 +343,44 @@ void COverview::onMouseButton(IPointer::SButtonEvent event, Event::SCallbackInfo
                                    : event.button == MAIN_BUTTON   ? Hyprdrive::DockInput::EButton::Main
                                                                    : Hyprdrive::DockInput::EButton::Other;
 
+            // A press one of the overview's menus took -- a row, the plate, a
+            // miss that closed it, the press that opened it -- takes its
+            // release too. Left to the grid, the release of a click on a row
+            // ran the grid's own click under it: a desktop or window picked
+            // and the overview closed, where the menu should only close.
+            if (!PRESSED && overlayMenuPress == event.button) {
+                overlayMenuPress  = 0;
+                lastMousePosLocal = DOCKPOINT;
+                return;
+            }
+            if (PRESSED)
+                overlayMenuPress = 0;
+
+            // THE OVERVIEW'S MENUS (OverviewStripMenu.cpp, OverviewResultMenu.cpp):
+            // a right press on a search result, or on a desktop of the strip
+            // the drag does not pick up, opens its menu. One already up
+            // elsewhere closes first, and the new one opens where this press
+            // is -- or, on nothing that has one, the press only closes it.
+            // Ahead of handleMenu, whose miss would only close it; behind the
+            // dock's pill, which keeps its own right-click.
+            if (ROLE == Hyprdrive::DockInput::EButton::Menu && PRESSED && !drag.activeWindow && !resize.activeWindow && !Hyprdrive::Dock::pillContains(DOCKMONITOR, DOCKPOINT)) {
+                const bool CLOSED = Hyprdrive::Dock::overlayMenuOpen() && !Hyprdrive::Dock::menuContains(DOCKMONITOR, DOCKPOINT);
+                if (CLOSED)
+                    Hyprdrive::Dock::closeMenu();
+                const bool OPENED = !Hyprdrive::Dock::menuOpen() && (resultMenuPress(DOCKPOINT) || stripMenuPress(DOCKPOINT));
+                if (CLOSED || OPENED) {
+                    overlayMenuPress  = event.button;
+                    lastMousePosLocal = DOCKPOINT;
+                    damage();
+                    requestInputFrame();
+                    return;
+                }
+            }
+
+            const bool OVERLAYUP = Hyprdrive::Dock::overlayMenuOpen();
             if (Hyprdrive::DockInput::handleMenu(DOCKMONITOR, DOCKPOINT, ROLE, PRESSED, static_cast<bool>(drag.activeWindow), false).claimed) {
+                if (PRESSED && OVERLAYUP)
+                    overlayMenuPress = event.button;
                 lastMousePosLocal = DOCKPOINT;
                 return;
             }

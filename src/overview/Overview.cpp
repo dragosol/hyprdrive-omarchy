@@ -832,6 +832,9 @@ void COverview::render() {
     // dock on the active card. Flush them after the pill so the label is the
     // thing you read, not the thing the dock covers.
     TileChrome::renderCaptions(MONITOR);
+    // The overview's own context menus (a desktop's, a result's), over all of
+    // the overview's chrome and the dock: the dock's menu plate, opened here.
+    Hyprdrive::Dock::renderOverlayMenu(MONITOR);
 
     // OVERLAY layers go LAST, above the dock and the captions. That layer is
     // Omarchy's transient chrome -- the volume/brightness OSD, notification

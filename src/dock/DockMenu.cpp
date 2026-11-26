@@ -2,6 +2,7 @@
 #include "IdentityLive.hpp"
 #include "DockParts.hpp"
 #include "MotionCurves.hpp"
+#include "SearchField.hpp" // the pill's metrics (OVERVIEW_PILL_*)
 
 namespace Hyprdrive::Dock {
 using namespace DockDetail;
@@ -13,6 +14,13 @@ float menuAnimMs() {
         return 0.F;
     static auto& VAL = Config::valueRef<Hyprlang::INT>("plugin:hyprdrive:dock:menu_anim_ms");
     return std::max(0.F, sc<float>(sc<int>(*VAL)));
+}
+// TYPE TO FILTER (owner, 2026-11-26): on by default.
+bool menuFilterOn() {
+    if (!Config::g_pluginKeysRegistered)
+        return false;
+    static auto& VAL = Config::valueRef<Hyprlang::INT>("plugin:hyprdrive:dock:menu_filter");
+    return *VAL != 0;
 }
 bool menuAnimOn() {
     if (!Config::g_pluginKeysRegistered)
@@ -100,7 +108,8 @@ static std::pair<std::string, bool> windowWhere(const PHLWINDOW& WINDOW, const P
 // The rows an item's WINDOWS get, shared by an app and a location (the Trash):
 // each window with where it is and its own Move to Empty Workspace, then Show
 // Windows and whole-item Minimize / Show.
-void appendWindowRows(std::vector<SRow>& rows, const std::vector<PHLWINDOW>& WINDOWS, const SItem& item, const PHLMONITOR& monitor) {
+void appendWindowRows(std::vector<SRow>& rows, const std::vector<PHLWINDOW>& WINDOWS, const SItem& item, const PHLMONITOR& monitor, bool sizeButtons) {
+    const auto& FS = ::Fullscreen::controller();
     // Each window with WHERE it is: its desktop, the scratchpad, or minimized.
     // A list of identical app names with nothing to tell them apart was the
     // commonest reason to open the hover panel instead (windowWhere).
@@ -121,6 +130,19 @@ void appendWindowRows(std::vector<SRow>& rows, const std::vector<PHLWINDOW>& WIN
         // And closing it, last (user, 2026-11-11: "add a close glyph next to
         // the 'move to scratchpad' button"): the client is asked, not killed.
         row.inlines.push_back({.kind = ERow::CloseWindow, .glyph = MenuGlyph::CLOSE, .label = "Close Window"});
+        // MAXIMIZE | FULLSCREEN BESIDE THE WINDOW (owner, 2026-11-26: "they
+        // need to be beside the app when there's more than 1 window of that
+        // app open"): two more buttons, a small gap after the others, for
+        // THIS window, each showing the restore variant once it is in that
+        // state. A window not out on a desktop gets two empty slots, as the
+        // standalone row offered nothing for one.
+        if (sizeButtons) {
+            const bool SIZABLE = !Minimize::isMinimized(WINDOW) && !Scratchpad::workspaceFor(WINDOW);
+            row.groupAt        = row.inlines.size();
+            MenuModel::appendSizeButtons(row.inlines, SIZABLE, FS && FS->isFullscreen(WINDOW, ::Fullscreen::FSMODE_MAXIMIZED),
+                                         FS && FS->isFullscreen(WINDOW, ::Fullscreen::FSMODE_FULLSCREEN), ERow::Maximize, ERow::Fullscreen, ERow::Separator,
+                                         MenuGlyph::WINDOW, MenuGlyph::RESTORE, MenuGlyph::EXPAND, MenuGlyph::COMPRESS);
+        }
         rows.emplace_back(std::move(row));
     }
 
@@ -235,7 +257,7 @@ std::vector<SRow> buildRows(const SItem& item, const PHLMONITOR& monitor) {
             rows.emplace_back(SRow{.kind = ERow::OpenScratchpad, .label = "Open in Scratchpad", .glyph = MenuGlyph::STASH});
             if (!WINDOWS.empty())
                 rows.emplace_back(SRow{.kind = ERow::Separator});
-            appendWindowRows(rows, WINDOWS, item, monitor);
+            appendWindowRows(rows, WINDOWS, item, monitor, false);
             rows.emplace_back(SRow{.kind = ERow::Separator});
             rows.emplace_back(SRow{.kind = ERow::EmptyTrash, .label = "Empty Trash", .glyph = MenuGlyph::TRASH, .hint = item.trashEmpty ? "empty" : "",
                                    .danger = !item.trashEmpty, .disabled = item.trashEmpty});
@@ -295,17 +317,22 @@ std::vector<SRow> buildRows(const SItem& item, const PHLMONITOR& monitor) {
     if (!rows.empty() && !WINDOWS.empty())
         rows.emplace_back(SRow{.kind = ERow::Separator});
 
-    appendWindowRows(rows, WINDOWS, item, monitor);
+    // MAXIMIZE | FULLSCREEN (owner, 2026-11-26): one window, the split row
+    // below as before; more than one, two buttons on each window's own row
+    // instead, so which window they size is never a question.
+    std::vector<PHLWINDOW> out;
+    for (const auto& W : WINDOWS)
+        if (W && !Minimize::isMinimized(W) && !Scratchpad::workspaceFor(W))
+            out.push_back(W);
+    const auto SIZECTL = MenuModel::sizeControls(WINDOWS.size(), out.size() == 1);
+
+    appendWindowRows(rows, WINDOWS, item, monitor, SIZECTL == MenuModel::ESizeControls::PerRow);
 
     // MAXIMIZE | FULLSCREEN, one split row (user, 2026-11-11), for the window a
     // click on the icon would bring up: the app's most recently focused one
     // that is out on a desktop. Each half names what it will do -- a window
     // already maximized (fullscreen) lights that half and offers to undo it.
-    {
-        std::vector<PHLWINDOW> out;
-        for (const auto& W : WINDOWS)
-            if (W && !Minimize::isMinimized(W) && !Scratchpad::workspaceFor(W))
-                out.push_back(W);
+    if (SIZECTL == MenuModel::ESizeControls::Standalone) {
         if (const auto TARGET = out.empty() ? PHLWINDOW{} : recentWindow(out)) {
             const auto& FS  = ::Fullscreen::controller();
             const bool  MAX = FS && FS->isFullscreen(TARGET, ::Fullscreen::FSMODE_MAXIMIZED);
@@ -386,6 +413,40 @@ std::vector<SRow> buildWindowRows(const SItem& item, const PHLWINDOW& window, co
         }
     }
     return rows;
+}
+
+// TYPE TO FILTER: what each row answers to -- a window its title and the
+// app's name, an option its label, a split or chip row its segments' labels
+// too; never a window row's buttons -- and which rows the query keeps.
+MenuModel::SFilterResult menuFilterResult(const SMenu& M) {
+    std::vector<MenuModel::SFilterRow> rows;
+    rows.reserve(M.rows.size());
+    for (const auto& R : M.rows) {
+        MenuModel::SFilterRow f{.separator = R.kind == ERow::Separator};
+        if (!f.separator) {
+            f.texts.push_back(R.label);
+            if (R.kind == ERow::Window && !M.appName.empty())
+                f.texts.push_back(M.appName);
+            if (R.segmented)
+                for (const auto& B : R.inlines)
+                    f.texts.push_back(B.label);
+        }
+        rows.push_back(std::move(f));
+    }
+    return MenuModel::filterRows(rows, M.query);
+}
+
+// The rows were swapped for others (Get Info, Back, a confirm, Rename): the
+// query and everything that hangs off it start again.
+void menuRowsReplaced(SMenu& M) {
+    M.query.clear();
+    M.letters.reset();
+    M.fold.clear();
+    M.pillW = M.pillV = M.pillScroll = M.pillScrollV = 0.F;
+    M.pillMoving = false;
+    M.noMatch = MenuModel::SFold::at(0.F);
+    M.sel     = {};
+    M.keyNav  = false;
 }
 
 // GET INFO's rows: the .desktop entry's own answers straight away, the package
@@ -533,6 +594,16 @@ std::vector<SRow> infoRows(const SItem& item) {
     if (const auto ID = itemDesktopId(item); !ID.empty())
         rows.emplace_back(SRow{.kind = ERow::InfoHideDockFs, .label = "Hide Dock in Fullscreen", .exec = ID,
                                .glyph = hidesDockInFullscreen(ID) ? MenuGlyph::CHECK : ""});
+    // ATTENTION, per app (owner, 2026-11-26): what this app's requests for
+    // attention do. "Focus When It Needs Attention" goes to its window at once;
+    // "Never Ask for Attention" drops them (no jump, no "Needs attention", no
+    // urgent mark, no focus). Checks like the one above, exclusive: ticking
+    // one clears the other.
+    if (const auto ID = itemDesktopId(item); !ID.empty()) {
+        rows.emplace_back(SRow{.kind = ERow::InfoAttnFocus, .label = "Focus When It Needs Attention", .exec = ID,
+                               .glyph = focusesOnAttention(ID) && !neverAsksAttention(ID) ? MenuGlyph::CHECK : ""});
+        rows.emplace_back(SRow{.kind = ERow::InfoAttnNever, .label = "Never Ask for Attention", .exec = ID, .glyph = neverAsksAttention(ID) ? MenuGlyph::CHECK : ""});
+    }
     // App Icon (user, 2026-10-13): change it right here rather than hunting
     // for the app in the settings panel. Only an app with a desktop id can
     // have an override -- that is what the store is keyed on.
@@ -568,7 +639,7 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     // The boxes carry over by index, so the hover is tested this frame against
     // where the rows were, and the row that moves up under the pointer lights
     // rather than the whole menu blinking unlit for a frame.
-    if (M.stale && LIVE && !M.infoView && !M.editing) {
+    if (M.stale && LIVE && !M.infoView && !M.editing && !M.overlay) {
         M.stale   = false;
         auto rows = buildRows(M.item, monitor);
         for (size_t i = 0; i < rows.size() && i < M.rows.size(); ++i) {
@@ -625,6 +696,9 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     const float SEG_PAD    = std::round(10.F * SCALE);
     const float SEG_GLYPHG = std::round(6.F * SCALE);
     const float SEG_INSETY = std::round(3.F * SCALE);
+    // The gap before a window row's second group of buttons (Maximize |
+    // Fullscreen), so the pair reads as its own.
+    const float BTNGROUPGAP = std::round(6.F * SCALE);
     const int   SEG_RADIUS = std::max(0, sc<int>(std::round(MENU_RADIUS * SCALE - SEG_EDGE)));
     const auto  segContentW = [&](const auto& T, size_t b) {
         const float GW = b < T.segGlyphs.size() && T.segGlyphs[b] && T.segGlyphs[b]->ok() ? sc<float>(T.segGlyphs[b]->m_size.x) + SEG_GLYPHG : 0.F;
@@ -634,10 +708,12 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
 
     float width  = MENU_MIN_W * SCALE;
     float height = 0.F;
+    std::vector<float> fullH; // each row at full height; the filter folds them (below)
+    fullH.reserve(M.rows.size());
     for (const auto& ROW : M.rows) {
         if (ROW.kind == ERow::Separator) {
             textures.emplace_back();
-            height += MENU_SEP_H * SCALE;
+            fullH.push_back(MENU_SEP_H * SCALE);
             continue;
         }
 
@@ -647,14 +723,18 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
                 t.label = OverviewRender::text(ROW.label, DIM_COLOR, FONTPX, false, "", 0, 500);
             for (const auto& B : ROW.inlines) {
                 const bool CHIP = !ROW.label.empty();
-                t.segLabels.push_back(OverviewRender::text(B.label, CHIP && !B.on ? DIM_COLOR : LABEL_COLOR, FONTPX, false, "", 0, 500));
+                // A greyed segment (an overlay menu's Move Left on the first
+                // desktop) as a disabled row is drawn: dim, and dimmer still.
+                const auto INKOF = B.disabled ? DIM_COLOR.modifyA(0.6F) : CHIP && !B.on ? DIM_COLOR : LABEL_COLOR;
+                t.segLabels.push_back(OverviewRender::text(B.label, INKOF, FONTPX, false, "", 0, 500));
                 t.segGlyphs.push_back(B.glyph.empty() ? SP<Render::ITexture>{} :
-                                                        OverviewRender::text(B.glyph, B.on ? LABEL_COLOR : DIM_COLOR.modifyA(0.8F), FONTPX, false, "JetBrainsMono Nerd Font", 0, 400));
+                                                        OverviewRender::text(B.glyph, B.disabled ? DIM_COLOR.modifyA(0.45F) : B.on ? LABEL_COLOR : DIM_COLOR.modifyA(0.8F), FONTPX, false,
+                                                                             "JetBrainsMono Nerd Font", 0, 400));
             }
             const auto FIRST = t.label && t.label->ok() ? t.label : !t.segLabels.empty() ? t.segLabels.front() : SP<Render::ITexture>{};
             if (!FIRST || !FIRST->ok()) {
                 textures.emplace_back();
-                height += MENU_SEP_H * SCALE;
+                fullH.push_back(MENU_SEP_H * SCALE);
                 continue;
             }
             t.lineH         = sc<float>(FIRST->m_size.y);
@@ -669,7 +749,7 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
                 width = std::max(width, MENU_PAD_X * SCALE + GLYPHCOLW + sc<float>(t.label->m_size.x) + HINTGAP + segs + SEG_EDGE);
             else // equal halves across the row
                 width = std::max(width, 2.F * SEG_EDGE + widest * sc<float>(NS) + SEG_GAP * sc<float>(NS > 0 ? NS - 1 : 0));
-            height += t.lineH + 2.F * MENU_ROW_PAD_Y * SCALE;
+            fullH.push_back(t.lineH + 2.F * MENU_ROW_PAD_Y * SCALE);
             textures.emplace_back(std::move(t));
             continue;
         }
@@ -678,7 +758,7 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
         t.label = OverviewRender::text(ROW.label, ROW.disabled ? DIM_COLOR.modifyA(0.6F) : ROW.danger ? DANGER_COLOR : LABEL_COLOR, FONTPX, false, "", 0, 500);
         if (!t.label || !t.label->ok()) {
             textures.emplace_back();
-            height += MENU_SEP_H * SCALE;
+            fullH.push_back(MENU_SEP_H * SCALE);
             continue;
         }
         if (!ROW.glyph.empty())
@@ -690,21 +770,92 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
         float BTNSW = 0.F;
         if (!ROW.inlines.empty()) {
             const float BTN = sc<float>(t.label->m_size.y) + 2.F * MENU_ROW_PAD_Y * SCALE;
-            BTNSW           = BTN * sc<float>(ROW.inlines.size()) + HINTGAP * 0.5F;
+            BTNSW           = BTN * sc<float>(ROW.inlines.size()) + HINTGAP * 0.5F + (ROW.groupAt > 0 ? BTNGROUPGAP : 0.F);
             // Room for the longest button name, which takes the hint's place
             // while hovered: the plate must not change width under the pointer.
             for (const auto& B : ROW.inlines) {
+                // A button ON (the window maximized, fullscreen) in the label's
+                // ink, as a lit segment's glyph is; the others dim.
                 t.inlineGlyphs.push_back(B.kind == ERow::Separator ? SP<Render::ITexture>{} :
-                                                                     OverviewRender::text(B.glyph, DIM_COLOR.modifyA(0.85F), FONTPX, false, "JetBrainsMono Nerd Font", 0, 400));
+                                                                     OverviewRender::text(B.glyph, B.on ? LABEL_COLOR : DIM_COLOR.modifyA(0.85F), FONTPX, false, "JetBrainsMono Nerd Font", 0, 400));
                 if (const auto L = OverviewRender::text(B.label, DIM_COLOR, FONTPX, false, "", 0, 400); L && L->ok())
                     HINTW = std::max(HINTW, HINTGAP + sc<float>(L->m_size.x));
             }
         }
         const float SUBW  = ROW.sub ? GLYPHCOLW : 0.F;
         width             = std::max(width, 2.F * MENU_PAD_X * SCALE + SUBW + GLYPHCOLW + sc<float>(t.label->m_size.x) + HINTW + BTNSW);
-        height += sc<float>(t.label->m_size.y) + 2.F * MENU_ROW_PAD_Y * SCALE;
+        fullH.push_back(sc<float>(t.label->m_size.y) + 2.F * MENU_ROW_PAD_Y * SCALE);
         textures.emplace_back(std::move(t));
     }
+
+
+    // TYPE TO FILTER (owner, 2026-11-26). Each row folds toward whether the
+    // query keeps it, from the height it has, so typing and erasing never
+    // jump a row; the search pill folds in at the top while there is a query,
+    // and a quiet "No matches" line in when nothing is left. Motion off (or
+    // the menu's own motion off): at once. The plate keeps its width.
+    const double NOWMS  = elapsedMs(M.openedAt);
+    const float  FOLDMS = menuAnimOn() ? menuAnimMs() : 0.F;
+    const auto   FILTER = menuFilterResult(M);
+    if (M.fold.size() != M.rows.size()) {
+        const size_t OLD = M.fold.size();
+        M.fold.resize(M.rows.size());
+        for (size_t i = OLD; i < M.rows.size(); ++i)
+            M.fold[i] = MenuModel::SFold::at(FILTER.show[i] ? 1.F : 0.F); // a row that just arrived does not unfold
+    }
+    for (size_t i = 0; i < M.rows.size(); ++i)
+        M.fold[i].aim(FILTER.show[i] ? 1.F : 0.F, NOWMS, FOLDMS);
+    M.noMatch.aim(FILTER.none ? 1.F : 0.F, NOWMS, FOLDMS);
+    std::vector<float> foldAt(M.rows.size(), 1.F);
+    for (size_t i = 0; i < M.rows.size(); ++i)
+        foldAt[i] = std::clamp(M.fold[i].level(NOWMS, FOLDMS), 0.F, 1.F);
+    const float NOMATCHF = std::clamp(M.noMatch.level(NOWMS, FOLDMS), 0.F, 1.F);
+    // The pill is a row's height, SEG_EDGE in from the plate's sides and top
+    // (so its corners are the plate's less that: concentric); "No matches" a row.
+    const auto  REFTEX   = OverviewRender::text("No matches", DIM_COLOR, FONTPX, false, "", 0, 500);
+    const float REFLH    = REFTEX && REFTEX->ok() ? sc<float>(REFTEX->m_size.y) : sc<float>(FONTPX) * 1.3F;
+    const float PILLH    = std::round(REFLH + 2.F * MENU_ROW_PAD_Y * SCALE);
+    const float FIELDH   = PILLH + SEG_EDGE;
+    const float NOMATCHH = std::round(REFLH + 2.F * MENU_ROW_PAD_Y * SCALE);
+    for (size_t i = 0; i < M.rows.size() && i < fullH.size(); ++i)
+        height += fullH[i] * foldAt[i];
+    // THE FILTER'S PILL APPEARS ONLY ONCE SOMETHING IS TYPED (owner,
+    // 2026-11-26: "should only appear when I start typing, of course, with the
+    // same animations as all the other filters in hyprdrive"): the stack fan's
+    // filter field's own step (FieldSpring.hpp stepFilterPill, the overview
+    // pill's PondFluid springs) on the animation clock, as StackFan.cpp's tick
+    // runs it. Its width springs out of the plate's left inner edge to the
+    // query's width and back to nothing when the query is cleared; the row it
+    // takes grows with that same spring, clamped, so the plate eases as it
+    // comes and goes and never bounces. Nothing typed: no pill, no row -- the
+    // menu exactly as it was before the filter.
+    const auto  NOWTP   = Time::steadyNow();
+    const auto  COLW    = GLYPHCOLW > 0.F ? GLYPHCOLW : std::round(sc<float>(FONTPX) * 1.9F);
+    M.letters.sync(M.query, NOWTP);
+    const auto        INKQ = FILTER.none ? Hyprdrive::Config::themeUrgent() : INK;
+    const CHyprColor  QFG{INKQ.r, INKQ.g, INKQ.b, 0.95F};
+    const float       QSPACING = std::max(1.F, SCALE);
+    std::vector<float> qWidths;
+    for (const auto& G : M.letters.liveGlyphs()) {
+        const auto T = OverviewRender::text(G, QFG, FONTPX, false, "", 0, 500);
+        qWidths.push_back(T && T->ok() ? sc<float>(T->m_size.x) : sc<float>(FONTPX) * 0.5F);
+    }
+    // The text starts at the rows' label column; the pill at SEG_EDGE.
+    const float QTEXTOFF = MENU_PAD_X * SCALE + COLW - SEG_EDGE;
+    {
+        const bool  SNAP = !Hyprdrive::Motion::Clock::enabled();
+        const float DT   = SNAP ? Hyprdrive::Motion::SNAP_MS :
+                                  Hyprdrive::Motion::Clock::animDt(M.pillTicked ? std::min(Hyprdrive::Motion::msBetween(NOWTP, M.pillTick), 64.F) : 0.F);
+        M.pillTick   = NOWTP;
+        M.pillTicked = true;
+        const float CONTENTL = (QTEXTOFF + M.letters.liveEndX(qWidths, QSPACING)) / SCALE - OVERVIEW_PILL_TAILL;
+        M.pillMoving = stepFilterPill(M.pillW, M.pillV, M.pillScroll, M.pillScrollV, FILTER.active, CONTENTL, (width - 2.F * SEG_EDGE) / SCALE, OVERVIEW_PILL_TAILL,
+                                      OVERVIEW_PILL_ENDROOML, DT);
+    }
+    const float FIELDF = std::clamp(M.pillW / (2.F * OVERVIEW_PILL_TAILL + OVERVIEW_PILL_ENDROOML), 0.F, 1.F);
+    height += FIELDH * FIELDF + NOMATCHH * NOMATCHF;
+    if (FILTER.active && REFTEX && REFTEX->ok())
+        width = std::max(width, 2.F * MENU_PAD_X * SCALE + GLYPHCOLW + sc<float>(REFTEX->m_size.x));
 
     if (height < 1.F)
         return;
@@ -731,12 +882,25 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
             segLast = sc<int>(i);
         }
     }
+    // The window rows the query keeps, ranked: the scrolled list is made of
+    // those alone (a filtered-out row is simply not in it).
+    std::vector<int> winRank(M.rows.size(), -1);
+    int              NSHOWN = 0;
+    float            WINSUM = 0.F;
+    if (segFirst >= 0)
+        for (int i = segFirst; i <= segLast; ++i) {
+            if (M.rows[i].kind != ERow::Window || !textures[i].label)
+                continue;
+            WINSUM += fullH[i] * foldAt[i];
+            if (FILTER.show[i])
+                winRank[i] = NSHOWN++;
+        }
     int  visibleRows = 0;
     bool scrolling   = false;
-    if (height > ROOM && segFirst >= 0) {
+    if (height > ROOM && segFirst >= 0 && NSHOWN > 0) {
         const float WINH  = sc<float>(textures[segFirst].label->m_size.y) + 2.F * MENU_ROW_PAD_Y * SCALE;
-        const int   N     = segLast - segFirst + 1;
-        const float OTHER = height - WINH * sc<float>(N);
+        const int   N     = NSHOWN;
+        const float OTHER = height - WINSUM;
         visibleRows       = std::clamp(sc<int>(std::floor((ROOM - OTHER - 2.F * CHEV) / WINH)), 1, N);
         if (visibleRows < N) {
             scrolling           = true;
@@ -746,13 +910,28 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     }
     if (!scrolling)
         M.scrollTop = 0;
+    if (LIVE)
+        M.scrollRows = scrolling ? visibleRows : 0;
 
-    const float CX = sc<float>(M.anchor.x) + sc<float>(M.anchor.width) / 2.F;
+    const float CX = M.overlay ? sc<float>(M.at.x) : sc<float>(M.anchor.x) + sc<float>(M.anchor.width) / 2.F;
     CBox        plate{std::round(CX - width / 2.F), std::round(BOTTOM - height), std::round(width), std::round(height)};
     // Wholly on screen, border and all, with room to breathe: clamped flush to
     // 0 the plate's left border sat ON the screen edge and half of it was cut
     // away (user, 2026-09-29, an app far left on the dock).
     const double EDGE = std::round(MENU_EDGE_MARGIN * SCALE);
+    // AN OVERLAY MENU hangs off the point it opened at, as a desktop's context
+    // menu does: its top-left corner a hair below the pointer, or its bottom
+    // edge a hair above it when the monitor has no room below (a result row
+    // near the bottom of the screen). It grows out of that point.
+    bool above = false;
+    if (M.overlay) {
+        const double MONH = monitor->m_size.y * SCALE;
+        const double GAP  = std::round(4.F * SCALE);
+        above             = M.at.y + GAP + plate.height + EDGE > MONH && M.at.y - GAP - plate.height >= EDGE;
+        plate.x           = std::round(M.at.x);
+        plate.y           = above ? std::round(M.at.y - GAP - plate.height) : std::round(M.at.y + GAP);
+        plate.y           = std::clamp(plate.y, EDGE, std::max(EDGE, MONH - plate.height - EDGE));
+    }
     plate.x           = std::clamp(plate.x, EDGE, std::max(EDGE, monitor->m_size.x * SCALE - plate.width - EDGE));
     plate.y           = std::max(EDGE, plate.y);
 
@@ -772,7 +951,9 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     const float  OP   = std::clamp(OPENP, 0.F, 1.F);
     const double S    = MENU_OPEN_FROM + (1.0 - MENU_OPEN_FROM) * OP;
     const double OX   = std::clamp(sc<double>(CX), plate.x, plate.x + plate.width);
-    const double OY   = plate.y + plate.height;
+    // The dock's menus grow up out of their icon; an overlay menu out of its
+    // point -- down from it, or up when it hangs above.
+    const double OY   = M.overlay && !above ? plate.y : plate.y + plate.height;
     const auto   XF   = [&](CBox b) { return b.empty() ? b : CBox{OX + (b.x - OX) * S, OY + (b.y - OY) * S, b.width * S, b.height * S}; };
     // The frame on whole pixels, edge by edge (user, 2026-11-17: its right
     // border missing while it grew). Hyprland clips a border to the damage
@@ -786,18 +967,38 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     const float  PLATEA = Hyprdrive::Motion::smoothstep(std::clamp(OP / MENU_PLATE_IN, 0.F, 1.F));
     const float  ROWA = Hyprdrive::Motion::smoothstep(std::clamp(OP / MENU_ROWS_IN, 0.F, 1.F));
     const auto   clipTo  = [&](CBox c) { return c.empty() ? VIS : c.intersection(VIS); };
+    // A folding row (the filter): everything it draws is clipped to what is
+    // left of it and faded with it. Empty: no fold, exactly as before.
+    CBox  rowClip;
+    float rowA = 1.F;
+    // The clip `c` within the fold; false when nothing of it is left to draw
+    // (an empty intersection must never read as "no clip").
+    const auto foldClip = [&](CBox& c) {
+        if (rowClip.empty())
+            return true;
+        if (c.empty()) {
+            c = rowClip;
+            return true;
+        }
+        c = c.intersection(rowClip);
+        return !c.empty();
+    };
     const auto   ADDTEX  = [&](CTexPassElement::SRenderData d) {
+        if (!foldClip(d.clipBox))
+            return;
         d.box     = XF(d.box);
         d.clipBox = clipTo(XF(d.clipBox));
-        d.a *= ROWA;
+        d.a *= ROWA * rowA;
         if (!d.clipBox.empty() && d.a > 0.001F)
             g_pHyprRenderer->context().m_pass.add(makeUnique<CTexPassElement>(d));
     };
     const auto ADDRECT = [&](CRectPassElement::SRectData d) {
+        if (!foldClip(d.clipBox))
+            return;
         d.box     = XF(d.box);
         d.clipBox = clipTo(XF(d.clipBox));
         d.round   = sc<int>(std::round(d.round * S));
-        d.color   = d.color.modifyA(d.color.a * ROWA);
+        d.color   = d.color.modifyA(d.color.a * ROWA * rowA);
         if (!d.clipBox.empty() && d.color.a > 0.001F)
             g_pHyprRenderer->context().m_pass.add(makeUnique<CRectPassElement>(d));
     };
@@ -815,13 +1016,35 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
         int hr = -1, hi = -1;
         for (size_t i = 0; i < M.rows.size(); ++i) {
             const auto& R = M.rows[i];
-            if (R.kind == ERow::Separator || R.disabled || R.box.empty() || !R.box.containsPoint(MOUSE))
+            if (R.kind == ERow::Separator || R.disabled || R.inert || R.box.empty() || !R.box.containsPoint(MOUSE))
                 continue;
             hr = sc<int>(i);
             for (size_t b = 0; b < R.inlines.size(); ++b)
-                if (ARMED && R.inlines[b].kind != ERow::Separator && !R.inlines[b].box.empty() && R.inlines[b].box.containsPoint(MOUSE))
+                if (ARMED && R.inlines[b].kind != ERow::Separator && !R.inlines[b].disabled && !R.inlines[b].box.empty() && R.inlines[b].box.containsPoint(MOUSE))
                     hi = sc<int>(b);
             break;
+        }
+        // An overlay menu walked by the keyboard lights the key's row (and
+        // segment) for as long as the pointer stays where it was; the first
+        // move hands the hover back to it.
+        if (M.overlay && M.keyNav) {
+            if (std::abs(MOUSE.x - M.keyMouse.x) < 1.0 && std::abs(MOUSE.y - M.keyMouse.y) < 1.0) {
+                hr = M.key.row;
+                hi = M.key.seg;
+            } else
+                M.keyNav = false;
+        }
+        // THE KEYS' SELECTION (the dock menu's filter) lights as the hover
+        // does, until the pointer moves (3 px) off where it rested when a key
+        // was pressed.
+        else if (M.keyNav && LIVE) {
+            if (std::hypot(MOUSE.x - M.keyNavAt.x, MOUSE.y - M.keyNavAt.y) > 3.0 * SCALE)
+                M.keyNav = false;
+            else if (M.sel.row >= 0 && M.sel.row < sc<int>(M.rows.size())) {
+                hr = M.sel.row;
+                hi = M.sel.inl >= 0 && M.sel.inl < sc<int>(M.rows[M.sel.row].inlines.size()) ? M.sel.inl : -1;
+            } else
+                hr = hi = -1;
         }
         if (hr != M.hoverRow || hi != M.hoverInl) {
             M.hoverRow     = hr;
@@ -900,7 +1123,114 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
         ADDTEX(c);
     };
 
+    // THE FILTER'S PILL (owner, 2026-11-26: "the overview's type-to-filter /
+    // search pill look ... sized to the menu"): the overview pill's plate (the
+    // dock tint and the accent ring at Hyprland's border weight), its
+    // magnifier and its letters, popped in and flung out per glyph by the
+    // same SearchLetters, in the urgent colour when nothing matches (as the
+    // stack pane's field). A row high, SEG_EDGE in from the plate's sides and
+    // top, its corners the plate's less that. A long query scrolls, its start
+    // fading out at the left as the overview's does.
+    const auto renderFilterField = [&](float& y) {
+        const float WPX = std::min(M.pillW * SCALE, sc<float>(plate.width) - 2.F * SEG_EDGE);
+        if (FIELDF <= 0.001F || WPX < 2.F)
+            return;
+        const float TOP = y;
+        const CBox  PILL{plate.x + SEG_EDGE, std::round(TOP + SEG_EDGE * FIELDF), std::round(WPX), std::round(PILLH * FIELDF)};
+        y = TOP + FIELDH * FIELDF;
+        if (!Stacks::drawableBox(PILL))
+            return;
+        // Faded in by its width over its own height, as the fan's pill is.
+        const float FA  = std::clamp(WPX / std::max(1.F, PILLH), 0.F, 1.F);
+        rowA            = FA;
+        const int   RND = std::min(SEG_RADIUS, sc<int>(PILL.height / 2.0));
+        {
+            const auto                  TINT = Hyprdrive::Config::dockBackgroundColor();
+            CRectPassElement::SRectData bg;
+            bg.box           = PILL;
+            bg.color         = CHyprColor{TINT.r, TINT.g, TINT.b, TINT.a};
+            bg.round         = RND;
+            bg.roundingPower = 2.F;
+            ADDRECT(bg);
+            CBorderPassElement::SBorderData ring;
+            ring.box = XF(PILL);
+            ring.grad1.reset(Hyprdrive::Config::highlightColor().modifyA(1.F));
+            ring.a             = PLATEA * ROWA * FA;
+            ring.borderSize    = std::max(1, Hyprdrive::Config::getValue<int>("general:border_size"));
+            ring.round         = sc<int>(std::round(RND * S));
+            ring.roundingPower = 2.F;
+            if (Stacks::drawableBox(ring.box) && ring.a > 0.001F)
+                g_pHyprRenderer->m_renderPass.add(makeUnique<CBorderPassElement>(ring));
+        }
+        const float GLYPHX = std::round(plate.x + MENU_PAD_X * SCALE);
+        if (const auto G = OverviewRender::text(MenuGlyph::SEARCH, DIM_COLOR.modifyA(0.8F), FONTPX, false, "JetBrainsMono Nerd Font", 0, 400); G && G->ok()) {
+            CTexPassElement::SRenderData g;
+            g.tex     = G;
+            const float GW = sc<float>(G->m_size.x), GH = sc<float>(G->m_size.y);
+            g.box     = CBox{std::round(GLYPHX + (COLW - GW) / 2.F - COLW * 0.15F), std::round(PILL.y + (PILL.height - GH) / 2.0), GW, GH};
+            g.clipBox = PILL;
+            g.a       = 1.F;
+            ADDTEX(g);
+        }
+        // The letters, popped in and flung out per glyph (SearchLetters), the
+        // text past the cap slid left by the pill's slide spring.
+        const float FIELDX   = GLYPHX + COLW;
+        const float FIELDR   = sc<float>(PILL.x + PILL.width) - SEG_PAD;
+        const float SCROLLPX = std::round(M.pillScroll * SCALE);
+        const float FADEPX   = std::max(1.F, 24.F * SCALE);
+        const float FADEON   = std::clamp(SCROLLPX / FADEPX, 0.F, 1.F);
+        for (const auto& PL : M.letters.place(qWidths, QSPACING, SCALE, NOWTP, sc<int>(monitor->m_id))) {
+            const auto T = OverviewRender::text(PL.glyph, QFG, FONTPX, false, "", 0, 500);
+            if (!T || !T->ok() || PL.opacity <= 0.F)
+                continue;
+            const float GW = sc<float>(T->m_size.x), GH = sc<float>(T->m_size.y);
+            const float CX = FIELDX - SCROLLPX + PL.x + GW * 0.5F;
+            const float CY = sc<float>(PILL.y) + std::round((sc<float>(PILL.height) - GH) / 2.F) + GH * 0.5F + PL.y;
+            float       ea = 1.F;
+            if (FADEON > 0.F) {
+                const float T01 = std::clamp((CX - FIELDX) / FADEPX, 0.F, 1.F);
+                ea              = 1.F - FADEON * (1.F - T01 * T01 * (3.F - 2.F * T01));
+            }
+            CTexPassElement::SRenderData d;
+            d.tex     = T;
+            d.box     = CBox{CX - GW * PL.scale * 0.5F, CY - GH * PL.scale * 0.5F, GW * PL.scale, GH * PL.scale};
+            d.a       = PL.opacity * ea;
+            d.clipBox = CBox{FIELDX - 1.0, PILL.y, std::max(1.0, sc<double>(FIELDR - FIELDX) + 1.0), PILL.height};
+            if (Stacks::drawableBox(d.box))
+                ADDTEX(d);
+        }
+        rowA = 1.F;
+    };
+
+    // A row done: the fold's clip off, and its hit boxes cut to what is left
+    // of it -- none at all for a row the query no longer keeps, so a row on
+    // its way out is never clicked or stopped on.
+    const auto endFold = [&](SRow& row, size_t i, float top, float h, float f) {
+        rowClip = {};
+        rowA    = 1.F;
+        const bool KEPT = i < FILTER.show.size() && FILTER.show[i];
+        const CBox LEFT{plate.x, std::round(top), plate.width, std::round(h * f)};
+        const auto CUT = [&](CBox& b) {
+            if (!KEPT || b.empty())
+                b = {};
+            else if (f < 0.999F)
+                b = b.intersection(LEFT);
+        };
+        CUT(row.box);
+        for (auto& B : row.inlines)
+            CUT(B.box);
+    };
+    // The rows at the plate's top and bottom edge, for the rounded highlight.
+    int firstDrawn = -1, lastDrawn = -1;
+    for (size_t i = 0; i < M.rows.size(); ++i)
+        if (foldAt[i] > 0.001F) {
+            if (firstDrawn < 0)
+                firstDrawn = sc<int>(i);
+            lastDrawn = sc<int>(i);
+        }
+
     float y = sc<float>(plate.y);
+    renderFilterField(y);
     for (size_t i = 0; i < M.rows.size(); ++i) {
         auto&       row = M.rows[i];
         const auto& TEX = textures[i];
@@ -910,17 +1240,38 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
             y += CHEV;
         }
         if (scrolling && sc<int>(i) >= segFirst && sc<int>(i) <= segLast) {
-            const int K = sc<int>(i) - segFirst;
-            if (K < M.scrollTop || K >= M.scrollTop + visibleRows) {
+            const int K = winRank[i];
+            if (K < 0 || K < M.scrollTop || K >= M.scrollTop + visibleRows) {
                 row.box = {};
                 for (auto& B : row.inlines)
                     B.box = {};
                 if (sc<int>(i) == segLast) {
-                    chevron(y, false, M.scrollTop + visibleRows < segLast - segFirst + 1);
+                    chevron(y, false, M.scrollTop + visibleRows < NSHOWN);
                     y += CHEV;
                 }
                 continue;
             }
+        }
+
+        // THE ROW'S FOLD: gone, it takes no room and no hit box; folding, its
+        // content stays laid out at full size, centred on what is left of it,
+        // clipped to that and faded with it, so it leaves (and comes back)
+        // as one eased collapse.
+        const float FOLD = i < foldAt.size() ? foldAt[i] : 1.F;
+        if (FOLD <= 0.001F) {
+            row.box = {};
+            for (auto& B : row.inlines)
+                B.box = {};
+            continue;
+        }
+        const float FOLDTOP = y;
+        {
+            const float H = i < fullH.size() ? fullH[i] : 0.F;
+            if (FOLD < 0.999F) {
+                rowClip = CBox{plate.x, std::round(FOLDTOP), plate.width, std::max(1.0, sc<double>(std::round(H * FOLD)))};
+                rowA    = FOLD;
+            }
+            y = FOLDTOP - (1.F - FOLD) * H / 2.F;
         }
 
         if (row.segmented && TEX.lineH > 0.F) {
@@ -1019,7 +1370,8 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
                     fadedText(t, INR);
                 }
             }
-            y += ROWH;
+            endFold(row, i, FOLDTOP, ROWH, FOLD);
+            y = FOLDTOP + ROWH * FOLD;
             continue;
         }
 
@@ -1032,7 +1384,8 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
             sep.color = CHyprColor{INK.r, INK.g, INK.b, 0.15F};
             ADDRECT(sep);
 
-            y += MENU_SEP_H * SCALE;
+            endFold(row, i, FOLDTOP, MENU_SEP_H * SCALE, FOLD);
+            y = FOLDTOP + MENU_SEP_H * SCALE * FOLD;
             continue;
         }
 
@@ -1042,15 +1395,21 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
         // The row's buttons, right to left from the plate's inner edge.
         const SRow::SInline* hoveredInline = nullptr;
         const float          BTN           = std::round(ROWH);
-        const auto           SPANS         = MenuModel::rowButtons(plate.x + plate.width - MENU_PAD_X * SCALE * 0.5F, BTN, row.inlines.size());
+        const auto           SPANS = MenuModel::rowButtonsGrouped(plate.x + plate.width - MENU_PAD_X * SCALE * 0.5F, BTN, row.inlines.size(),
+                                                                   row.groupAt > 0 ? row.groupAt : row.inlines.size(), BTNGROUPGAP);
         for (size_t b = 0; b < row.inlines.size(); ++b) {
             auto& B = row.inlines[b];
-            B.box   = SPANS[b].w > 0 ? CBox{SPANS[b].x, std::round(y), SPANS[b].w, std::round(ROWH)} : CBox{};
+            B.box   = b < SPANS.size() && SPANS[b].w > 0 ? CBox{SPANS[b].x, std::round(y), SPANS[b].w, std::round(ROWH)} : CBox{};
             if (B.kind == ERow::Separator || B.box.empty())
                 continue;
-            if (ARMED && B.box.containsPoint(MOUSE))
+            if (ARMED && (M.overlay || !M.keyNav) && B.box.containsPoint(MOUSE))
                 hoveredInline = &B;
         }
+        // A button the keys are on names itself as a hovered one does (the
+        // dock menu's keys; an overlay menu's keys light through `key`).
+        if (!M.overlay && M.keyNav && LIVE && M.sel.row == sc<int>(i) && M.sel.inl >= 0 && M.sel.inl < sc<int>(row.inlines.size()) &&
+            row.inlines[M.sel.inl].kind != ERow::Separator)
+            hoveredInline = &row.inlines[M.sel.inl];
 
         if (const float LIT = row.disabled ? 0.F : rowLit(sc<int>(i)); LIT > 0.01F) {
             // X56: the context menu's row highlight follows the theme too --
@@ -1065,8 +1424,8 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
             // back to it: rounded where it meets the plate's edge, square
             // where it meets the next row.
             const int  RADIUS = sc<int>(std::round(MENU_RADIUS * SCALE));
-            const bool FIRST  = i == 0;
-            const bool LAST   = i + 1 == M.rows.size();
+            const bool FIRST  = sc<int>(i) == firstDrawn && FIELDF <= 0.001F;
+            const bool LAST   = sc<int>(i) == lastDrawn && NOMATCHF <= 0.001F;
             CBox       shape  = row.box;
             if (FIRST && !LAST)
                 shape.height += RADIUS; // stretch down: only the top is rounded
@@ -1113,6 +1472,18 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
             const auto  G = b < TEX.inlineGlyphs.size() ? TEX.inlineGlyphs[b] : SP<Render::ITexture>{};
             if (B.kind == ERow::Separator || B.box.empty() || !G || !G->ok())
                 continue;
+            // A button that is ON (its window maximized, fullscreen) rests on
+            // a faint accent chip, as a lit segment does.
+            if (B.on) {
+                CRectPassElement::SRectData rest;
+                const double INSET = 3.F * SCALE;
+                rest.box           = CBox{B.box.x + INSET, B.box.y + INSET, B.box.width - 2 * INSET, B.box.height - 2 * INSET};
+                rest.color         = Hyprdrive::Config::highlightColor().modifyA(0.22F);
+                rest.round         = sc<int>(std::round(6.F * SCALE));
+                rest.roundingPower = 2.F;
+                if (Stacks::drawableBox(rest.box))
+                    ADDRECT(rest);
+            }
             // A hovered button's chip pops in from smaller, and its glyph grows.
             const float BL = buttonLit(sc<int>(i), sc<int>(b));
             if (BL > 0.01F) {
@@ -1144,11 +1515,31 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
             ADDTEX(h);
         }
 
-        y += ROWH;
+        endFold(row, i, FOLDTOP, ROWH, FOLD);
+        y = FOLDTOP + ROWH * FOLD;
         if (scrolling && sc<int>(i) == segLast) {
-            chevron(y, false, M.scrollTop + visibleRows < segLast - segFirst + 1);
+            chevron(y, false, M.scrollTop + visibleRows < NSHOWN);
             y += CHEV;
         }
+    }
+
+    // NO MATCHES: one quiet line where the rows were, folding in and out.
+    if (NOMATCHF > 0.001F && REFTEX && REFTEX->ok()) {
+        const float TOP = y;
+        if (NOMATCHF < 0.999F) {
+            rowClip = CBox{plate.x, std::round(TOP), plate.width, std::max(1.0, sc<double>(std::round(NOMATCHH * NOMATCHF)))};
+            rowA    = NOMATCHF;
+        }
+        const float                  YC = TOP - (1.F - NOMATCHF) * NOMATCHH / 2.F;
+        CTexPassElement::SRenderData t;
+        t.tex = REFTEX;
+        t.box = CBox{std::round(plate.x + MENU_PAD_X * SCALE + COLW), std::round(YC + (NOMATCHH - sc<float>(REFTEX->m_size.y)) / 2.F), sc<float>(REFTEX->m_size.x),
+                     sc<float>(REFTEX->m_size.y)};
+        t.a   = 1.F;
+        ADDTEX(t);
+        rowClip = {};
+        rowA    = 1.F;
+        y       = TOP + NOMATCHH * NOMATCHF;
     }
 
     // The pill's outline on the menu too (user, 2026-09-29): theme accent at
@@ -1172,16 +1563,44 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     renderRowPeek(monitor, M, plate, LIVE, Time::steadyNow());
 }
 
+// The dock's own menus, over the dock. An overlay menu (the overview's) is
+// renderOverlayMenu's, drawn after everything the overview draws.
 void renderMenu(PHLMONITOR monitor, const SLayout& layout) {
-    if (g_menuGhost) {
+    // An overlay menu's ghost left over once the overview has gone: let go.
+    if (g_menuGhost && g_menuGhost->menu.overlay && menuGhostP(*g_menuGhost) <= 0.001F)
+        g_menuGhost.reset();
+    if (g_menuGhost && !g_menuGhost->menu.overlay) {
         const float P = menuGhostP(*g_menuGhost);
         if (P <= 0.001F)
             g_menuGhost.reset();
         else
             renderMenuOne(monitor, layout, g_menuGhost->menu, P);
     }
-    if (g_menu)
+    if (g_menu && !g_menu->overlay)
         renderMenuOne(monitor, layout, *g_menu, menuOpenP(*g_menu));
 }
+}
+
+void renderOverlayMenu(PHLMONITOR monitor) {
+    if (!monitor)
+        return;
+    const SLayout NONE{};
+    if (g_menuGhost && g_menuGhost->menu.overlay) {
+        const float P = menuGhostP(*g_menuGhost);
+        if (P <= 0.001F)
+            g_menuGhost.reset();
+        else
+            renderMenuOne(monitor, NONE, g_menuGhost->menu, P);
+    }
+    if (g_menu && g_menu->overlay)
+        renderMenuOne(monitor, NONE, *g_menu, menuOpenP(*g_menu));
+}
+
+bool overlayMenuAnimating(PHLMONITOR monitor) {
+    if (!monitor)
+        return false;
+    if (g_menuGhost && g_menuGhost->menu.overlay && g_menuGhost->menu.monitor == monitor->m_id)
+        return true;
+    return g_menu && g_menu->overlay && g_menu->monitor == monitor->m_id && (menuHoverRunning(*g_menu) || menuOpening(*g_menu));
 }
 }

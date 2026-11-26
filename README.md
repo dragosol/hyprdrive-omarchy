@@ -25,6 +25,12 @@ your Omarchy theme instead of shipping one of its own.
 
   ![Just start typing: apps, windows and files in one search](https://hyprdrive.shastasia.com/readme/search.gif)
 
+- **Power and session actions** (`search:power_actions`, on by default): type
+  lock, log out, restart, shut down or hibernate and that action comes up, run
+  with Omarchy's own command (`omarchy-system-lock`, `omarchy-system logout`,
+  `reboot`, `shutdown`) or systemctl / loginctl where there is none. All but
+  Lock ask for a second Enter first.
+
 - Workspace strip. Drag a tile onto a strip cell and the window teleports there,
   including an empty desktop, to give it one of its own.
 
@@ -34,6 +40,13 @@ your Omarchy theme instead of shipping one of its own.
   others, a **Clean Up Empty Desktops** button appears under it, by the
   pointer. Click it and the desktops with windows close ranks on that monitor
   (`strip_cleanup_button`, on by default).
+
+  **Right-click a desktop** in the strip for its menu (the dock's menu, opened
+  there): Move Left / Move Right, New Desktop After This, Move Windows to
+  another desktop (or a new empty one), its Layout (Dwindle, Scrolling, Mosaic
+  while Mosaic is on), Remove This Desktop for an empty one, Clear Empty
+  Desktops, and Close All Windows, which asks again first. Right-dragging a
+  desktop still moves it.
 
 - With Omarchy's bar set to no background and dark text, the bar's text and
   icons turn light while the overview's dark backdrop is behind it, fading with
@@ -58,6 +71,20 @@ your Omarchy theme instead of shipping one of its own.
   4K one, so the windows keep the room. Text and click targets shrink by a
   tenth at most. A number from 0.5 to 1 picks one size for every monitor; `1`,
   the default, is the full size everywhere.
+- **Right-click a search result** (or press the Menu key or Shift+F10 on the
+  selected one) for what it can do: Open and its other actions (New Window,
+  Quick Look, Show in File Manager, Copy Path, Add to Dock, Move Window to This
+  Desktop, Close Window), **Suggest First for "what you typed"** -- it comes
+  first for that, and for what you type on from it, with a pin on its row --
+  **Never Show This**, Never Show a whole kind of suggestion (AI agents, the
+  calculator, Define and Translate, web search), and Copy Name.
+- **Search learns** (`search:learn`, on by default): run a result that was
+  not first for what you typed, twice, and it comes first for that. A pin
+  beats what was learned; Never Show beats both. Unused for 60 days, a lesson
+  is forgotten. The pins, hidden results and lessons live in
+  `~/.local/state/hyprdrive/search` (private to you), and the settings
+  panel's Search section lists them, with a way to undo each and to forget
+  everything learned.
 - **Search results text size** (`search:results_text_size`): small, default,
   large, larger, or custom with a slider from 80% to 150%
   (`search:results_text_scale`). It sizes the results under the search bar --
@@ -85,9 +112,17 @@ your Omarchy theme instead of shipping one of its own.
   fullscreen windows" (`dock:hide_over_fullscreen`, off) and "Keep it away
   from games and the screensaver" (`dock:hide_over_games`, on). For one app,
   right-click its icon > Get Info > Hide Dock in Fullscreen.
+- **Attention, per app:** right-click an app > Get Info > "Focus When It Needs
+  Attention" brings its window up as soon as it asks for attention; "Never Ask
+  for Attention" ignores its requests (no jump, no "Needs attention", no focus).
+  Ticking one clears the other; both are off by default.
 - **Open maximized or fullscreen:** an app's right-click menu can open it
   maximized, fullscreen, or always in fullscreen. Window previews have their
   own right-click menu and a close button.
+- **Type to filter a right-click menu:** with it open, typing narrows its
+  windows and options; arrows and Return pick, Esc clears the filter, then
+  closes (`dock:menu_filter`, on by default). With several windows open, each
+  window row has its own Maximize and Fullscreen buttons.
 - Stacks, macOS style: a pinned folder shows its 4 newest files as a pile;
   click it and they fan out, or it opens as a searchable pane when the fan
   would not fit. Space previews the hovered item (GNOME Sushi), arrows and
@@ -121,6 +156,13 @@ and the window grows only as far as an arrangement can fit everyone at their
 size -- push past that and the desktop darkens; let go there to tile. A window
 that opens floating joins the mosaic (dialogs stay afloat), and an app closed
 at a size you like reopens at that size. Best on large displays.
+
+**Stack windows in columns** (off by default; panel -> Mosaic,
+`mosaic:stack_columns`): Super+drag a window and hold it above or below another
+for two seconds (`mosaic:stack_hold_ms`). The two light up as a group; let go
+and they stack in one column, which the mosaic places like one window. Move
+away before letting go to cancel, and drag a window out of the column to
+unstack it.
 
 **Infinite canvas** (off by default; panel -> Mosaic): instead of tiling when
 the windows no longer fit, they keep their sizes and spill past the screen,
@@ -176,6 +218,12 @@ blur, a trackpad gesture editor, dock and overview options, Mosaic, and
 performance and AC/battery profiles. "Send feedback" at the bottom opens a short
 GitHub form with your version filled in. The same keys are plain Lua fragments
 in `~/.config/hypr/hyprdrive/` if you would rather edit files.
+
+**The bar button** is Hyprdrive's tray icon: click it to open and close the
+settings; right-click it for Settings..., Open Overview, Check for Updates...,
+About Hyprdrive (the version) and Quit Tray Icon. Quit hides the button until
+you turn **Settings > General > Show tray icon** back on (on by default); with
+it hidden, `omarchy shell dragos.hyprdrive open` opens the settings.
 
 **Search tools** (opt-in, see below):
 

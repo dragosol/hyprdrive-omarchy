@@ -569,11 +569,16 @@ const char* needsFramesReason(PHLMONITOR monitor, const SLayout& layout, const S
         return "menu-hover";
     if (g_menu && g_menu->monitor == monitor->m_id && menuOpening(*g_menu))
         return "menu-expand";
+    // The filter's folds and its pill's letters (TYPE TO FILTER).
+    if (g_menu && g_menu->monitor == monitor->m_id && menuFilterAnimating(*g_menu))
+        return "menu-filter";
     // The close guard runs out on time alone: the frame that re-arms the
     // button under a resting pointer has to be asked for.
     if (g_menu && g_menu->monitor == monitor->m_id && g_menu->guarded)
         return "menu-guard";
-    if (g_menuGhost && g_menuGhost->menu.monitor == monitor->m_id)
+    // Only while it is still folding: an overlay menu's ghost is drawn by the
+    // overview, and one left over after it closed must not pump the desktop.
+    if (g_menuGhost && g_menuGhost->menu.monitor == monitor->m_id && menuGhostP(*g_menuGhost) > 0.001F)
         return "menu-collapse";
     // A row's preview fades, and while it shows it is live.
     if (g_menu && g_menu->monitor == monitor->m_id && menuPeekShowing(*g_menu))
@@ -746,6 +751,8 @@ bool damageIfChanged(PHLMONITOR monitor) {
             state.menuClass = g_menu->item.wmClass;
             state.menuUri   = g_menu->item.uri;
             state.menuRows  = g_menu->rows.size();
+            state.menuQuery = g_menu->query;
+            state.menuSel   = g_menu->keyNav ? (g_menu->sel.row << 8) + (g_menu->sel.inl + 1) : -1;
             for (const auto& ROW : g_menu->rows)
                 state.menuRows = state.menuRows * 31 + std::hash<std::string>{}(ROW.label) + sc<size_t>(ROW.kind) + (ROW.disabled ? 7 : 0);
             for (size_t i = 0; i < g_menu->rows.size(); ++i) {
@@ -958,7 +965,8 @@ static bool dockInUse(PHLMONITOR monitor, const SLayout& layout, const Vector2D&
     const auto BOX    = monitor->logicalBox();
     const auto POINT  = g_pInputManager->getMouseCoordsInternal();
     const bool ATEDGE = BOX.containsPoint(POINT) && POINT.y >= BOX.y + BOX.h - REVEAL_BAND;
-    return reach.containsPoint(mouse) || ATEDGE || menuOpen() || panelHoldsDock(monitor) || Stacks::holdsDock(monitor) || dragging() || DockDrop::draggingOut() ||
+    // The dock's own menu holds it out; the overview's (an overlay menu) is not the dock's.
+    return reach.containsPoint(mouse) || ATEDGE || dockMenuOpen() || panelHoldsDock(monitor) || Stacks::holdsDock(monitor) || dragging() || DockDrop::draggingOut() ||
         dragGlow(monitor, layout, mouse) > 0.001F;
 }
 

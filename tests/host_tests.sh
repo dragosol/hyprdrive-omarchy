@@ -33,13 +33,26 @@
 #                     fact against the rulings, and random open/float/close
 #                     sequences over a fullscreen app (Beside and the way back).
 #   dock_menu_model_test  DockMenuModel.hpp: "Always Open in" lists, open-fullscreen rule, segment boxes,
+#   attention_model_test  AttentionModel.hpp: per-app Focus / Never on an urgent event (stub
+#                     compositor), Never wins, the Get Info pair exclusive
 #                     window-row buttons, a preview's own menu rows, row-preview placement
+#   dock_menu_filter_test  DockMenuModel.hpp: type-to-filter matching, separators, the menu's keys,
+#                     Escape order, Maximize/Fullscreen 1 vs >1 windows, per-row buttons' window
 #   debug_paths_test  DebugPaths.hpp: debug logs under $XDG_RUNTIME_DIR, /tmp
 #                     only without one.
 #   desktop_plan_test  DesktopPlan.hpp: a renumber plan is refused whole when
 #                     it would put two desktops on one number or one below 1
 #                     (shift(0, -1)); heal pulls apart desktops sharing one;
 #                     compactMoves numbers the desktops with windows 1..N.
+#   search_prefs_test  SearchPrefsModel.hpp: the search's pins, Never Show and
+#                     learning -- pin > learned > default, the prefix rule, the
+#                     threshold and its decrement, 60-day expiry, the caps, the
+#                     file round trip, a damaged or newer file -- and the store
+#                     written 0600 through StoreFile.hpp (never via a symlink).
+#   overview_menu_model_test  OverviewMenuModel.hpp + OverlayMenu.hpp: the strip's
+#                     desktop menu and a search result's menu for each set of
+#                     facts, every strip action against a stub, Close All's
+#                     confirm, Move Windows to's list, and the keyboard's walk.
 #   strip_cleanup_test  StripCleanupModel.hpp: the strip's Clean Up button --
 #                     when it shows, its place and glide, the bump under it,
 #                     and what a click removes through compactMoves.
@@ -74,6 +87,10 @@
 #                     preview under the pointer, else the focused window.
 #   mosaic_trip_hold_test  MosaicTripHold.hpp: a window home from its fullscreen
 #                     trip goes back to its place only if its desktop is unchanged.
+#   mosaic_stack_model_test  MosaicStackModel.hpp: Mosaic's stacks in columns
+#                     -- a stack is one packer item and comes back as one column,
+#                     no stacks packs exactly as before, the 2 s hold, join/prune,
+#                     and the packer's budget with stacks.
 #   trip_sizes_test   TripSizes.hpp: a window's sizes wait between its fullscreen
 #                     change and its trip's move, and only then.
 #   trip_frame_rule_test  TripFrameRule.hpp: when a travelling window's live
@@ -113,6 +130,12 @@
 #   grid_reflow_test  GridReflowModel.hpp: the overview grid's reflow ease and its
 #                     size filter; a box query between frames never moves a tile
 #                     (the old gridReflowBox is kept verbatim as the control).
+#   power_actions_test  PowerActions.hpp / PowerRun.cpp: the search's Lock,
+#                     Log Out, Restart, Shut Down and Hibernate rows -- which
+#                     query offers which, the command per environment (Omarchy
+#                     4 / 3, plain, no systemctl, nothing) on stub PATHs, the
+#                     "Press Enter again" state machine, and each stub's own
+#                     record of the argv it was run with (nothing real runs).
 #   grid_solve_test   GridSolve.hpp: the grid's creation order and one solve per
 #                     drawn frame (a mid-draw re-solve is kept as the control).
 #
@@ -195,6 +218,8 @@ run plate_color_test tests/unit/plate_color_test.cpp
 # shellcheck disable=SC2046
 run grid_reflow_test tests/unit/grid_reflow_test.cpp $(pkg-config --cflags --libs hyprutils)
 # shellcheck disable=SC2046
+run search_handoff_test tests/unit/search_handoff_test.cpp src/overview/OverviewGeometry.cpp $(pkg-config --cflags --libs hyprutils)
+# shellcheck disable=SC2046
 run grid_solve_test tests/unit/grid_solve_test.cpp $(pkg-config --cflags --libs hyprutils)
 run icon_overrides_test tests/unit/icon_overrides_test.cpp
 run identity_parsers_test tests/unit/identity_parsers_test.cpp
@@ -211,6 +236,8 @@ run identity_live_test tests/unit/identity_live_test.cpp src/apps/identity/ProcF
     src/apps/identity/Facts.cpp src/apps/identity/SteamLibrary.cpp src/apps/identity/LutrisLibrary.cpp src/apps/identity/Sources.cpp $(pkg-config --cflags --libs cairo)
 run dock_drop_test tests/unit/dock_drop_test.cpp
 run dock_menu_model_test tests/unit/dock_menu_model_test.cpp
+run dock_menu_filter_test tests/unit/dock_menu_filter_test.cpp
+run attention_model_test tests/unit/attention_model_test.cpp
 run finger_swipe_test tests/unit/finger_swipe_test.cpp
 run workers_test tests/unit/workers_test.cpp src/core/Workers.cpp -pthread
 run terminate_log_test tests/unit/terminate_log_test.cpp src/debug/TerminateLog.cpp
@@ -221,6 +248,8 @@ run desktop_step_test tests/unit/desktop_step_test.cpp
 run row_test tests/unit/row_test.cpp
 run desktop_plan_test tests/unit/desktop_plan_test.cpp
 run strip_cleanup_test tests/unit/strip_cleanup_test.cpp
+run search_prefs_test tests/unit/search_prefs_test.cpp
+run overview_menu_model_test tests/unit/overview_menu_model_test.cpp
 run desktop_rows_test tests/unit/desktop_rows_test.cpp
 run placement_model_test tests/unit/placement_model_test.cpp
 run fullscreen_book_test tests/unit/fullscreen_book_test.cpp
@@ -229,6 +258,7 @@ run desktop_row_test tests/unit/desktop_row_test.cpp
 run desktop_strip_test tests/unit/desktop_strip_test.cpp
 run hover_target_test tests/unit/hover_target_test.cpp
 run mosaic_trip_hold_test tests/unit/mosaic_trip_hold_test.cpp
+run mosaic_stack_model_test tests/unit/mosaic_stack_model_test.cpp
 run trip_sizes_test tests/unit/trip_sizes_test.cpp
 run trip_frame_rule_test tests/unit/trip_frame_rule_test.cpp
 # shellcheck disable=SC2046
@@ -236,6 +266,8 @@ run builtin_icons_test tests/unit/builtin_icons_test.cpp src/apps/BuiltinIcons.c
 # shellcheck disable=SC2046
 run stack_reader_test tests/unit/stack_reader_test.cpp src/stacks/StackReader.cpp src/stacks/StackModel.cpp src/core/Workers.cpp $(pkg-config --cflags --libs gio-2.0)
 run search_backend_test tests/unit/search_backend_test.cpp src/search/SearchBackend.cpp src/core/Workers.cpp $(pkg-config --cflags --libs hyprutils libsystemd glib-2.0)
+# shellcheck disable=SC2046
+run power_actions_test tests/unit/power_actions_test.cpp src/search/PowerRun.cpp src/core/Workers.cpp $(pkg-config --cflags --libs hyprutils libsystemd)
 # shellcheck disable=SC2046
 run icon_size_test tests/unit/icon_size_test.cpp $(pkg-config --cflags --libs cairo)
 run image_guard_test tests/unit/image_guard_test.cpp

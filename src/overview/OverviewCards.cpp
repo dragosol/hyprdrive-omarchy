@@ -250,6 +250,10 @@ void COverview::renderWorkspaceLive(PHLMONITOR monitor, size_t workspaceIdx, siz
         if (!overviewBoxIntersectsMonitor(windowBox, monitor))
             return;
 
+        // The tile trace (GridLayout.hpp gridTraceTile), past the cull: a line
+        // is a box really painted this frame.
+        gridTraceTile(monitor, window, PROMOTED ? (overviewGridPromotable(S, window, monitor) ? 'P' : 'R') : (NEIGHBOUR ? 'H' : 'G'), windowBox);
+
         // INSTRUMENT (Membership::renderShadowEnabled). PAST the cull, so a line
         // here means a rectangle really was painted on this output.
         if (Membership::renderShadowEnabled()) {

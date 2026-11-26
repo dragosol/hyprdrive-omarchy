@@ -127,6 +127,12 @@ static void registerConfigValuesFor() {
     // outside the scratchpad.
     addKey(makeShared<CBoolValue>(KEY("general:scratchpad_bar_exit"),
                                   "while a scratchpad is shown, stripe the bar with 'hover to exit scratchpad' and hide the scratchpad on a dwell there", true));
+    // THE TRAY ICON (owner, 2026-11-26: "a tray icon for hyprdrive so users
+    // can easily access their settings"). On Omarchy it is the bar button
+    // (ui/Panel.qml), which shows or hides with this; on by default.
+    // hdpanel reloads when it changes.
+    addKey(makeShared<CBoolValue>(KEY("general:tray_icon"),
+                                  "show Hyprdrive's button in the bar: click it for the settings, right-click for the overview, updates and About", true));
     // TEXT SIZE (TextScale.hpp; #8). Hyprdrive's own sizes unless the user
     // asks for another (owner, 2026-11-14: following Omarchy's size by default
     // made his text "too small ... keep the text size the way it was before
@@ -164,6 +170,14 @@ static void registerConfigValuesFor() {
                                   true));
     addKey(makeShared<CBoolValue>(KEY("mosaic:spawn_at_cursor"),
                                   "mosaic: a new window opens where the pointer is, the others packed around it, on the mosaic and the infinite canvas", true));
+    // STACKS IN COLUMNS (MosaicStackModel.hpp, MosaicStackHold.cpp; owner,
+    // 2026-11-26). Off by default: nothing changes for anyone until it is on.
+    addKey(makeShared<CBoolValue>(KEY("mosaic:stack_columns"),
+                                  "mosaic: a window Super+dragged and held above or below another for stack_hold_ms highlights the two as a group; let go "
+                                  "there and they stack in one column, which the mosaic places as one; drag a window out to unstack it",
+                                  false));
+    addKey(makeShared<CIntValue>(KEY("mosaic:stack_hold_ms"), "mosaic: how long a dragged window is held above or below another before letting go stacks them",
+                                 2000, SIntValueOptions{.min = 500, .max = 5000}));
     // PUSH THROUGH THE EDGE (Mosaic.cpp pushThrough; user, 2026-11-09).
     addKey(makeShared<CBoolValue>(KEY("mosaic:edge_push"),
                                   "mosaic: on the infinite canvas, pushing the pointer firmly against a screen edge slides the canvas to show the windows hidden past it",
@@ -188,6 +202,21 @@ static void registerConfigValuesFor() {
                                     Hyprlang::STRING{"hover"}));
     addKey(makeShared<CBoolValue>(KEY("search:browse_on_click"),
                                   "clicking the overview's search pill with nothing typed opens the results: the menu, folder shortcuts and AI & Tools rows", false));
+    // Typed "lock", "log out", "restart", "shut down", "hibernate" (and their
+    // other names) offer that action in the results (search/PowerActions.hpp).
+    addKey(makeShared<CBoolValue>(KEY("search:power_actions"),
+                                  "typing lock, log out, restart, shut down or hibernate in the overview search offers that action, with this system's command; all but Lock ask for a second Enter",
+                                  true));
+    // WHAT SEARCH LEARNS AND SHOWS (owner, 2026-11-26). The pins, the hidden
+    // results and what was learned live in $XDG_STATE_HOME/hyprdrive/search
+    // (SearchPrefs.hpp); these are the switches. All on: what search did
+    // before, plus learning.
+    addKey(makeShared<CBoolValue>(KEY("search:learn"),
+                                  "overview search learns from what you pick: a result you run instead of the first one, twice for the same query, comes first for it", true));
+    addKey(makeShared<CBoolValue>(KEY("search:show_apps"), "overview search lists apps", true));
+    addKey(makeShared<CBoolValue>(KEY("search:show_menu"), "overview search lists the system menu's entries (the Omarchy menu on Omarchy)", true));
+    addKey(makeShared<CBoolValue>(KEY("search:show_files"), "overview search lists files and folders", true));
+    addKey(makeShared<CBoolValue>(KEY("search:show_tools"), "overview search lists AI & Tools: the calculator, AI agents, Define and Translate, web search", true));
     addKey(makeShared<CBoolValue>(KEY("search:easter_egg"), "overview search: type a letter and backspace five times in four seconds and the pill plays search:easter_egg_video (off unless you turn it on)", false));
     addKey(makeShared<CStringValue>(KEY("search:easter_egg_video"), "the video the overview's easter egg plays, with its sound (needs ffmpeg); a missing file turns the egg off",
                                     Hyprlang::STRING{"~/.local/share/hyprdrive/easter-egg.mp4"}));
@@ -310,6 +339,9 @@ static void registerConfigValuesFor() {
     // two halves the panel switches separately. Both off leaves the flat squish.
     addKey(makeShared<CBoolValue>(KEY("dock:hover_tilt"), "dock icons lean toward the pointer in 3D while hovered, and spring flat on leave", true));
     addKey(makeShared<CBoolValue>(KEY("dock:menu_animation"), "the dock's context menu grows out of its icon and collapses back, like the search results", true));
+    // TYPE TO FILTER (owner, 2026-11-26): typing while a dock menu is open
+    // filters its windows and options; off, the menu takes only Escape.
+    addKey(makeShared<CBoolValue>(KEY("dock:menu_filter"), "typing while a dock context menu is open filters its windows and options; arrows and Return pick, Escape clears then closes", true));
     addKey(makeShared<CIntValue>(KEY("dock:menu_anim_ms"), "the dock context menu's expand time in ms (its collapse is ~25% shorter); scaled by anim_scale", 180,
                                  SIntValueOptions{.min = 0, .max = 2000}));
     addKey(makeShared<CBoolValue>(KEY("dock:press_tilt"), "a pressed dock icon leans further in toward the press point, with a glare where it is pressed", true));
@@ -702,9 +734,35 @@ bool getSearchBrowseOnClick() {
     return *VAL != 0;
 }
 
+bool getSearchPowerActions() {
+    static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:power_actions");
+    return *VAL != 0;
+}
+
 bool getSearchTranslate() {
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:translate");
     return *VAL != 0;
+}
+
+bool getSearchLearn() {
+    static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:learn");
+    return *VAL != 0;
+}
+
+bool getSearchShows(std::string_view group) {
+    static auto& APPS  = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:show_apps");
+    static auto& MENU  = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:show_menu");
+    static auto& FILES = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:show_files");
+    static auto& TOOLS = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:show_tools");
+    if (group == "apps")
+        return *APPS != 0;
+    if (group == "menu")
+        return *MENU != 0;
+    if (group == "files")
+        return *FILES != 0;
+    if (group == "tools")
+        return *TOOLS != 0;
+    return true;
 }
 
 std::string getSearchTranslateEndpoint() {

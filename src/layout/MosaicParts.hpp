@@ -13,6 +13,7 @@
 #include "MosaicCanvas.hpp"
 #include "MosaicDrive.hpp"
 #include "MosaicTripHold.hpp"
+#include "MosaicStackModel.hpp"
 #include "FullscreenDesktop.hpp"
 #include "Motion.hpp"
 #include "globals.hpp"
@@ -130,6 +131,15 @@ namespace Hyprdrive::Mosaic {
         extern float canvasEase(double t);
         extern bool g_canvasPanning;
         extern bool g_cursorRiding;
+        // STACKS IN COLUMNS (MosaicStackHold.cpp): mosaic:stack_columns, and
+        // what a drop of `dragged` joins right now -- the window it is held
+        // above or below, armed by the hold -- or nothing.
+        extern bool stacksOn();
+        struct SStackDrop {
+            PHLWINDOW           over;
+            MosaicStack::EZone  zone = MosaicStack::EZone::NONE;
+        };
+        extern std::optional<SStackDrop> armedStackFor(const PHLWINDOW& dragged);
     }
 
     // One window of the layout, in arrival order (the order the rows read).
@@ -142,6 +152,11 @@ namespace Hyprdrive::Mosaic {
         // assume the shape and size they were at pre-tiling").
         long long           id = 0;
         bool                trusted = true; // may become its app's size on close
+        // STACKS IN COLUMNS (MosaicStackModel.hpp): its stack (0 = none) and
+        // its place in it, top to bottom. Kept in the entry, so a fullscreen
+        // round trip (STripHold) brings it home into its stack.
+        long long           stack      = 0;
+        double              stackOrder = 0;
 
         // The size it is packed at: its natural one -- or, PSEUDOTILED
         // (Hyprland's pseudo, SUPER+P), the size Hyprland will draw it at,
@@ -233,7 +248,12 @@ namespace Hyprdrive::Mosaic {
             // The canvas settings changed (the settings panel writes them and
             // Hyprland reloads): a desktop on the canvas re-arranges at once, and
             // one in the tiles goes onto the canvas when it was just turned on.
-            m_reloadHook = Event::bus()->m_events.config.reloaded.listen([this] { canvasSettingsChanged(); });
+            m_reloadHook = Event::bus()->m_events.config.reloaded.listen([this] {
+                // Stacks switched off: every stack here dissolves, at once.
+                if (!stacksOn() && dissolveStacks())
+                    recalculate();
+                canvasSettingsChanged();
+            });
         }
         ~CMosaicAlgorithm() override {
             std::erase(g_instances, this);
@@ -761,10 +781,7 @@ namespace Hyprdrive::Mosaic {
             const Vector2D N = IT->second;
             // The box is the window with its border; the client gets the inside.
             const Vector2D BORDER = Vector2D{2.0, 2.0} * w->presentation().borderSize();
-            std::vector<MosaicPack::SRect> sizes;
-            for (const auto& E : m_entries)
-                if (!E.target.expired())
-                    sizes.push_back({0, 0, E.packSize().x, E.packSize().y});
+            auto sizes = stackItems(entrySizes(true), true).sizes; // a stack is one item
             sizes.push_back({0, 0, N.x, N.y});
             const MosaicPack::SRect AREAR{AREA->x, AREA->y, AREA->w, AREA->h};
             if (canvasOn() || MosaicPack::packEased(sizes, AREAR, looseArea(), innerGap(), nullptr))
@@ -906,6 +923,8 @@ namespace Hyprdrive::Mosaic {
             arriveWithNatural(target, true);
             placeInTiles(target, std::nullopt, DROP);
             placeDropped(target, std::nullopt);
+            if (DROP)
+                joinHeldStack(target);
             // A window the user did not ask for is not put where they are
             // working (Intent.hpp): the packer finds it a place.
             if (!DROP && !Intent::quiet(target->window()))
@@ -946,6 +965,8 @@ namespace Hyprdrive::Mosaic {
                 arriveWithNatural(target, false);
                 placeInTiles(target, focalPoint, DROP);
                 placeDropped(target, focalPoint);
+                if (DROP)
+                    joinHeldStack(target);
             }
             recalculate();
         }
@@ -1124,10 +1145,7 @@ namespace Hyprdrive::Mosaic {
             const auto AREA = area();
             if (!AREA)
                 return false;
-            std::vector<MosaicPack::SRect> sizes;
-            for (const auto& E : m_entries)
-                sizes.push_back({0, 0, E.packSize().x, E.packSize().y});
-            return MosaicPack::fitsEased(sizes, MosaicPack::SRect{AREA->x, AREA->y, AREA->w, AREA->h}, looseArea(), innerGap());
+            return MosaicPack::fitsEased(stackItems(entrySizes()).sizes, MosaicPack::SRect{AREA->x, AREA->y, AREA->w, AREA->h}, looseArea(), innerGap());
         }
 
         void removeTarget(SP<Layout::ITarget> target) override {
@@ -1147,6 +1165,9 @@ namespace Hyprdrive::Mosaic {
             if (DRAGGED)
                 m_dragLeaf = m_tree.empty() ? -1 : idOf(target);
             std::erase_if(m_entries, [&](const SMosaicEntry& e) { return !e.target || e.target.lock() == target; });
+            // Out of its stack with it (dragged out, closed, moved away): a
+            // stack of one left behind dissolves.
+            pruneStacks();
             // Pulled out by a drag: the others hold still until it is let go.
             if (DRAGGED) {
                 m_dragHold = target;
@@ -1478,10 +1499,10 @@ namespace Hyprdrive::Mosaic {
                 return;
             const CBox AREA = *AREAOPT;
 
-            std::vector<MosaicPack::SRect> sizes;
-            sizes.reserve(m_entries.size());
-            for (const auto& E : m_entries)
-                sizes.push_back({0, 0, E.packSize().x, E.packSize().y});
+            const auto SIZES = entrySizes();
+            // A stack is one item to the packer (MosaicStackModel.hpp); with
+            // none, the items are the windows themselves, 1:1.
+            const auto ITEMS = stackItems(SIZES);
 
             const MosaicPack::SRect AREAR{AREA.x, AREA.y, AREA.w, AREA.h};
             m_asMosaic = false;
@@ -1492,12 +1513,14 @@ namespace Hyprdrive::Mosaic {
             std::optional<MosaicPack::PackHint> hint;
             if (m_dropAt)
                 if (const int I = indexOf(m_dropAt->target.lock()); I >= 0)
-                    hint = MosaicPack::PackHint{.idx = sc<size_t>(I), .x = m_dropAt->at.x, .y = m_dropAt->at.y};
+                    hint = MosaicPack::PackHint{.idx = ITEMS.itemOf[sc<size_t>(I)], .x = m_dropAt->at.x, .y = m_dropAt->at.y};
             // m_entries stays in ARRIVAL order. pack() is any-order but not
             // order-blind (ties), so the same list in the same order is the same
             // cluster on every pass; re-sorting it by what came back (the old
             // regrouped order) made a different cluster in 139 of 348 bench sets.
-            auto PLACED = m_tiledHold ? std::nullopt : MosaicPack::packEased(sizes, AREAR, looseArea(), innerGap(), hint ? &*hint : nullptr);
+            auto PLACED = m_tiledHold ? std::nullopt : MosaicPack::packEased(ITEMS.sizes, AREAR, looseArea(), innerGap(), hint ? &*hint : nullptr);
+            if (PLACED && ITEMS.any)
+                PLACED = MosaicStack::expand(ITEMS, *PLACED, SIZES, innerGap());
             traceEntries(PLACED ? "mosaic" : "tiles");
             if (PLACED) {
                 m_asMosaic = true;
@@ -1542,9 +1565,8 @@ namespace Hyprdrive::Mosaic {
             // in flight carries on if nothing moved (below).
             if (!m_keepZoom && !zoomSurvives())
                 endZoomNow();
-            std::vector<MosaicPack::SRect> sizes;
-            for (const auto& E : m_entries)
-                sizes.push_back({0, 0, E.packSize().x, E.packSize().y});
+            const auto SIZES = entrySizes();
+            const auto ITEMS = stackItems(SIZES); // a stack is one item here too
             // A WINDOW LET GO ON THE CANVAS lands where it was let go and the
             // cluster packs around it, as a drop in the plain mosaic does
             // (MosaicCanvas.hpp SCanvasDrop -> PackHint).
@@ -1577,12 +1599,14 @@ namespace Hyprdrive::Mosaic {
             if (m_canvasDrop)
                 if (const int I = indexOf(m_canvasDrop->target.lock()); I >= 0) {
                     drop      = m_canvasDrop->drop;
-                    drop->idx = sc<size_t>(I);
+                    drop->idx = ITEMS.itemOf[sc<size_t>(I)];
                 }
             const auto FOCUS = Desktop::focusState()->window();
             const auto OLDRECTS = m_canvas.rects;
             const auto OLDWHO   = m_canvasWho;
-            m_canvas         = MosaicPack::packCanvasMemo(m_canvasMemo, sizes, AREAR, looseArea(), innerGap(), canvasAllDirections(), drop ? &*drop : nullptr);
+            m_canvas         = MosaicPack::packCanvasMemo(m_canvasMemo, ITEMS.sizes, AREAR, looseArea(), innerGap(), canvasAllDirections(), drop ? &*drop : nullptr);
+            if (ITEMS.any)
+                m_canvas.rects = MosaicStack::expand(ITEMS, m_canvas.rects, SIZES, innerGap());
             m_canvasWho.clear();
             for (const auto& E : m_entries)
                 m_canvasWho.push_back(E.target);
@@ -2295,6 +2319,11 @@ namespace Hyprdrive::Mosaic {
                 swapDrop = FOCUS && TB->window() == FOCUS ? SDropAt{TB, TA->position().middle()} : SDropAt{TA, TB->position().middle()};
             std::swap(m_entries[a], m_entries[b]);
             std::swap(m_entries[a].id, m_entries[b].id);
+            // A STACK KEEPS ITS PLACE (mosaic:stack_columns): the two trade
+            // places, so the window swapped in takes the other's place in its
+            // column, and the one swapped out stands where the other stood.
+            std::swap(m_entries[a].stack, m_entries[b].stack);
+            std::swap(m_entries[a].stackOrder, m_entries[b].stackOrder);
             m_dropAt = swapDrop;
             m_canvasDrop.reset();
         }
@@ -2710,8 +2739,142 @@ namespace Hyprdrive::Mosaic {
             *WS->m_renderOffset = GOAL;
         }
 
+        // ---- STACKS IN COLUMNS (MosaicStackModel.hpp; mosaic:stack_columns)
+        // Every window's packing size, in arrival order (`liveOnly`: not the
+        // entries whose window is already gone, as predictSizeForNewTarget counts).
+        std::vector<MosaicPack::SRect> entrySizes(bool liveOnly = false) const {
+            std::vector<MosaicPack::SRect> sizes;
+            sizes.reserve(m_entries.size());
+            for (const auto& E : m_entries)
+                if (!liveOnly || !E.target.expired())
+                    sizes.push_back({0, 0, E.packSize().x, E.packSize().y});
+            return sizes;
+        }
+        // The packer's items: a stack is one. With stacks off -- or none --
+        // the windows themselves, in the same order: nothing changes.
+        MosaicStack::SItems stackItems(const std::vector<MosaicPack::SRect>& sizes, bool liveOnly = false) const {
+            std::vector<MosaicStack::SMember> members;
+            if (stacksOn()) {
+                members.reserve(m_entries.size());
+                for (const auto& E : m_entries)
+                    if (!liveOnly || !E.target.expired())
+                        members.push_back({.stack = E.stack, .order = E.stackOrder});
+            }
+            return MosaicStack::items(sizes, members, innerGap());
+        }
+        // A stack of one dissolves. A stack whose other window is away on a
+        // fullscreen round trip is kept for it (the trip holds its entry).
+        void pruneStacks() {
+            std::vector<MosaicStack::SMember> members;
+            for (const auto& E : m_entries)
+                members.push_back({.stack = E.stack, .order = E.stackOrder});
+            std::vector<long long> keep;
+            if (m_tripHold && m_tripHold->entry.stack != 0)
+                keep.push_back(m_tripHold->entry.stack);
+            MosaicStack::prune(members, keep);
+            for (size_t i = 0; i < m_entries.size(); ++i) {
+                m_entries[i].stack      = members[i].stack;
+                m_entries[i].stackOrder = members[i].order;
+            }
+        }
+        // Every stack here dissolves (the setting went off). True if there was one.
+        bool dissolveStacks() {
+            bool any = false;
+            for (auto& E : m_entries) {
+                any |= E.stack != 0;
+                E.stack      = 0;
+                E.stackOrder = 0;
+            }
+            return any;
+        }
+        // THE DROP AFTER A HOLD (MosaicStackHold.cpp armed it): the window put
+        // down joins the stack of the one it was held above or below -- a new
+        // stack when that one had none -- right there, in the order the
+        // highlight showed. The column lands where that window's group stood
+        // (the drop's hint, as any drop: PackHint), grown down (below) or up
+        // (above) from it.
+        void joinHeldStack(const SP<Layout::ITarget>& target) {
+            if (!target || !stacksOn())
+                return;
+            const auto DROP = armedStackFor(target->window());
+            if (!DROP || !DROP->over || DROP->zone == MosaicStack::EZone::NONE)
+                return;
+            const int MI = indexOf(target);
+            int       TI = -1;
+            for (size_t i = 0; i < m_entries.size(); ++i)
+                if (const auto T = m_entries[i].target.lock(); T && T->window() == DROP->over)
+                    TI = sc<int>(i);
+            if (MI < 0 || TI < 0 || MI == TI)
+                return;
+            // Where the group stands now, before it grows.
+            const auto GROUP = stackWindows(DROP->over);
+            CBox       u;
+            bool       first = true;
+            for (const auto& W : GROUP) {
+                const auto T = W ? W->layoutTarget() : nullptr;
+                if (!T)
+                    continue;
+                const CBox B = T->position();
+                if (first)
+                    u = B;
+                else {
+                    const double X0 = std::min(u.x, B.x), Y0 = std::min(u.y, B.y);
+                    const double X1 = std::max(u.x + u.w, B.x + B.w), Y1 = std::max(u.y + u.h, B.y + B.h);
+                    u                = CBox{X0, Y0, X1 - X0, Y1 - Y0};
+                }
+                first = false;
+            }
+            std::vector<MosaicStack::SMember> members;
+            for (const auto& E : m_entries)
+                members.push_back({.stack = E.stack, .order = E.stackOrder});
+            MosaicStack::join(members, sc<size_t>(TI), sc<size_t>(MI), DROP->zone, m_nextStack);
+            MosaicStack::prune(members);
+            for (size_t i = 0; i < m_entries.size(); ++i) {
+                m_entries[i].stack      = members[i].stack;
+                m_entries[i].stackOrder = members[i].order;
+            }
+            if (!first) {
+                const double H  = u.h + innerGap() + m_entries[sc<size_t>(MI)].packSize().y;
+                const double CY = DROP->zone == MosaicStack::EZone::BELOW ? u.y + H / 2.0 : u.y + u.h - H / 2.0;
+                m_dropAt        = SDropAt{target, Vector2D{u.x + u.w / 2.0, CY}};
+            }
+            ++m_edits;
+            trace(std::format("stack: {} joins {} {} (stack {})", appOf(target->window()), appOf(DROP->over), DROP->zone == MosaicStack::EZone::ABOVE ? "above" : "below",
+                              m_entries[sc<size_t>(MI)].stack));
+        }
+        // The windows of `w`'s stack, top to bottom; just `w` when it has none.
+        std::vector<PHLWINDOW> stackWindows(const PHLWINDOW& w) const {
+            long long S = 0;
+            for (const auto& E : m_entries)
+                if (const auto T = E.target.lock(); T && T->window() == w)
+                    S = E.stack;
+            if (S == 0 || !stacksOn())
+                return {w};
+            std::vector<std::pair<double, PHLWINDOW>> in;
+            for (const auto& E : m_entries)
+                if (const auto T = E.target.lock(); T && E.stack == S && T->window())
+                    in.emplace_back(E.stackOrder, T->window());
+            std::ranges::stable_sort(in, {}, &std::pair<double, PHLWINDOW>::first);
+            std::vector<PHLWINDOW> out;
+            for (auto& [O, W] : in)
+                out.push_back(W);
+            return out;
+        }
+        // The windows a held drag can stack with: the mosaic or the canvas
+        // (never the tiles, which are dwindle's), at rest, not zoomed out.
+        std::vector<PHLWINDOW> stackableWindows() const {
+            std::vector<PHLWINDOW> out;
+            if (!(m_asMosaic || m_asCanvas) || m_zoomed || m_resize)
+                return out;
+            for (const auto& E : m_entries)
+                if (const auto T = E.target.lock(); T && T->window())
+                    out.push_back(T->window());
+            return out;
+        }
+
       private:
         static constexpr double MIN_SIDE  = 120.0;
+        long long               m_nextStack = 0; // stack ids (MosaicStack::join)
 
         std::vector<SMosaicEntry> m_entries;
         bool                      m_asMosaic  = false; // the last arrangement was the mosaic, not its tiles

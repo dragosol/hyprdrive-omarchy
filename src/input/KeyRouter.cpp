@@ -152,6 +152,22 @@ void                registerRawKeyHooks() {
                     info.cancelled = true;
                     return;
                 }
+                // THE OVERVIEW'S MENUS from the keyboard (OverviewResultMenu.cpp):
+                // the Menu key, or Shift+F10, opens the context menu of the
+                // selected result or desktop -- the desktop's own two keys
+                // for it. Unclaimed (a tile selected): on to the overview.
+                if (PLAINKEY && overviewAcceptsSearch() && !Hyprdrive::Dock::menuOpen() &&
+                    (event.keycode == 127 /* KEY_COMPOSE: Menu */ ||
+                     (event.keycode == 68 /* KEY_F10 */ && g_pInputManager &&
+                      (g_pInputManager->getModsFromAllKBs() & ~(HL_MODIFIER_CAPS | HL_MODIFIER_MOD2)) == HL_MODIFIER_SHIFT)) &&
+                    overviewOpenMenuFromKey()) {
+                    for (const auto& overview : scrollOverviews())
+                        if (overview)
+                            overview->damage();
+                    g_consumedPresses.insert(event.keycode);
+                    info.cancelled = true;
+                    return;
+                }
                 if (PLAINKEY && Hyprdrive::Stacks::keyboardActive() && Hyprdrive::Stacks::handleKey(event.keycode)) {
                     g_consumedPresses.insert(event.keycode);
                     info.cancelled = true;

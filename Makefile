@@ -97,6 +97,7 @@ check: hyprdrive.so
 	python3 tests/config_defaults_test.py
 	bash tests/install_order_test.sh
 	python3 tests/private_modes_test.py
+	python3 tests/search_prefs_panel_test.py
 	python3 tests/hdicons_test.py
 	python3 tests/update_cli_test.py
 	python3 tests/fragment_test.py
@@ -104,6 +105,7 @@ check: hyprdrive.so
 	python3 tests/keybind_editor_test.py
 	python3 tests/agent_run_test.py
 	python3 tests/tool_scripts_test.py
+	python3 tests/tray_setting_test.py
 
 # The host tests again, every one built with AddressSanitizer + UBSan (leaks
 # included) and any report a failure (tests/host_tests.sh, HOST_TEST_SANITIZE).
@@ -134,6 +136,10 @@ endif
 	mv -f $(PREFIX)/lib/hyprdrive/.hyprdrive.so.new $(PREFIX)/lib/hyprdrive/hyprdrive.so
 	install -Dm644 assets/scratchpad-symbolic.svg $(PREFIX)/lib/hyprdrive/scratchpad-symbolic.svg
 	install -Dm755 ui/bin/agent-run $(PREFIX)/lib/hyprdrive/agent-run
+	# The layout cycle beside the .so too: the overview's desktop menu (Layout)
+	# runs it from there, as search runs agent-run (the panel's copy in the
+	# plugin directory is the one Super+L is bound to).
+	install -Dm755 ui/bin/hd-layout-cycle $(PREFIX)/lib/hyprdrive/hd-layout-cycle
 	bash scripts/install-fragments.sh
 
 uninstall:

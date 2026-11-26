@@ -56,6 +56,10 @@ var sections = [
       { title: "Apps", rows: [
         { type: "choice", dropdown: true, key: P + "general:file_manager", label: "File manager",
           desc: "Where the dock's folders and stacks, Open in Files and Show in Files open. System default follows your desktop's default for folders." }
+      ]},
+      { title: "Tray", rows: [
+        { type: "toggle", key: P + "general:tray_icon", label: "Show tray icon",
+          desc: "Hyprdrive\u2019s button in the bar: click it for these settings, right-click for the overview, updates and About." }
       ]}
     ]
   },
@@ -106,22 +110,6 @@ var sections = [
           desc: "What is blurred and darkened behind the desktop cards. Snapshot freezes a live wallpaper as the overview opens; Live keeps blurring it as it moves (more GPU); Auto is Live while it changes rarely, Snapshot while it animates. The cards always show the live desktop." },
         { type: "toggle", key: P + "light_bar_text", label: "Light bar text in the overview",
           desc: "When the top bar has no background and dark text, its text and icons turn light while the dark backdrop is behind it, and back as the overview closes." }
-      ]},
-      { title: "Search", rows: [
-        { type: "choice", key: P + "search:results_text_size", label: "Search results text size",
-          desc: "How large the text in the search results is: the headings, the rows and the preview on the right. The search bar keeps its size. The rows grow with the text, so a larger size can show fewer results at once. It adds to the Text size in General." },
-        { type: "slider", key: P + "search:results_text_scale", label: "Custom size", min: 0.8, max: 1.5, step: 0.05, fmt: "percent", when: "resultsTextCustom",
-          desc: "100% is the default size." },
-        { type: "toggle", key: P + "search:browse_on_click", label: "Browse on click",
-          desc: "Clicking the search bar opens the results before you type: the menu, your folders and the AI tools." },
-        { type: "toggle", key: P + "search:dictionary", label: "Dictionary",
-          desc: "Type “define” and a word to look it up on Wiktionary." },
-        { type: "toggle", key: P + "search:translate", label: "Translate",
-          desc: "Type “tr” and some text to translate it (the free MyMemory service, or your own LibreTranslate server)." }
-      ]},
-      { title: "Easter egg", rows: [
-        { type: "toggle", key: P + "search:easter_egg", label: "Easter egg",
-          desc: "Indecision has its rewards." }
       ]}
     ]
   },
@@ -162,7 +150,9 @@ var sections = [
       ]},
       { title: "Clicking", rows: [
         { type: "toggle", key: P + "dock:pointer_to_window", label: "Pointer follows to the window",
-          desc: "Clicking a window preview, or Ctrl+clicking an app, moves the pointer to the middle of the window it brings up. A plain click on an app leaves the pointer on the dock, so a second click can minimize it again." }
+          desc: "Clicking a window preview, or Ctrl+clicking an app, moves the pointer to the middle of the window it brings up. A plain click on an app leaves the pointer on the dock, so a second click can minimize it again." },
+        { type: "toggle", key: P + "dock:menu_filter", label: "Type to filter menus",
+          desc: "With a right-click menu open, typing narrows its windows and options; arrows and Return pick, Esc clears." }
       ]},
       { title: "Drag and drop", rows: [
         { type: "toggle", key: P + "drag:spring_dock", label: "Spring-loaded apps",
@@ -344,6 +334,10 @@ var sections = [
           desc: "A new window lands where the pointer is, and the others make room around it. Off, new windows join the cluster wherever it packs them." },
         { type: "toggle", key: P + "mosaic:quiet_new_windows", label: "Windows you didn't open stay quiet", when: "mosaicOn",
           desc: "A loading screen or an app reopening itself opens without taking your focus, and your pointer stays on your window. Windows you launch (keys, the dock, a launcher) still come forward." },
+        { type: "toggle", key: P + "mosaic:stack_columns", label: "Stack windows in columns", when: "mosaicOn",
+          desc: "Super+drag a window and hold it above or below another: after the hold time the two light up as a group, and letting go there stacks them in one column, which the mosaic places like one window. Drag a window out of the column to take it out. Off, a drag only rearranges." },
+        { type: "slider", key: P + "mosaic:stack_hold_ms", label: "Hold time", min: 500, max: 5000, step: 100, unit: "ms", when: "stackOn",
+          desc: "How long you hold a dragged window above or below another before it stacks with it." },
         { type: "toggle", key: P + "mosaic:infinite_canvas", label: "Infinite canvas", when: "mosaicOn",
           desc: "When windows no longer fit the screen, they keep their size and spill onto a canvas you pan across, instead of tiling. Hold Super and move the pointer to see every window on it." },
         { type: "choice", key: P + "mosaic:canvas_directions", label: "Canvas directions", when: "canvasOn",
@@ -400,6 +394,61 @@ var sections = [
           desc: "Its key (Super+L unless you change it) cycles Dwindle → Scrolling → Mosaic. Off, Super+L stays Omarchy's two-way toggle. Needs Mosaic on." },
         { type: "keybind", id: "mosaic_focus", bind: "mosaic_focus", label: "Mosaic-aware focus and swap", when: "mosaicOn",
           desc: "Super+arrows move focus and Super+Shift+arrows swap windows by position on a Mosaic desktop, and work as before everywhere else. Needs Mosaic on." }
+      ]}
+    ]
+  },
+  {
+    // THE OVERVIEW'S SEARCH (owner, 2026-11-26: "I also want these options and
+    // preferences for search in a new Search section"). Last, so every section
+    // before it keeps its Alt+number. Its keys kept their names when they moved
+    // here from Overview; the lists are the plugin's file
+    // ($XDG_STATE_HOME/hyprdrive/search), through hdpanel search-prefs.
+    id: "search", title: "Search", icon: "\uf002", group: "search",
+    subtitle: "What the overview's search finds, what comes first, and what it has learned.",
+    cards: [
+      { title: "Results", rows: [
+        { type: "choice", key: P + "search:results_text_size", label: "Search results text size",
+          desc: "How large the text in the search results is: the headings, the rows and the preview on the right. The search bar keeps its size. The rows grow with the text, so a larger size can show fewer results at once. It adds to the Text size in General." },
+        { type: "slider", key: P + "search:results_text_scale", label: "Custom size", min: 0.8, max: 1.5, step: 0.05, fmt: "percent", when: "resultsTextCustom",
+          desc: "100% is the default size." },
+        { type: "toggle", key: P + "search:browse_on_click", label: "Browse on click",
+          desc: "Clicking the search bar opens the results before you type: the menu, your folders and the AI tools." }
+      ]},
+      // WHAT APPEARS.
+      { title: "What appears", rows: [
+        { type: "toggle", key: P + "search:show_apps", label: "Apps",
+          desc: "Apps installed on this computer. One that is open switches to its window." },
+        { type: "toggle", key: P + "search:show_menu", label: "Menu and system actions",
+          desc: "The entries of the system menu: settings, screenshots, power and the rest. On Omarchy, the Omarchy menu." },
+        { type: "toggle", key: P + "search:power_actions", label: "Power and session actions",
+          desc: "Type lock, log out, restart, shut down or hibernate to get that action; all but Lock ask you to press Enter twice." },
+        { type: "toggle", key: P + "search:show_files", label: "Files and folders",
+          desc: "Files and folders whose names match, and your folder shortcuts when nothing is typed." },
+        { type: "toggle", key: P + "search:show_tools", label: "AI & Tools",
+          desc: "The calculator, your AI agents, Define and Translate, and web search." },
+        { type: "toggle", key: P + "search:dictionary", label: "Dictionary", when: "searchToolsOn",
+          desc: "Type “define” and a word to look it up on Wiktionary." },
+        { type: "toggle", key: P + "search:translate", label: "Translate", when: "searchToolsOn",
+          desc: "Type “tr” and some text to translate it (the free MyMemory service, or your own LibreTranslate server)." }
+      ]},
+      { title: "What comes first", rows: [
+        { type: "toggle", key: P + "search:learn", label: "Learn from what I pick",
+          desc: "Pick a result that wasn't first for what you typed, twice, and it comes first for that from then on. Unused for 60 days, it is forgotten." },
+        { type: "searchlist", list: "pins", label: "Suggested first",
+          desc: "Results you chose Suggest First for in their right-click menu, and what you typed then. Each comes first for that, and for what you type on from it.",
+          empty: "Nothing yet. Right-click a result and pick Suggest First." },
+        { type: "action", action: "forget", label: "Forget what search has learned",
+          desc: "Search goes back to ranking results as it did at first. Your suggested-first and hidden results stay.",
+          button: "Forget", confirm: "Click again to forget", when: "searchLearned" }
+      ]},
+      { title: "Hidden results", rows: [
+        { type: "searchlist", list: "hidden", label: "Hidden results",
+          desc: "Results and groups you chose Never Show for. Search leaves them out until you restore them.",
+          empty: "Nothing is hidden. Right-click a result and pick Never Show This." }
+      ]},
+      { title: "Easter egg", rows: [
+        { type: "toggle", key: P + "search:easter_egg", label: "Easter egg",
+          desc: "Indecision has its rewards." }
       ]}
     ]
   }

@@ -57,12 +57,16 @@
 #include "IOverview.hpp"
 #include <hyprland/src/pointer/PointerController.hpp>
 #include "LauncherEntry.hpp"
+#include "OverlayMenu.hpp"
 #include "StackReader.hpp"
 #include "TextInput.hpp"
 #include "BuiltinIcons.hpp"
 #include "IconOverrides.hpp"
 #include "DockDrop.hpp"
 #include "DockMenuModel.hpp"
+#include "SearchLetters.hpp"
+#include "FieldSpring.hpp"
+#include "AttentionModel.hpp"
 #include "DockStacks.hpp"
 #include "DockTilt.hpp"
 #include "Locations.hpp"
@@ -550,6 +554,16 @@ extern void toggleOpenFullscreen(const std::string& id);
 // `hide-dock-fullscreen-apps`, beside the other two lists.
 extern bool hidesDockInFullscreen(const std::string& id);
 extern void toggleHideDockInFullscreen(const std::string& id);
+// ATTENTION, per app (Get Info; owner, 2026-11-26): `attention-focus-apps` and
+// `attention-never-apps`, exclusive (DockStore.cpp, AttentionModel.hpp).
+extern bool focusesOnAttention(const std::string& id);
+extern bool neverAsksAttention(const std::string& id);
+extern void toggleAttention(const std::string& id, bool never);
+// "Never" taken off an app: the windows it had held from focusing are let go
+// (DockAttention.cpp).
+extern void attentionNeverCleared(const std::string& id);
+// A preview's click: the window on its desktop, the pointer with it.
+extern void goToPreviewWindow(PHLMONITOR monitor, PHLWINDOW window);
 // DockFullscreen.cpp: the monitor's desktop shows a fullscreen window the dock
 // keeps away from (the two settings and the app's Get Info flag). Read by
 // updateAutohide every call; what it reads was settled at the last event.
@@ -716,6 +730,10 @@ struct SDockVisualState {
     // (DockPointer's menuClick) without the menu closing or a box moving, and
     // a click with the pointer still has nothing else to repaint them.
     size_t menuRows = 0;
+    // TYPE TO FILTER: a key typed, erased or moving the selection repaints
+    // with the pointer still.
+    std::string menuQuery;
+    int         menuSel = -1;
 
     bool operator==(const SDockVisualState&) const = default;
 };
@@ -1030,6 +1048,8 @@ enum class ERow : uint8_t {
     InfoReveal, // Show in Files
     InfoIcon,   // App Icon: the settings panel's Icons section, on this app (exec = desktop id)
     InfoHideDockFs, // Hide Dock in Fullscreen: a check, flips in place (exec = desktop id; owner, 2026-11-12)
+    InfoAttnFocus,  // Focus When It Needs Attention: a check, flips in place (exec = desktop id; owner, 2026-11-26)
+    InfoAttnNever,  // Never Ask for Attention: the same, exclusive with the one above
     InfoCopyAll,
     InfoBack,
     // The overview, filtered on the app (user, 2026-09-24).
@@ -1060,6 +1080,11 @@ enum class ERow : uint8_t {
     // button", and the window menu's Close row: asks THE row's window to close
     // (sendClose, as the overview's close-X), never a kill.
     CloseWindow,
+    // THE OVERVIEW'S MENUS (OverlayMenu.hpp; owner, 2026-11-26): a row of a
+    // menu opened over the overview's strip or results. `exec` is its action
+    // string, and SMenu::act -- the overview's handler -- runs it; the dock's
+    // own activateRow never sees one.
+    Overlay,
 };
 namespace MenuGlyph {
 
@@ -1105,6 +1130,7 @@ namespace MenuGlyph {
     inline constexpr const char* DOWN     = "\uf078"; // chevron-down
     inline constexpr const char* EXPAND   = "\uf065"; // expand: fullscreen
     inline constexpr const char* COMPRESS = "\uf066"; // compress: exit fullscreen
+    inline constexpr const char* SEARCH   = "\uf002"; // magnifying glass: the filter's pill
 }
 
 struct SRow {
@@ -1118,6 +1144,7 @@ struct SRow {
     bool         danger = false; // Force Quit: drawn in the warning colour
     bool         sub    = false; // belongs to the row above: indented one glyph column
     bool         disabled = false; // greyed out and not clickable (Empty Trash on an empty Trash)
+    bool         inert    = false; // an overlay menu's title row: drawn at full ink, never lit or clicked
     // A window row's own moves, as small buttons at its right end (user,
     // 2026-11-03: an app with seven windows ran the menu off the screen at
     // four rows a window). Each acts as the row it replaced would have.
@@ -1127,8 +1154,17 @@ struct SRow {
         std::string label; // shown in the hint's place while the button is hovered
         CBox        box;   // filled by renderMenu
         bool        on = false; // a segmented row's segment: lit (maximized, fullscreen, the chip set)
+        // An overlay menu's segment (ERow::Overlay): its action, and whether it
+        // is greyed out (Move Left on the first desktop) -- drawn dim, never
+        // hovered, clicked or reached by the keyboard.
+        std::string exec;
+        bool        disabled = false;
     };
     std::vector<SInline> inlines;
+    // Where a second group of buttons starts, after a small gap (0: one
+    // group): a window row's Maximize | Fullscreen when its app has more
+    // than one window (owner, 2026-11-26).
+    size_t groupAt = 0;
     // SEGMENTED (ERow::WindowSize, ERow::AlwaysOpenIn): `inlines` are wide
     // segments drawn with their glyph and label. Without a label of its own the
     // row is split into equal halves; with one, the segments are chips at its
@@ -1246,6 +1282,52 @@ struct SMenu {
     bool        editing = false;
     std::string editText;
     bool        editFresh = false; // the name is "selected": the first key replaces it
+
+    // THE OVERVIEW'S MENUS (OverlayMenu.hpp; owner, 2026-11-26: "a context
+    // menu inside overview, for both desktop strip and search results"). The
+    // same plate, rows and motion, opened at a point of the overview rather
+    // than over the dock: it hangs below `at` (render px), or above it when
+    // the monitor has no room below, and grows out of that point. Drawn by
+    // renderOverlayMenu over everything the overview draws, never by the
+    // dock's renderMenu. Its rows are ERow::Overlay, run by `act`.
+    bool                                  overlay = false;
+    Vector2D                              at;
+    std::vector<Hyprdrive::OverlayMenu::SItem> items; // what the rows were built from (the keyboard walks these)
+    std::function<Hyprdrive::OverlayMenu::SReply(const std::string& action)> act;
+    uint64_t                              serial = 0; // which opening this is: a handler that closed it (or opened another) is noticed
+    // THE KEYBOARD (Up/Down/Left/Right/Enter, OverlayMenu::step): the row
+    // and segment it is on, lit as the pointer's hover would light it -- until
+    // the pointer moves off `keyMouse`, and then the pointer has it again.
+    bool                                  keyNav = false;
+    Hyprdrive::OverlayMenu::STarget       key;
+    Vector2D                              keyMouse;
+
+    // TYPE TO FILTER (owner, 2026-11-26: "a filter on dock context menus that
+    // filters windows and options"; `dock:menu_filter`). `query` is what was
+    // typed, drawn in a search pill at the top of the plate by `letters` (the
+    // overview field's letters); every row folds away (`fold`, parallel to
+    // `rows`) when it stops matching and back when it matches again; the pill
+    // springs in only once something is typed (pillW below); `noMatch` folds
+    // the "No matches" line in and out. menuRowsReplaced() resets all of it
+    // whenever the rows are swapped for others.
+    std::string                     query;
+    SearchLetters::SAnimator        letters;
+    std::vector<MenuModel::SFold>   fold;
+    // The pill (FieldSpring.hpp stepFilterPill, the stack fan's step): its
+    // width and the text's slide, logical px, on the animation clock.
+    float           pillW = 0.F, pillV = 0.F, pillScroll = 0.F, pillScrollV = 0.F;
+    bool            pillMoving = false, pillTicked = false;
+    Time::steady_tp pillTick{};
+    MenuModel::SFold                noMatch = MenuModel::SFold::at(0.F);
+    // The keys' selection (Up/Down/Left/Right, Return). Drawn as the hover is
+    // while `keyNav` (above, shared with the overlay menus' `key`) holds,
+    // which a pointer moving off `keyNavAt` ends.
+    MenuModel::SSel sel;
+    Vector2D        keyNavAt;
+    // The app's name, which every window row also answers to.
+    std::string appName;
+    // Window rows the plate showed last frame when the list scrolls (0: all).
+    int scrollRows = 0;
 };
 
 // The menu's hover eases (SMenu::lit / lift): smoothstep over MENU_HOVER_MS on
@@ -1256,6 +1338,18 @@ inline float menuHoverEased(const Hyprdrive::Motion::STween<Time::steady_tp>& fa
 inline bool menuHoverRunning(const SMenu& menu) {
     const auto RUNNING = [](const Hyprdrive::Motion::STween<Time::steady_tp>& fade) { return elapsedMs(fade.start) < MENU_HOVER_MS + 20.F; };
     return menu.lit.anyRunning(RUNNING) || menu.lift.anyRunning(RUNNING);
+}
+// Frames while a row folds, the filter's pill folds, or its letters move.
+extern bool  menuAnimOn();
+extern float menuAnimMs();
+inline bool menuFilterAnimating(SMenu& menu) {
+    const float MS  = menuAnimOn() ? std::max(0.F, menuAnimMs()) : 0.F;
+    const double NOW = elapsedMs(menu.openedAt);
+    if (menu.pillMoving || menu.noMatch.running(NOW, MS + 20.F))
+        return true;
+    if (std::ranges::any_of(menu.fold, [&](const MenuModel::SFold& f) { return f.running(NOW, MS + 20.F); }))
+        return true;
+    return menu.letters.busy(Time::steadyNow());
 }
 // Frames while the row preview is on screen at all (it is live, and moves).
 inline bool menuPeekShowing(const SMenu& menu) {
@@ -1281,15 +1375,26 @@ struct SMenuGhost {
 extern std::optional<SMenuGhost> g_menuGhost;
 extern bool menuAnimOn();
 extern float menuOpenP(const SMenu& M);
+extern float menuGhostP(const SMenuGhost& G);
 extern bool menuOpening(const SMenu& M);
 extern std::string itemDesktopId(const SItem& item);
+extern std::string elide(const std::string& text);
 extern std::vector<SRow> buildRows(const SItem& item, const PHLMONITOR& monitor);
 extern std::vector<SRow> buildWindowRows(const SItem& item, const PHLWINDOW& window, const PHLMONITOR& monitor);
 // One window's preview beside a menu row, as the hover pane draws a cell
 // (DockPreview.cpp). Never hit-tested: nothing records where it is.
 extern void renderRowPeek(PHLMONITOR monitor, SMenu& menu, const CBox& plate, bool live, const Time::steady_tp& now);
 extern std::vector<SRow> infoRows(const SItem& item);
+// TYPE TO FILTER: whether `dock:menu_filter` is on; which rows the query keeps
+// (and the "No matches" state) for a menu; and the reset when its rows change.
+extern bool menuFilterOn();
+extern MenuModel::SFilterResult menuFilterResult(const SMenu& M);
+extern void menuRowsReplaced(SMenu& M);
 extern void activateRow(PHLMONITOR monitor, const SItem& item, const SRow& row);
+// A press on row `row` (button `inl`, -1 the row itself) of the live menu, at
+// `point`: what menuClick does once it knows the target. The menu's keys call it
+// for Return on the selection.
+extern bool menuActivate(PHLMONITOR monitor, size_t row, int inl, const Vector2D& point);
 extern void renderMenu(PHLMONITOR monitor, const SLayout& layout);
 
 // ------------------------------------------------ X32 reorder, G12 drop --

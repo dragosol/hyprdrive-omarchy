@@ -83,6 +83,9 @@ constexpr std::array SOURCES{
     // The titles Super shows over windows (Mosaic::renderZoomLabels) fade on
     // the tooltip's clock, over a pointer that may have stopped.
     SSource{"super-labels", [](const PHLMONITOR&) { return Mosaic::labelsAnimating(); }, ESlot::AFTER_TOOLTIP},
+    // Mosaic's stack hold (MosaicStackHold.cpp): the group's light fades on
+    // BorderFade over windows that hold still; its own tick damages the plate.
+    SSource{"mosaic-stack", [](const PHLMONITOR& monitor) { return Mosaic::stackAnimating(monitor); }, ESlot::AFTER_TOOLTIP},
 
     // V11 V4. The stack popup's entrance, its drag ghost, and the hop or the
     // shake that acknowledges a move. Asked from the dock's chain rather than

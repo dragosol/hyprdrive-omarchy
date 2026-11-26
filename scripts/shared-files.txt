@@ -31,3 +31,19 @@ tests/gates/identity.sh
 
 # "Shared verbatim by both trees" (its header)
 src/desktops/DesktopStrip.hpp
+
+# The overview's menus and the search's preferences (owner, 2026-11-26): the pure
+# models and their tests
+src/dock/OverlayMenu.hpp
+src/overview/OverviewMenuModel.hpp
+src/search/SearchPrefsModel.hpp
+tests/unit/search_prefs_test.cpp
+tests/unit/overview_menu_model_test.cpp
+
+# The power and session actions in the search (user, 2026-11-26: "regardless of
+# OS"): which command runs is chosen at run time from what is installed, so one
+# copy serves both trees; and its test
+src/search/PowerActions.hpp
+src/search/PowerRun.cpp
+src/search/PowerRun.hpp
+tests/unit/power_actions_test.cpp

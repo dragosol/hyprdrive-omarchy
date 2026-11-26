@@ -76,11 +76,26 @@ namespace OvInternal {
         Hyprdrive::GridReflow::SSizeTrack<Time::steady_tp> track;
     };
 
+    // WHERE A WINDOW WAS DRAWN ON ITS OWN CARD, last owner frame: its slot in
+    // that card's grid (edge push included, pre-transform) and the card shift
+    // (GridReflowModel.hpp handoffGeometry). A search promotion starts from
+    // exactly this. It cannot be worked out again on the promoting frame:
+    // the query that promotes the window has also changed which windows that
+    // card's grid holds, so the same solve answers a different slot.
+    struct SGridHomeDrawn {
+        PHLWINDOWREF window;
+        MONITORID    monitor = MONITOR_INVALID;
+        CBox         slot;
+        Vector2D     shift;
+        uint64_t     frame = 0;
+    };
+
     // The grid's whole mutable state. See the header note for why there is one.
     struct SGridAnimator {
         std::unordered_map<Desktop::View::CWindow*, SGridReflow>  reflows;
         std::unordered_map<Desktop::View::CWindow*, SGridRelease> releases;
         std::unordered_map<Desktop::View::CWindow*, SGridSize>    sizes;
+        std::unordered_map<Desktop::View::CWindow*, SGridHomeDrawn> homeDrawn;
 
         // Which OUTPUTS are still travelling, so their overview needs another
         // frame. One bool for the whole session was wrong with two monitors up:
@@ -212,6 +227,21 @@ namespace OvInternal {
     // render, hit-test and drag alike. Inside the owning frame
     // (SGridOwnerScope) it steps the window's ease; anywhere else it peeks,
     // so a query can never re-aim it.
-    CBox  gridReflowBox(const PHLMONITOR& monitor, const PHLWINDOW& window, const CBox& slot, const CBox* enterFrom = nullptr, bool promoted = false, bool exiting = false);
+    // `shift` / `enterShift` / `shiftOut`: the card shift a promoted or
+    // releasing tile carries on its raw rect (GridReflowModel.hpp
+    // handoffGeometry); every other caller leaves them alone.
+    CBox  gridReflowBox(const PHLMONITOR& monitor, const PHLWINDOW& window, const CBox& slot, const CBox* enterFrom = nullptr, bool promoted = false, bool exiting = false,
+                        const Vector2D& shift = {}, const Vector2D* enterShift = nullptr, Vector2D* shiftOut = nullptr);
+
+    // The owner frame notes where `window` is drawn on its own card; the
+    // promoting frame reads it back if it is from the frame just before.
+    void gridNoteHomeDrawn(const PHLWINDOW& window, const PHLMONITOR& monitor, const CBox& slot, const Vector2D& shift);
+    bool gridLastHomeDrawn(const PHLWINDOW& window, const PHLMONITOR& monitor, CBox& slot, Vector2D& shift);
+
+    // THE TILE TRACE (gate search_handoff.sh): with the grid trace on, one
+    // `tile` line per tile painted by an owner frame -- the frame, the window,
+    // which path placed it (H own card, P promoted, R releasing, G own grid)
+    // and its box in monitor-local render px.
+    void gridTraceTile(const PHLMONITOR& monitor, const PHLWINDOW& window, char path, const CBox& box);
 
 } // namespace OvInternal

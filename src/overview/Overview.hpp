@@ -1,5 +1,6 @@
 #pragma once
 
+#include "OverviewMenuModel.hpp"
 #include <optional>
 
 #define WLR_USE_UNSTABLE
@@ -215,6 +216,25 @@ class COverview : public IOverview {
     bool moveDesktop(size_t from, size_t to);
     // The desktop shown moves `dir` places (Super+Shift+Left/Right).
     bool moveShownDesktop(int dir);
+
+    // THE OVERVIEW'S MENUS (OverviewStripMenu.cpp, OverviewResultMenu.cpp;
+    // owner, 2026-11-26: "a context menu inside overview, for both desktop
+    // strip and search results"): the
+    // dock's context menu (Dock::openOverlayMenu) on a desktop's cell or a
+    // result row, its rows from OverviewMenuModel.hpp. `at`: monitor-local
+    // render px; `byKey`: the Menu key / Shift+F10, its first row lit.
+    struct SStripOps;
+    Hyprdrive::OverviewMenu::SDeskFacts   deskFacts(size_t idx) const;
+    Hyprdrive::OverviewMenu::SResultFacts resultFacts(int index) const;
+    bool                                  openStripMenu(size_t idx, const Vector2D& at, bool byKey);
+    bool                                  openResultMenu(int index, const Vector2D& at, bool byKey);
+    bool                                  stripMenuPress(const Vector2D& point);
+    bool                                  resultMenuPress(const Vector2D& point);
+    bool                                  openMenuFromKey();
+    bool                                  runResultAction(const std::string& action, int index, const Hyprdrive::OverviewMenu::SResultFacts& facts);
+    // The button whose press one of these menus took: its release is the
+    // menu's too, never the grid's click (0: none).
+    uint32_t                              overlayMenuPress = 0;
     void superChanged();
     struct SDeskDrag {
         bool                                   pressed = false, live = false;

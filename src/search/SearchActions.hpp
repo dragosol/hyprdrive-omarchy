@@ -20,6 +20,40 @@ inline bool overviewSearchPaneUp(Search::CSession& S) {
 }
 
 void overviewQueryEdited(Search::CSession& S); // OverviewOpen.cpp
+void armPowerAskTimer();                         // SearchInput.cpp
+
+// A POWER OR SESSION ROW (PowerActions.hpp). Lock runs at once. Log Out,
+// Restart, Shut Down and Hibernate ask first: this press turns the row into
+// "Press Enter again to ..." -- and the keyboard onto that row, so the next
+// Enter is aimed at it and the overview stays up -- and only a second press on
+// the same row, before the question times out, runs the command. Under the
+// session lock nothing runs, and the log says why.
+inline bool activatePowerRow(Search::CSession& S, int index, Hyprdrive::Power::EAction action) {
+    const auto* DEF = Hyprdrive::Power::def(action);
+    if (!DEF)
+        return false;
+    if (hyprdriveSessionLocked()) {
+        Log::logger->log(Log::WARN, "[hyprdrive] power: {} refused, the session is locked", DEF->label);
+        return false;
+    }
+    if (S.nav.power.press(action, index, S.query.text, std::chrono::steady_clock::now()) == Hyprdrive::Power::EStep::Arm) {
+        S.nav.zone               = EOverviewNavZone::Result;
+        S.nav.selection          = index;
+        S.nav.explicitSelection  = true;
+        S.nav.selectFirstPending = false;
+        S.nav.intent             = ESearchIntent::Browsing;
+        S.nav.hoverIndex         = -1;
+        armPowerAskTimer();
+        for (const auto& overview : scrollOverviews()) {
+            if (!overview)
+                continue;
+            overview->damage();
+            overview->requestInputFrame();
+        }
+        return false;
+    }
+    return Hyprdrive::Power::run(action);
+}
 
 inline bool activateSearchResult(Search::CSession& S, int index, bool newInstance = false) {
     const auto RESULTS = overviewSearchRows(S);
@@ -27,6 +61,13 @@ inline bool activateSearchResult(Search::CSession& S, int index, bool newInstanc
         return false;
 
     const auto& ROW = RESULTS[index];
+
+    // LEARNING (SearchPrefs.hpp, search:learn): a result run for a typed
+    // query -- Enter, a click, the result menu's Open -- is one pick of it
+    // for that query; `first` is whether it was the row Enter would have run
+    // anyway. Before the branches below: a tool row rewrites the query.
+    if (!S.query.text.empty() && !S.query.windowsOnly && !ROW.toolStatus)
+        Hyprdrive::SearchPrefs::recordPick(S.query.text, overviewRowPrefId(ROW), index == overviewFirstAppIndex(RESULTS));
 
     // A tool row that rewrites the query (AI & Tools "Define" / "Translate"):
     // the panel turns into the tool, and the overview stays up to show it.
@@ -48,6 +89,9 @@ inline bool activateSearchResult(Search::CSession& S, int index, bool newInstanc
     // A status row ("Looking up...") is not a result.
     if (ROW.toolStatus)
         return false;
+
+    if (ROW.omarchy && ROW.omarchy->power != 0)
+        return activatePowerRow(S, index, static_cast<Hyprdrive::Power::EAction>(ROW.omarchy->power));
 
     if (ROW.omarchy) {
         if (ROW.omarchy->kind == SearchBackend::EItemKind::Menu || ROW.omarchy->kind == SearchBackend::EItemKind::Back) {

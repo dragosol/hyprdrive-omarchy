@@ -23,8 +23,10 @@
 
 #include "AppSearch.hpp"
 #include "SearchBackend.hpp"
+#include "PowerRun.hpp"
 #include "ToolSearch.hpp"
 #include "SearchSession.hpp"
+#include "SearchPrefs.hpp"
 #include "TileChrome.hpp"
 #include "WindowPill.hpp"
 
@@ -1177,6 +1179,34 @@ inline CBox overviewCardGridPush(Search::CSession& S, CBox slot, const PHLWORKSP
     return slot;
 }
 
+// THE BOX A WINDOW HAS ON ITS OWN CARD, while that card is a neighbour of the
+// active one: its slot in that card's grid, pushed toward the centre card
+// (pre-transform, logical; the card's offset is applied by the transform). The
+// steady path below draws exactly this, and the search hand-off (promotion
+// out of it, release back into it) is measured against it -- it is ONE
+// function so the two can never disagree again.
+inline bool overviewHomeCardSlot(Search::CSession& S, const PHLWINDOW& window, PHLMONITOR monitor, float scale, const Vector2D& viewOffset, float offset,
+                                 Hyprdrive::Config::ELayout layout, CBox& out) {
+    const auto HOME = window ? window->m_workspace : nullptr;
+    if (!(overviewMissionControlOn() && S.query.text.empty() && HOME && !HOME->m_isSpecialWorkspace && monitor->m_activeWorkspace && HOME != monitor->m_activeWorkspace &&
+          HOME->m_monitor == monitor))
+        return false;
+    CBox slot;
+    if (!overviewGridLayout(S, HOME, monitor, window, slot))
+        return false;
+    out = overviewCardGridPush(S, slot, HOME, monitor, scale, viewOffset, offset, layout);
+    return true;
+}
+
+// A card offset (rendered px along the strip's axis) said in logical px, the
+// unit of the boxes the grid eases: the transform scales by overview scale x
+// monitor scale before it adds the offset, so this is the same translation.
+inline Vector2D overviewCardShift(PHLMONITOR monitor, float scale, float offset, Hyprdrive::Config::ELayout layout) {
+    if (const float UNIT = scale * std::max(monitor->m_scale, 0.01F); UNIT > 0.01F && std::abs(offset) > 0.01F)
+        return axisOffsetVector(offset / UNIT, layout);
+    return {};
+}
+
 inline CBox getOverviewWindowBox(Search::CSession& S, const PHLWINDOW& window, PHLMONITOR monitor, float scale, const Vector2D& viewOffset, float offset, Hyprdrive::Config::ELayout layout,
                                  bool round = true, const CBox* geometryOverride = nullptr) {
     if (!window)
@@ -1190,23 +1220,31 @@ inline CBox getOverviewWindowBox(Search::CSession& S, const PHLWINDOW& window, P
 
     // F3-b outbound. It has just stopped matching, so it owns no slot and
     // overviewGridSlot says no, but it is still drawn on the active card for one
-    // release. `geometry` already IS its real rect on its own desktop, so easing
-    // to it means the frame the release expires draws the identical box down the
-    // ordinary path below and the handover is invisible. The offset carries the
-    // direction that desktop lies in, in RENDERED px against logical geometry,
-    // hence the divide -- same conversion as the inbound seed.
+    // release. It travels to the box its OWN CARD draws it at -- the slot in
+    // that card's grid when the card wears one (overviewHomeCardSlot), else its
+    // real rect -- at the card's offset (overviewCardShift), asked again every
+    // frame so a card that is itself moving is followed (GridReflowModel.hpp
+    // follows()). The frame the release expires then draws the identical box
+    // down the ordinary path below and the handover is invisible.
     //
-    // `exiting` is the whole difference between this and the branch below: the
-    // destination is OFF THE MONITOR, so the entrance curve would spend the
-    // animation getting there and leave one or two visible frames behind it.
-    // See gridReflowEase for the measurement.
+    // It aimed at the real rect even when the card wears a grid (owner,
+    // 2026-11-26, a 4K recording at 60 fps: the released window flew to a big
+    // card past the right edge -- its scrolling-layout column on desktop 2 --
+    // and the next frame it was a small thumbnail in desktop 2's grid: "snaps
+    // into where it's visible on desktop 2 instead of smoothly going there").
+    //
+    // `exiting` picks the house accel curve: an exit accelerates (Apple
+    // motion law, user law). See gridReflowEase for the measurement.
     if (overviewGridReleasing(S, window, monitor)) {
-        CBox home = geometry;
-        if (const float UNIT = scale * std::max(monitor->m_scale, 0.01F); UNIT > 0.01F && std::abs(offset) > 0.01F)
-            home.translate(axisOffsetVector(offset / UNIT, layout));
+        const Vector2D SHIFT = overviewCardShift(monitor, scale, offset, layout);
+        CBox           home  = geometry;
+        if (CBox slot; overviewHomeCardSlot(S, window, monitor, scale, viewOffset, offset, layout, slot))
+            home = slot;
 
-        geometry = Hyprdrive::Motion::lerp(geometry, gridReflowBox(monitor, window, home, nullptr, false, true), overviewGridProgress(scale));
-        offset   = 0.F;
+        Vector2D   shift;
+        const CBox EASED = gridReflowBox(monitor, window, Hyprdrive::GridReflow::handoffHome(home, SHIFT), nullptr, false, true, SHIFT, nullptr, &shift);
+        geometry         = Hyprdrive::GridReflow::handoffGeometry(geometry, EASED, shift, overviewGridProgress(scale));
+        offset           = 0.F;
     } else if (SGridSlot hit; overviewGridSlot(S, window, monitor, hit.slot, &hit.promoted)) {
         // The B2 answer comes back OUT of the slot lookup. It used to be asked
         // for again here, which re-walked the promotable test and re-armed the
@@ -1214,17 +1252,28 @@ inline CBox getOverviewWindowBox(Search::CSession& S, const PHLWINDOW& window, P
         const CBox& slot     = hit.slot;
         const bool  PROMOTED = hit.promoted;
 
-        // F3-b-i: a promoted tile enters from the place it occupies on its own
-        // desktop -- which is exactly the per-workspace offset suppressed below,
-        // so it carries the direction that desktop lies in for free. That offset
-        // is in RENDERED px while `slot` is logical, hence the divide.
-        CBox        enterFrom;
-        const CBox* enterPtr = nullptr;
-        if (PROMOTED && std::abs(offset) > 0.01F) {
-            if (const float UNIT = scale * std::max(monitor->m_scale, 0.01F); UNIT > 0.01F) {
-                enterFrom = slot;
-                enterFrom.translate(axisOffsetVector(offset / UNIT, layout));
-                enterPtr = &enterFrom;
+        // F3-b-i: a promoted tile enters from the place it is DRAWN on its own
+        // desktop's card -- the box the frame before drew it at
+        // (gridLastHomeDrawn), card offset included. It used to enter from its
+        // NEW slot carried over to that card, a tile of the wrong size in the
+        // wrong place there, so the first promoted frame jumped. With no such
+        // frame (it was not drawn: filtered out, or its card culled) the old
+        // seed stands; it is not on screen to jump from.
+        CBox            enterFrom;
+        Vector2D        enterShift;
+        const CBox*     enterPtr      = nullptr;
+        const Vector2D* enterShiftPtr = nullptr;
+        if (PROMOTED) {
+            if (CBox drawn; gridLastHomeDrawn(window, monitor, drawn, enterShift)) {
+                enterFrom     = Hyprdrive::GridReflow::handoffHome(drawn, enterShift);
+                enterPtr      = &enterFrom;
+                enterShiftPtr = &enterShift;
+            } else if (std::abs(offset) > 0.01F) {
+                if (const float UNIT = scale * std::max(monitor->m_scale, 0.01F); UNIT > 0.01F) {
+                    enterFrom = slot;
+                    enterFrom.translate(axisOffsetVector(offset / UNIT, layout));
+                    enterPtr = &enterFrom;
+                }
             }
         }
 
@@ -1234,7 +1283,9 @@ inline CBox getOverviewWindowBox(Search::CSession& S, const PHLWINDOW& window, P
         CBox placed = slot;
         if (!PROMOTED && S.query.text.empty() && window->m_workspace)
             placed = overviewCardGridPush(S, slot, window->m_workspace, monitor, scale, viewOffset, offset, layout);
-        geometry = Hyprdrive::Motion::lerp(geometry, gridReflowBox(monitor, window, placed, enterPtr, PROMOTED), overviewGridProgress(scale));
+        Vector2D   shift;
+        const CBox EASED = gridReflowBox(monitor, window, placed, enterPtr, PROMOTED, false, {}, enterShiftPtr, &shift);
+        geometry         = Hyprdrive::GridReflow::handoffGeometry(geometry, EASED, shift, overviewGridProgress(scale));
 
         // The active card sits at offset 0. A promoted tile must ignore the
         // caller's per-workspace offset or it lands off-screen beside it.
@@ -1249,8 +1300,8 @@ inline CBox getOverviewWindowBox(Search::CSession& S, const PHLWINDOW& window, P
         // a shrink the motion blur then smeared across the pan. Each card now
         // solves its own grid, the same way and under the same chrome, and just
         // rides its card offset: a desktop switch only slides.
-        if (CBox slot; overviewGridLayout(S, HOME, monitor, window, slot)) {
-            slot = overviewCardGridPush(S, slot, HOME, monitor, scale, viewOffset, offset, layout);
+        if (CBox slot; overviewHomeCardSlot(S, window, monitor, scale, viewOffset, offset, layout, slot)) {
+            gridNoteHomeDrawn(window, monitor, slot, overviewCardShift(monitor, scale, offset, layout));
             geometry = Hyprdrive::Motion::lerp(geometry, slot, overviewGridProgress(scale));
         }
     }

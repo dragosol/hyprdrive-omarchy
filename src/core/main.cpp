@@ -2,6 +2,7 @@
 #include "FunctionHooks.hpp"
 #include "WindowPlacement.hpp"
 #include "Workers.hpp"
+#include "SearchPrefs.hpp"
 #include "TerminateLog.hpp"
 #include <hyprland/src/layout/target/WindowTarget.hpp>
 #include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
@@ -130,6 +131,7 @@ static CHyprSignalListener g_pMembLateHook;
 static CHyprSignalListener g_pMembCloseHook;
 static CHyprSignalListener g_pMembKillHook;
 static CHyprSignalListener g_pDockFocusHook; // Dock::noteFocus
+static CHyprSignalListener g_pDockUrgentHook; // Dock::onWindowUrgent (per-app attention)
 static CHyprSignalListener g_pMembGoneHook;
 static CHyprSignalListener g_pMembPinHook;
 static CHyprSignalListener g_pMembFloatHook;
@@ -319,6 +321,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         Hyprdrive::Dock::noteFocus(w, reason);
         Hyprdrive::Dock::noteFullscreenCover();
     });
+    // Every attention request (CWindow::activate, X11 DEMANDS_ATTENTION,
+    // Placement's unasked floats) passes here: the per-app Get Info choice.
+    g_pDockUrgentHook = Event::bus()->m_events.window.urgent.listen([](PHLWINDOW w) { Hyprdrive::Dock::onWindowUrgent(w); });
     g_pMembGoneHook  = Event::bus()->m_events.window.destroy.listen([](PHLWINDOWREF) { Membership::bump("window.destroy"); });
     g_pMembPinHook   = Event::bus()->m_events.window.pin.listen([](PHLWINDOW) { Membership::bump("window.pin"); });
     g_pMembFloatHook = Event::bus()->m_events.window.floating.listen([](PHLWINDOW) { Membership::bump("window.floating"); });
@@ -794,6 +799,13 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
                 }
             });
             // The dictionary/translator answers off-thread too; same wake.
+            // The hibernate probe answers off-thread too; same wake.
+            Hyprdrive::Power::setReadyCallback([]() {
+                if (g_fileWakeFd >= 0) {
+                    uint64_t one = 1;
+                    ::write(g_fileWakeFd, &one, sizeof(one));
+                }
+            });
             ToolSearch::setReadyCallback([]() {
                 if (g_fileWakeFd >= 0) {
                     uint64_t one = 1;
@@ -809,6 +821,14 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     // Y13. ASYNC. Building this inline cost 4237ms of PARSE TIME, which is
     // time the compositor spends before exec-once and therefore before the
     // wallpaper can even be asked for.
+    // The power and session rows (PowerRun.hpp): read at query and run time,
+    // never here -- the config keys are registered by now, but nothing is asked.
+    Hyprdrive::Power::setHost({
+        .enabled   = [] { return Hyprdrive::Config::getSearchPowerActions(); },
+        .omarchy   = [] { return true; },
+        .luaConfig = [] { return ::Config::mgr() && ::Config::mgr()->type() == ::Config::CONFIG_LUA; },
+        .log       = [](const std::string& line) { Log::logger->log(Log::INFO, "[hyprdrive] {}", line); },
+    });
     AppSearch::warmIconIndexAsync();
     // Decode icons ahead of the first open / first keystroke (OverviewRender.hpp).
     OverviewRender::startIconWarmer();
@@ -853,7 +873,12 @@ APICALL EXPORT void PLUGIN_EXIT() {
         wl_event_source_remove(g_letterTickTimer);
         g_letterTickTimer = nullptr;
     }
+    if (g_powerAskTimer) {
+        wl_event_source_remove(g_powerAskTimer);
+        g_powerAskTimer = nullptr;
+    }
     SearchBackend::setResultsCallback(nullptr);
+    Hyprdrive::Power::shutdown(); // its hibernate probe joined before the wake fd closes
     ToolSearch::shutdown();
     // BEFORE the wake fd below is closed: the reader's worker writes to it when
     // a job lands, and a job landing after the close would write to a reused fd
@@ -883,6 +908,8 @@ APICALL EXPORT void PLUGIN_EXIT() {
     g_pMembCloseHook.reset();
     g_pMembKillHook.reset();
     g_pDockFocusHook.reset();
+    g_pDockUrgentHook.reset();
+    Hyprdrive::Dock::shutdownAttention();
     g_pMembGoneHook.reset();
     g_pMembPinHook.reset();
     g_pMembFloatHook.reset();
@@ -994,6 +1021,10 @@ APICALL EXPORT void PLUGIN_EXIT() {
                                  "CDockTiltPassElement", "CStackBlurPassElement", Hyprdrive::Ripple::PASS_NAME, "CBarTintPassElement"})
             g_pHyprRenderer->context().m_pass.removeAllOfType(TYPE);
     }
+
+    // The search preferences' write timer would fire into unloaded code: what
+    // it still owes the file is written now, and the timer removed.
+    Hyprdrive::SearchPrefs::shutdown();
 
     // After the purge: nothing queued can reach the tilt shader any more, and
     // its GL program has to go while this object's code is still mapped.

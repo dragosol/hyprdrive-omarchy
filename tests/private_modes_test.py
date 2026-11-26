@@ -95,4 +95,12 @@ with tempfile.TemporaryDirectory() as home:
     hdpanel.write_fragment(pfrag, "-- new\n")
     expect("hdpanel fragment keeps 0600", pfrag, 0o600)
 
+    # The search preferences (pins, hidden results, what was learned): private
+    # whoever writes them -- new, and even over a copy someone made 0644.
+    hdpanel.search_prefs_write({"pins": [{"query": "q", "id": "app:x", "label": "X", "at": 1}], "hidden": [], "learned": []})
+    expect("hdpanel search prefs, new, is 0600", hdpanel.SEARCH_PREFS, 0o600)
+    os.chmod(hdpanel.SEARCH_PREFS, 0o644)
+    hdpanel.search_prefs_write({"pins": [], "hidden": [], "learned": []})
+    expect("hdpanel search prefs back to 0600", hdpanel.SEARCH_PREFS, 0o600)
+
 sys.exit(1 if fails else 0)

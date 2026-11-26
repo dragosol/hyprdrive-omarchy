@@ -1283,7 +1283,6 @@ bool panelDragRelease(PHLMONITOR monitor, const Vector2D& point) {
     return true;
 }
 
-static void goToPreviewWindow(PHLMONITOR monitor, PHLWINDOW WINDOW);
 
 bool panelClick(PHLMONITOR monitor, const Vector2D& point, bool release) {
     if (!monitor)
@@ -1361,7 +1360,10 @@ bool previewWindowAction(const std::string& action) {
 }
 
 // A preview's click: to the window on its own desktop, the pointer with it.
-static void goToPreviewWindow(PHLMONITOR monitor, PHLWINDOW WINDOW) {
+// Also the way an app ticked "Focus When It Needs Attention" is brought up
+// (DockAttention.cpp).
+namespace DockDetail {
+void goToPreviewWindow(PHLMONITOR monitor, PHLWINDOW WINDOW) {
     if (!monitor || !WINDOW)
         return;
 
@@ -1381,6 +1383,7 @@ static void goToPreviewWindow(PHLMONITOR monitor, PHLWINDOW WINDOW) {
         if (pointerFollowsClick())
             pointerToWindow(WINDOW);
     }
+}
 }
 
 // Y5. The flight is a real window at real SIZE, not a thumbnail, so where it is

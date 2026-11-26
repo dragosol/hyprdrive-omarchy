@@ -830,6 +830,182 @@ bool menuOpen() {
     return g_menu.has_value();
 }
 
+bool dockMenuOpen() {
+    return g_menu && !g_menu->overlay;
+}
+
+// THE OVERVIEW'S MENUS (OverlayMenu.hpp). Its items become the dock menu's
+// rows one for one -- the keyboard's (row, segment) is an index into both.
+static std::vector<SRow> overlayRows(const std::vector<OverlayMenu::SItem>& items) {
+    using OverlayMenu::EKind;
+    std::vector<SRow> rows;
+    rows.reserve(items.size());
+    for (const auto& I : items) {
+        switch (I.kind) {
+            case EKind::Separator: rows.emplace_back(SRow{.kind = ERow::Separator}); break;
+            case EKind::Header: rows.emplace_back(SRow{.kind = ERow::Overlay, .label = elide(I.label), .glyph = I.glyph, .hint = I.hint, .inert = true}); break;
+            case EKind::Row:
+                rows.emplace_back(SRow{.kind = ERow::Overlay, .label = elide(I.label), .exec = I.action, .glyph = I.glyph, .hint = I.hint, .danger = I.danger, .disabled = I.disabled});
+                break;
+            case EKind::Segments: {
+                SRow R{.kind = ERow::Overlay, .label = I.label, .segmented = true};
+                for (const auto& S : I.segments)
+                    R.inlines.push_back({.kind = ERow::Overlay, .glyph = S.glyph, .label = S.label, .on = S.on, .exec = S.action, .disabled = S.disabled});
+                rows.emplace_back(std::move(R));
+                break;
+            }
+        }
+    }
+    return rows;
+}
+
+static uint64_t g_overlaySerial = 0;
+
+bool openOverlayMenu(PHLMONITOR monitor, const Vector2D& at, std::vector<OverlayMenu::SItem> items, std::function<OverlayMenu::SReply(const std::string&)> act, bool byKey) {
+    if (!monitor || items.empty() || !act)
+        return false;
+    closeMenu();
+    g_menuGhost.reset();
+    g_menu = SMenu{.monitor = monitor->m_id, .anchor = CBox{at.x, at.y, 1, 1}, .box = {}, .rows = overlayRows(items)};
+    g_menu->overlay  = true;
+    g_menu->at       = at;
+    g_menu->items    = std::move(items);
+    g_menu->act      = std::move(act);
+    g_menu->serial   = ++g_overlaySerial;
+    g_menu->openedAt = Time::steadyNow();
+    // Opened from the keyboard (the Menu key, Shift+F10): its first row is
+    // lit for Enter, as a desktop's menus do; the pointer takes over once it moves.
+    if (byKey) {
+        g_menu->keyNav   = true;
+        g_menu->key      = OverlayMenu::step(g_menu->items, {}, OverlayMenu::EStep::Down);
+        g_menu->keyMouse = (g_pInputManager->getMouseCoordsInternal() - monitor->m_position) * monitor->m_scale;
+    }
+    g_pHyprRenderer->damageMonitor(monitor);
+    return true;
+}
+
+bool overlayMenuOpen() {
+    return g_menu && g_menu->overlay;
+}
+
+// A handler's reply, carried out on the menu it answered for -- if that is
+// still the open one: a handler may close the overview (Open), and the
+// overview's teardown closes the menu with it.
+static void overlayReply(uint64_t serial, OverlayMenu::SReply reply) {
+    if (!g_menu || !g_menu->overlay || g_menu->serial != serial)
+        return;
+    if (!reply.stay) {
+        closeMenu();
+        return;
+    }
+    if (!reply.swap)
+        return;
+    // In place, like Get Info's view: the rows the pointer is hit-tested
+    // against carry their boxes by index, so the hover does not blink.
+    auto rows = overlayRows(reply.rows);
+    for (size_t i = 0; i < rows.size() && i < g_menu->rows.size(); ++i) {
+        rows[i].box = g_menu->rows[i].box;
+        if (rows[i].inlines.size() == g_menu->rows[i].inlines.size())
+            for (size_t b = 0; b < rows[i].inlines.size(); ++b)
+                rows[i].inlines[b].box = g_menu->rows[i].inlines[b].box;
+    }
+    g_menu->rows  = std::move(rows);
+    g_menu->items = std::move(reply.rows);
+    if (g_menu->keyNav)
+        g_menu->key = OverlayMenu::step(g_menu->items, {}, OverlayMenu::EStep::Down);
+}
+
+// Runs the overlay row (and segment) at (row, seg): its action through the
+// handler, then the reply. False: nothing there to run.
+static bool overlayActivate(int row, int seg) {
+    if (!g_menu || !g_menu->overlay || row < 0 || row >= sc<int>(g_menu->rows.size()))
+        return false;
+    const auto& R = g_menu->rows[sc<size_t>(row)];
+    if (R.kind == ERow::Separator || R.disabled || R.inert)
+        return false;
+    std::string action;
+    if (R.segmented) {
+        if (seg < 0 || seg >= sc<int>(R.inlines.size()) || R.inlines[sc<size_t>(seg)].disabled)
+            return false;
+        action = R.inlines[sc<size_t>(seg)].exec;
+    } else
+        action = R.exec;
+    if (action.empty())
+        return false;
+    // Copied first: the handler can end this menu (and open another).
+    const auto ACT    = g_menu->act;
+    const auto SERIAL = g_menu->serial;
+    for (const auto& MON : State::monitorState()->monitors())
+        if (MON && MON->m_id == g_menu->monitor)
+            g_pHyprRenderer->damageMonitor(MON);
+    overlayReply(SERIAL, ACT(action));
+    return true;
+}
+
+static bool overlayMenuClick(const Vector2D& point) {
+    for (size_t i = 0; i < g_menu->rows.size(); ++i) {
+        const auto& R = g_menu->rows[i];
+        if (R.kind == ERow::Separator || R.box.empty() || !R.box.containsPoint(point))
+            continue;
+        int seg = -1;
+        for (size_t b = 0; b < R.inlines.size(); ++b)
+            if (!R.inlines[b].box.empty() && R.inlines[b].box.containsPoint(point))
+                seg = sc<int>(b);
+        if (R.segmented && seg < 0)
+            return true; // between two segments, or on the caption: nothing
+        overlayActivate(sc<int>(i), seg);
+        return true;
+    }
+    return true; // the plate, between rows: the menu stays up
+}
+
+// The overlay menu's keys: Up/Down/Left/Right/Home/End walk it
+// (OverlayMenu::step), Enter / keypad Enter / Space run the lit row, Escape
+// and the Menu key close it. Every other plain key is the menu's while it is
+// up -- it is modal -- so nothing types into the search under it.
+static bool overlayHandleKey(uint32_t keycode) {
+    auto& M = *g_menu;
+    const auto damage = [&] {
+        for (const auto& MON : State::monitorState()->monitors())
+            if (MON && MON->m_id == M.monitor)
+                g_pHyprRenderer->damageMonitor(MON);
+    };
+    switch (keycode) {
+        case 29: case 42: case 54: case 56: case 97: case 100: case 125: case 126: return false; // modifiers
+        case 1:   // ESC
+        case 127: // the Menu key (KEY_COMPOSE)
+            damage();
+            closeMenu();
+            return true;
+        case 28: case 96: case 57: // ENTER, KP_ENTER, SPACE
+            if (M.keyNav || M.hoverRow >= 0) {
+                const int ROW = M.keyNav ? M.key.row : M.hoverRow, SEG = M.keyNav ? M.key.seg : M.hoverInl;
+                overlayActivate(ROW, SEG);
+            }
+            return true;
+        default: break;
+    }
+    std::optional<OverlayMenu::EStep> step;
+    switch (keycode) {
+        case 103: step = OverlayMenu::EStep::Up; break;
+        case 108: step = OverlayMenu::EStep::Down; break;
+        case 105: step = OverlayMenu::EStep::Left; break;
+        case 106: step = OverlayMenu::EStep::Right; break;
+        case 102: step = OverlayMenu::EStep::Home; break;
+        case 107: step = OverlayMenu::EStep::End; break;
+        default: return true;
+    }
+    // From where the hover is, when the pointer had it.
+    const OverlayMenu::STarget FROM = M.keyNav ? M.key : OverlayMenu::STarget{M.hoverRow, M.hoverInl};
+    M.key                           = OverlayMenu::step(M.items, FROM, *step);
+    M.keyNav                        = true;
+    for (const auto& MON : State::monitorState()->monitors())
+        if (MON && MON->m_id == M.monitor)
+            M.keyMouse = (g_pInputManager->getMouseCoordsInternal() - MON->m_position) * MON->m_scale;
+    damage();
+    return true;
+}
+
 namespace DockDetail {
 bool menuButtonsArmed(SMenu& menu, const Vector2D& point, float scale) {
     if (!menu.guarded)
@@ -870,16 +1046,28 @@ std::string debugMenuReport(PHLMONITOR monitor) {
         out += " no pane";
     if (!g_menu || g_menu->monitor != monitor->m_id)
         return out + "\n no menu" + icons;
-    out += std::format("\n menu {} {} hover {}/{}{}", g_menu->windowScope ? "window" : "app", BOX(g_menu->box), g_menu->hoverRow, g_menu->hoverInl,
+    out += std::format("\n menu {} {} hover {}/{}{}", g_menu->overlay ? "overlay" : g_menu->windowScope ? "window" : "app", BOX(g_menu->box), g_menu->hoverRow, g_menu->hoverInl,
                        g_menu->guarded ? std::format(" guarded {:.0f}ms", Config::realElapsedMs(g_menu->guardSince)) : std::string{});
+    // The filter: its query, the selection (row/button, "key" while the keys
+    // drive it) and, per row below, " hidden" for a row the query drops.
+    const auto FILTERED = menuFilterResult(*g_menu);
+    out += std::format("\n filter \"{}\" sel {}/{}{}{} pill {:.0f}", g_menu->query, g_menu->sel.row, g_menu->sel.inl, g_menu->keyNav ? " key" : "", FILTERED.none ? " nomatch" : "",
+                       g_menu->pillW);
     for (size_t i = 0; i < g_menu->rows.size(); ++i) {
         const auto& R = g_menu->rows[i];
         if (R.kind == ERow::Separator)
             continue;
-        out += std::format("\n row {} kind {} \"{}\" {}", i, sc<int>(R.kind), R.label, BOX(R.box));
-        for (const auto& B : R.inlines)
+        // An overlay menu's row names its action (and the keyboard's row a
+        // "key" mark); a dock menu's row the filter drops says " hidden".
+        out += std::format("\n row {} kind {} \"{}\" {}{}{}{}{}", i, sc<int>(R.kind), R.label, BOX(R.box), R.exec.empty() ? std::string{} : " action=" + R.exec,
+                           R.disabled ? " disabled" : "", FILTERED.show[i] ? "" : " hidden",
+                           g_menu->overlay && g_menu->keyNav && g_menu->key.row == sc<int>(i) && g_menu->key.seg < 0 ? " key" : "");
+        for (size_t b = 0; b < R.inlines.size(); ++b) {
+            const auto& B = R.inlines[b];
             if (B.kind != ERow::Separator && !B.box.empty())
-                out += std::format(" | {} {}", B.label, BOX(B.box));
+                out += std::format(" | {} {}{}{}{}{}", B.label, BOX(B.box), B.exec.empty() ? std::string{} : " action=" + B.exec, B.disabled ? " disabled" : "", B.on ? " on" : "",
+                                   g_menu->overlay && g_menu->keyNav && g_menu->key.row == sc<int>(i) && g_menu->key.seg == sc<int>(b) ? " key" : "");
+        }
     }
     // The row preview: its window, the plate as drawn this frame, its side and
     // state (shown / waiting out the grace / leaving).
@@ -897,17 +1085,167 @@ void closeMenu() {
     g_menu.reset();
 }
 
+// TYPE TO FILTER (owner, 2026-11-26): with `dock:menu_filter` on, any open
+// menu hears typing, Backspace, the arrows, Return and Escape (menuFilterKey);
+// off, only the Rename field takes the keyboard, as before.
 bool menuWantsKeyboard() {
-    return g_menu && g_menu->editing;
+    return g_menu && (g_menu->editing || menuFilterOn());
+}
+
+// TYPE TO FILTER (owner, 2026-11-26; `dock:menu_filter`, on by default):
+// while a menu is open, typed text filters its rows, Backspace widens again,
+// Up/Down step through the rows the query keeps (wrapping), Right/Left walk a
+// window row's buttons (Left past the first returns to the row; a split row's
+// segments are its stops), Return acts on the selection -- or, with a query
+// and nothing selected, on the first match -- and Escape clears a query before
+// it closes. Only plain keys reach here (KeyRouter: no Super/Ctrl/Alt chord,
+// no desktop key), and only while a menu is open; Tab, F-keys and the rest go
+// where they were going.
+namespace {
+    PHLMONITOR menuMonitor(const SMenu& M) {
+        for (const auto& MON : State::monitorState()->monitors())
+            if (MON && MON->m_id == M.monitor)
+                return MON;
+        return nullptr;
+    }
+    std::string menuAppName(const SItem& item) {
+        if (!item.uri.empty() || item.stack)
+            return item.locationName;
+        if (const auto* ENTRY = AppSearch::entryForId(itemDesktopId(item)); ENTRY && !ENTRY->name.empty())
+            return ENTRY->name;
+        if (const auto* ID = item.wmClass.starts_with("hd:") ? Hyprdrive::AppIdentity::forKey(item.wmClass) : nullptr)
+            return ID->displayName;
+        return item.wmClass;
+    }
+    // The rows as the keys see them: stops on a row the query keeps that does
+    // something -- not a separator, a dimmed row, an info line or the field.
+    std::vector<MenuModel::SNavRow> menuNavRows(const SMenu& M) {
+        const auto                      F = menuFilterResult(M);
+        std::vector<MenuModel::SNavRow> nav(M.rows.size());
+        for (size_t i = 0; i < M.rows.size(); ++i) {
+            const auto& R = M.rows[i];
+            nav[i].selectable = F.show[i] && R.kind != ERow::Separator && !R.disabled && R.kind != ERow::InfoLine && R.kind != ERow::StackRenameField;
+            nav[i].segmented  = R.segmented;
+            for (const auto& B : R.inlines)
+                nav[i].buttons.push_back(B.kind != ERow::Separator);
+            if (R.segmented && MenuModel::firstButton(nav[i]) < 0)
+                nav[i].selectable = false;
+        }
+        return nav;
+    }
+    // A window row the keys landed on that the scrolled list has out of view
+    // comes into it.
+    void scrollToSelection(SMenu& M) {
+        if (M.scrollRows <= 0 || M.sel.row < 0 || M.sel.row >= sc<int>(M.rows.size()) || M.rows[M.sel.row].kind != ERow::Window)
+            return;
+        const auto F    = menuFilterResult(M);
+        int        rank = 0;
+        for (int i = 0; i < M.sel.row; ++i)
+            if (M.rows[i].kind == ERow::Window && F.show[i])
+                ++rank;
+        if (rank < M.scrollTop)
+            M.scrollTop = rank;
+        else if (rank >= M.scrollTop + M.scrollRows)
+            M.scrollTop = rank - M.scrollRows + 1;
+    }
+    void markKeyNav(SMenu& M, const PHLMONITOR& mon) {
+        M.keyNav = true;
+        if (mon && g_pInputManager)
+            M.keyNavAt = (g_pInputManager->getMouseCoordsInternal() - mon->m_position) * mon->m_scale;
+    }
+    bool menuFilterKey(SMenu& M, uint32_t keycode) {
+        const auto MON    = menuMonitor(M);
+        const auto DAMAGE = [&] {
+            if (MON)
+                g_pHyprRenderer->damageMonitor(MON);
+        };
+        switch (keycode) {
+            case 29: case 42: case 54: case 56: case 97: case 100: case 125: case 126: return false; // modifiers
+            default: break;
+        }
+        if (keycode == 1) { // ESC: the query first, then the menu
+            if (MenuModel::escapeAction(M.query) == MenuModel::EEscape::ClearFilter) {
+                M.query.clear();
+                TextInput::resetCompose();
+                M.sel = M.keyNav ? MenuModel::keepOrFirst(menuNavRows(M), M.sel) : MenuModel::SSel{};
+                DAMAGE();
+                return true;
+            }
+            DAMAGE();
+            closeMenu();
+            return true;
+        }
+        const auto NAV = [&](MenuModel::ENav dir) {
+            M.sel = MenuModel::navMove(menuNavRows(M), M.keyNav ? M.sel : MenuModel::SSel{}, dir);
+            markKeyNav(M, MON);
+            scrollToSelection(M);
+            DAMAGE();
+            return true;
+        };
+        switch (keycode) {
+            case 103: return NAV(MenuModel::ENav::Up);
+            case 108: return NAV(MenuModel::ENav::Down);
+            case 105: return M.keyNav ? NAV(MenuModel::ENav::Left) : true;
+            case 106: return M.keyNav ? NAV(MenuModel::ENav::Right) : true;
+            default: break;
+        }
+        if (keycode == 28 || keycode == 96) { // RETURN, KP ENTER
+            auto sel = M.keyNav ? M.sel : MenuModel::SSel{};
+            if (sel.row < 0 && !MenuModel::trimmedQuery(M.query).empty())
+                sel = MenuModel::keepOrFirst(menuNavRows(M), {});
+            if (sel.row < 0 || sel.row >= sc<int>(M.rows.size()) || !MON)
+                return true;
+            const auto& R   = M.rows[sel.row];
+            const CBox  BOX = sel.inl >= 0 && sel.inl < sc<int>(R.inlines.size()) ? R.inlines[sel.inl].box : R.box;
+            if (BOX.empty())
+                return true; // not on screen this frame (scrolled, still unfolding): nothing to press
+            DAMAGE();
+            menuActivate(MON, sc<size_t>(sel.row), sel.inl, BOX.middle());
+            return true;
+        }
+        std::string next = M.query;
+        if (keycode == 14) { // BACKSPACE
+            if (next.empty())
+                return true;
+            TextInput::popCodepoint(next);
+        } else if (const auto K = TextInput::keyFor(overviewActiveXkbState(), keycode); K.consume) {
+            if (K.text.empty())
+                return true; // a compose sequence still open
+            if (MenuModel::trimmedQuery(next + K.text).empty())
+                return true; // whitespace never starts a query (as the overview's search)
+            next += K.text;
+        } else
+            return false;
+        if (next == M.query)
+            return true;
+        if (M.appName.empty())
+            M.appName = menuAppName(M.item);
+        M.query = std::move(next);
+        // Typing selects the first match, so Return opens it; erasing keeps
+        // the selection while its row is still there.
+        M.sel = MenuModel::keepOrFirst(menuNavRows(M), M.keyNav ? M.sel : MenuModel::SSel{});
+        if (MenuModel::trimmedQuery(M.query).empty() && !M.keyNav)
+            M.sel = {};
+        else
+            markKeyNav(M, MON);
+        scrollToSelection(M);
+        DAMAGE();
+        return true;
+    }
 }
 
 // The Rename field's keys. Enter saves (an unchanged or empty name restores the
 // folder's own), Esc cancels, and every other key belongs to the field while it
-// is up -- nothing typed at it reaches the window underneath.
+// is up -- nothing typed at it reaches the window underneath. Without the field,
+// the filter's keys (menuFilterKey) when `dock:menu_filter` is on, else none.
 bool menuHandleKey(uint32_t keycode) {
     if (!menuWantsKeyboard())
         return false;
     auto& M = *g_menu;
+    if (M.overlay)
+        return overlayHandleKey(keycode);
+    if (!M.editing)
+        return menuFilterOn() && menuFilterKey(M, keycode);
     if (keycode == 28) { // ENTER
         const auto BASE = Stacks::labelFor(M.item.stackPath);
         Stacks::setLabel(M.item.stackPath, M.editText == BASE ? std::string{} : M.editText);
@@ -982,23 +1320,40 @@ void stopInfoPoll() {
 bool menuClick(PHLMONITOR monitor, const Vector2D& point) {
     if (!menuContains(monitor, point))
         return false;
+    if (g_menu->overlay)
+        return overlayMenuClick(point);
 
     const auto ROW = std::ranges::find_if(g_menu->rows, [&](const SRow& row) { return row.kind != ERow::Separator && !row.box.empty() && row.box.containsPoint(point); });
     if (ROW == g_menu->rows.end())
         return false; // the plate, between rows: swallowed by the caller, menu stays up
 
+    int inl = -1;
+    for (size_t b = 0; b < ROW->inlines.size(); ++b)
+        if (!ROW->inlines[b].box.empty() && ROW->inlines[b].box.containsPoint(point)) {
+            inl = sc<int>(b);
+            break;
+        }
+    return menuActivate(monitor, sc<size_t>(ROW - g_menu->rows.begin()), inl, point);
+}
+
+namespace DockDetail {
+bool menuActivate(PHLMONITOR monitor, size_t rowIndex, int inl, const Vector2D& point) {
+    if (!g_menu || rowIndex >= g_menu->rows.size())
+        return false;
+    const auto ROW = g_menu->rows.begin() + sc<std::ptrdiff_t>(rowIndex);
+
     // A window row's button: the move it names, for that row's window.
     const auto MON     = monitor;
     const bool ARMED   = menuButtonsArmed(*g_menu, point, MON ? MON->m_scale : 1.F);
-    for (const auto& B : ROW->inlines) {
-        if (B.box.empty() || !B.box.containsPoint(point))
-            continue;
+    if (inl >= 0 && sc<size_t>(inl) < ROW->inlines.size()) {
+        const auto& B = ROW->inlines[sc<size_t>(inl)];
         if (!ARMED)
             return true; // just after a close: the row that slid under the pointer is not clicked
         if (B.kind == ERow::Separator)
             return true; // an empty slot: not a button, and not the row either
         const auto ITEM = g_menu->item;
-        SRow       PICK{.kind = B.kind, .label = B.label, .window = ROW->window};
+        const auto P    = MenuModel::pickFor(*ROW, inl); // the button's kind, ITS row's window
+        SRow       PICK{.kind = P.kind, .label = B.label, .window = P.window};
         // An "Always Open in" chip is a setting, not an action: it flips and
         // the menu stays up, the chip lit (or not) where the pointer is.
         if (B.kind == ERow::AlwaysEmptyWorkspace || B.kind == ERow::AlwaysFullscreen) {
@@ -1039,6 +1394,7 @@ bool menuClick(PHLMONITOR monitor, const Vector2D& point) {
     // Dock stacks A: Empty Folder asks first, in place; Rename becomes a field.
     if (ROW->kind == ERow::StackEmptyAsk) {
         const auto N = StackReader::listing(g_menu->item.stackPath).entries.size();
+        menuRowsReplaced(*g_menu);
         g_menu->rows = {
             SRow{.kind = ERow::InfoLine, .label = "Move " + std::to_string(N) + (N == 1 ? " item" : " items") + " to Trash?", .glyph = MenuGlyph::TRASH},
             SRow{.kind = ERow::Separator},
@@ -1051,6 +1407,7 @@ bool menuClick(PHLMONITOR monitor, const Vector2D& point) {
     // `gio trash --empty`, which deletes for good and asks nothing.
     if (ROW->kind == ERow::EmptyTrash && !ROW->disabled && !Locations::emptyTrashAsksFirst()) {
         const auto N = Locations::trashCount();
+        menuRowsReplaced(*g_menu);
         g_menu->rows = {
             SRow{.kind = ERow::InfoLine, .label = N ? "Delete " + std::to_string(N) + (N == 1 ? " item" : " items") + " for good?" : std::string{"Empty the Trash for good?"}, .glyph = MenuGlyph::TRASH},
             SRow{.kind = ERow::Separator},
@@ -1060,10 +1417,12 @@ bool menuClick(PHLMONITOR monitor, const Vector2D& point) {
         return true;
     }
     if (ROW->kind == ERow::StackEmptyCancel) {
+        menuRowsReplaced(*g_menu);
         g_menu->rows = buildRows(g_menu->item, monitor);
         return true;
     }
     if (ROW->kind == ERow::StackRename) {
+        menuRowsReplaced(*g_menu);
         g_menu->editing   = true;
         g_menu->editText  = g_menu->item.locationName;
         g_menu->editFresh = true;
@@ -1080,9 +1439,22 @@ bool menuClick(PHLMONITOR monitor, const Vector2D& point) {
         ROW->glyph = hidesDockInFullscreen(ROW->exec) ? MenuGlyph::CHECK : "";
         return true;
     }
+    // The attention pair: exclusive, so both rows are re-read.
+    if (ROW->kind == ERow::InfoAttnFocus || ROW->kind == ERow::InfoAttnNever) {
+        const auto ID = ROW->exec;
+        toggleAttention(ID, ROW->kind == ERow::InfoAttnNever);
+        for (auto& R : g_menu->rows) {
+            if (R.kind == ERow::InfoAttnFocus && R.exec == ID)
+                R.glyph = focusesOnAttention(ID) && !neverAsksAttention(ID) ? MenuGlyph::CHECK : "";
+            else if (R.kind == ERow::InfoAttnNever && R.exec == ID)
+                R.glyph = neverAsksAttention(ID) ? MenuGlyph::CHECK : "";
+        }
+        return true;
+    }
     if (ROW->kind == ERow::Details || ROW->kind == ERow::InfoBack) {
         const bool INFO    = ROW->kind == ERow::Details;
         const auto ITEM    = g_menu->item;
+        menuRowsReplaced(*g_menu);
         g_menu->infoView   = INFO;
         g_menu->infoGen    = AppInfo::generation();
         g_menu->rows       = INFO ? infoRows(ITEM) : buildRows(ITEM, monitor);
@@ -1099,5 +1471,6 @@ bool menuClick(PHLMONITOR monitor, const Vector2D& point) {
 
     activateRow(monitor, ITEM, PICK);
     return true;
+}
 }
 }

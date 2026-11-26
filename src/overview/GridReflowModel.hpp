@@ -83,6 +83,18 @@ namespace Hyprdrive::GridReflow {
         TP       start{};
         uint64_t lastFrame    = 0;
         bool     promotedLast = false;
+        // THE CARD SHIFT (search hand-off, below): how far the window's raw
+        // desktop rect is carried with it, eased with the same T as the box.
+        // Zero for every tile that never leaves its own card.
+        Vector2D fromShift{};
+        Vector2D toShift{};
+        // The curve and length this ease was STARTED with. The tile is where
+        // THIS ease has it, so "where is it now" is asked with these, never
+        // with the next question's -- a promotion cancelled half way read its
+        // decel ease through the release's accel curve and jumped back.
+        // 0 = not recorded (an event seed): the ask's.
+        bool  exiting    = false;
+        float durationMs = 0.F;
     };
 
     // One box question. `frame` is the asking monitor's overview frame count,
@@ -94,6 +106,10 @@ namespace Hyprdrive::GridReflow {
         bool        exiting    = false;
         uint64_t    frame      = 0;
         float       durationMs = 0.F;
+        // The card shift this tile should end with, and (with enterFrom) the
+        // one it starts with on a seed. See handoffGeometry.
+        Vector2D        shift{};
+        const Vector2D* enterShift = nullptr;
     };
 
     enum class EStep : uint8_t {
@@ -110,6 +126,36 @@ namespace Hyprdrive::GridReflow {
         return Hyprdrive::Motion::lerp(e.from, e.to, T);
     }
 
+    // The ease's own curve, and the shift it carries, at `elapsedMs`.
+    template <class TP>
+    float easeDuration(const SEase<TP>& e, const SAsk& ask) {
+        return e.durationMs > 0.F ? e.durationMs : ask.durationMs;
+    }
+    template <class TP, class Ease>
+    float easeT(const SEase<TP>& e, const SAsk& ask, float elapsedMs, const Ease& ease) {
+        return ease(elapsedMs / easeDuration(e, ask), e.durationMs > 0.F ? e.exiting : ask.exiting);
+    }
+    inline Vector2D lerpShift(const Vector2D& a, const Vector2D& b, float t) {
+        return a + (b - a) * t;
+    }
+    inline bool shiftsDiffer(const Vector2D& a, const Vector2D& b) {
+        return std::abs(a.x - b.x) > SLOT_NOISE_PX || std::abs(a.y - b.y) > SLOT_NOISE_PX;
+    }
+
+    // A RELEASE FOLLOWS ITS END (owner, 2026-11-26: the released window "snaps
+    // into where it's visible on desktop 2 instead of smoothly going there").
+    // A release ends on the box the window is drawn at on its own card, and
+    // that box can move while the tile travels (the strip panning, the card's
+    // edge push easing). Re-aiming restarts the clock, and a target that moves
+    // every frame never let the release arrive before its clock ran out: it
+    // cut at the end. So while a release runs, a moved end is FOLLOWED -- same
+    // start, same clock, same curve, only `to` moves -- and on its last frame
+    // the tile is exactly where its own card draws it.
+    template <class TP>
+    bool follows(const SEase<TP>& e, const SAsk& ask) {
+        return ask.exiting && e.exiting && e.durationMs > 0.F;
+    }
+
     // Would the owner reseed this entry? `known` is "the entry belongs to this
     // window" (a recycled address must not inherit a dead window's ease).
     // Unknown; or done and not drawn last frame (it left the grid and came
@@ -120,7 +166,10 @@ namespace Hyprdrive::GridReflow {
             return true;
         const bool INFLIGHT = elapsedMs < ask.durationMs;
         const bool UNDRAWN  = !INFLIGHT && ask.frame - e.lastFrame > 1;
-        const bool JOINED   = ask.promoted && !e.promotedLast;
+        // A tile released a moment ago and matching again is still drawn
+        // where its release has it: it turns around from there (retarget),
+        // it is not put back on its own card (seed) -- that was a jump.
+        const bool JOINED = ask.promoted && !e.promotedLast && !e.exiting;
         return UNDRAWN || JOINED;
     }
 
@@ -129,11 +178,14 @@ namespace Hyprdrive::GridReflow {
     // `ease(t, exiting)` the reflow curve. The arithmetic and its order are the
     // old gridReflowBox's, line for line; what changed is who may call it.
     template <class TP, class Elapsed, class Ease>
-    EStep step(SEase<TP>& e, bool known, const SAsk& ask, const TP& now, const Elapsed& elapsed, const Ease& ease, CBox& out) {
+    EStep step(SEase<TP>& e, bool known, const SAsk& ask, const TP& now, const Elapsed& elapsed, const Ease& ease, CBox& out, Vector2D* shiftOut = nullptr) {
         if (needsSeed(e, known, ask, known ? elapsed(e.start) : 0.F)) {
-            const CBox START = ask.enterFrom ? *ask.enterFrom : ask.slot;
-            e                = SEase<TP>{START, ask.slot, now, ask.frame, ask.promoted};
-            out              = START;
+            const CBox     START       = ask.enterFrom ? *ask.enterFrom : ask.slot;
+            const Vector2D START_SHIFT = ask.enterFrom && ask.enterShift ? *ask.enterShift : ask.shift;
+            e = SEase<TP>{START, ask.slot, now, ask.frame, ask.promoted, START_SHIFT, ask.shift, ask.exiting, ask.durationMs};
+            out = START;
+            if (shiftOut)
+                *shiftOut = START_SHIFT;
             return EStep::SEEDED;
         }
 
@@ -141,17 +193,31 @@ namespace Hyprdrive::GridReflow {
         e.promotedLast = ask.promoted;
 
         const float ELAPSED = elapsed(e.start);
-        const CBox  CURRENT = easeAt(e, ELAPSED, ask.durationMs, ask.exiting, ease);
-        out                 = CURRENT;
+        float       T       = easeT(e, ask, ELAPSED, ease);
+        const bool  MOVED   = slotsDiffer(ask.slot, e.to) || shiftsDiffer(ask.shift, e.toShift);
+        const bool  TURNED  = e.durationMs > 0.F && ask.exiting != e.exiting;
 
-        if (slotsDiffer(ask.slot, e.to)) {
-            e.from  = CURRENT; // retarget from where the tile actually is
-            e.to    = ask.slot;
-            e.start = now;
+        if (MOVED && !TURNED && follows(e, ask)) {
+            e.to      = ask.slot; // same clock, same start: only the end moved
+            e.toShift = ask.shift;
+        } else if (MOVED || TURNED) {
+            e.from       = Hyprdrive::Motion::lerp(e.from, e.to, T); // retarget from where the tile actually is
+            e.fromShift  = lerpShift(e.fromShift, e.toShift, T);
+            e.to         = ask.slot;
+            e.toShift    = ask.shift;
+            e.start      = now;
+            e.exiting    = ask.exiting;
+            e.durationMs = ask.durationMs;
+            out          = e.from;
+            if (shiftOut)
+                *shiftOut = e.fromShift;
             return EStep::RETARGETED;
         }
 
-        return ease(ELAPSED / ask.durationMs, ask.exiting) < 1.F ? EStep::MOVING : EStep::SETTLED;
+        out = Hyprdrive::Motion::lerp(e.from, e.to, T);
+        if (shiftOut)
+            *shiftOut = lerpShift(e.fromShift, e.toShift, T);
+        return T < 1.F ? EStep::MOVING : EStep::SETTLED;
     }
 
     // THE READ everyone else gets: where the tile is drawn right now. Const,
@@ -159,10 +225,46 @@ namespace Hyprdrive::GridReflow {
     // target is NOT followed here -- the owner decides on its next frame
     // whether that change is real. `e` is null when there is no entry.
     template <class TP, class Elapsed, class Ease>
-    CBox peek(const SEase<TP>* e, bool known, const SAsk& ask, const Elapsed& elapsed, const Ease& ease) {
-        if (!e || needsSeed(*e, known, ask, known ? elapsed(e->start) : 0.F))
+    CBox peek(const SEase<TP>* e, bool known, const SAsk& ask, const Elapsed& elapsed, const Ease& ease, Vector2D* shiftOut = nullptr) {
+        if (!e || needsSeed(*e, known, ask, known ? elapsed(e->start) : 0.F)) {
+            if (shiftOut)
+                *shiftOut = ask.enterFrom && ask.enterShift ? *ask.enterShift : ask.shift;
             return ask.enterFrom ? *ask.enterFrom : ask.slot; // what the owner will seed
-        return easeAt(*e, elapsed(e->start), ask.durationMs, ask.exiting, ease);
+        }
+        const float T = easeT(*e, ask, elapsed(e->start), ease);
+        // A release's moved end is followed by the owner (step), so the read
+        // answers what that frame will draw.
+        const bool FOLLOW = follows(*e, ask) && !(e->durationMs > 0.F && ask.exiting != e->exiting);
+        if (shiftOut)
+            *shiftOut = lerpShift(e->fromShift, FOLLOW ? ask.shift : e->toShift, T);
+        return Hyprdrive::Motion::lerp(e->from, FOLLOW ? ask.slot : e->to, T);
+    }
+
+    // ------------------------------------------------------------------ search hand-off
+    //
+    // A window the search promotes off another desktop's card into the active
+    // grid, and released back (OVERVIEW_CPP_SPEC B2 / F3-b). On its own card
+    // it is drawn at `home` (its slot in that card's grid, pre-transform,
+    // logical) with the card's offset; promoted, at offset 0. `shift` is that
+    // card offset said in logical px (offset / (overview scale * monitor
+    // scale), along the strip's axis) -- the transform is linear in it, so
+    // home + shift at offset 0 is the very box the card draws.
+    //
+    // The overview's open progress `p` blends every tile between its raw
+    // desktop rect and its grid box: on its own card that is
+    // lerp(raw, home, p) + shift. A promoted tile carries a share of the
+    // shift on its raw rect too, eased with the same T as the box, so at
+    // EVERY p (an overview still opening while the query is typed) its seed
+    // and its release end are that card's box exactly.
+    inline CBox handoffGeometry(const CBox& raw, const CBox& eased, const Vector2D& shift, float progress) {
+        CBox r = raw;
+        r.translate(shift);
+        return Hyprdrive::Motion::lerp(r, eased, progress);
+    }
+    // `home` said in the active card's frame.
+    inline CBox handoffHome(CBox home, const Vector2D& shift) {
+        home.translate(shift);
+        return home;
     }
 
     // ------------------------------------------------------------------ size

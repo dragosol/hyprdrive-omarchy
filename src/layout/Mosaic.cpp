@@ -265,6 +265,7 @@ namespace Hyprdrive::Mosaic {
     }
 
     void shutdown() {
+        stackShutdown();
         if (g_slideTimer)
             wl_event_source_remove(g_slideTimer);
         g_slideTimer = nullptr;
@@ -611,6 +612,7 @@ namespace Hyprdrive::Mosaic {
             restoreGap(*GAP);
         Hyprdrive::Config::registerDispatcher("focus", onFocusDispatcher);
         Hyprdrive::Config::registerDispatcher("swap", onSwapDispatcher);
+        stackInit();
         g_desktopShownHook = Event::bus()->m_events.workspace.active.listen([](PHLWORKSPACE ws) { zoomFollowsDesktop(ws); });
         g_floatingHook = Event::bus()->m_events.window.floating.listen([](PHLWINDOW w) { onFloating(w); });
         // Every desktop, not just the canvas: the dock's veto marks a hover

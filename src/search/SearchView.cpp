@@ -5,6 +5,7 @@
 #include "SearchView.hpp"
 #include "Rows.hpp"
 #include "MotionCurves.hpp"
+#include "OverviewMenuModel.hpp"
 
 using namespace OverviewDetail;
 
@@ -257,6 +258,7 @@ SSearchLayout layoutSearch(const SSearchLayoutInputs& IN, const std::vector<SSea
             .icon        = RESULTS[I].icon,
             .iconFont    = RESULTS[I].iconFont,
             .selected    = (IN.zone == EOverviewNavZone::Result && sc<int>(I) == out.selection),
+            .pinned      = RESULTS[I].pinned,
         };
     };
 
@@ -522,7 +524,8 @@ bool pillPlaying() {
 }
 
 bool searchHoverEasing() {
-    return g_searchLit.anyRunning([](const auto& fade) { return Hyprdrive::Motion::Clock::animMs(fade.start) < SEARCH_HOVER_MS + 20.F; });
+    return g_searchLit.anyRunning([](const auto& fade) { return Hyprdrive::Motion::Clock::animMs(fade.start) < SEARCH_HOVER_MS + 20.F; }) ||
+        g_overviewRegistry.search.nav.power.easing(std::chrono::steady_clock::now());
 }
 }
 
@@ -552,6 +555,10 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
                 now = L.hits[E.hit].index;
         g_searchLit.moveTo(now, Time::steadyNow(), searchLitEased);
     }
+    // A power row's question ends once the selection, the query or the time
+    // has moved on (PowerActions.hpp); it then fades back from where it is.
+    S.nav.power.reconcile(S.nav.zone == EOverviewNavZone::Result ? S.nav.selection : -1, S.query.text, std::chrono::steady_clock::now());
+    const auto ASKNOW = std::chrono::steady_clock::now();
     const bool DRAWPILL = part != 2;
     const bool DRAWBODY = part != 1;
 
@@ -796,7 +803,43 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
 
             const int  ROWPX  = std::max(1, sc<int>(std::round(13.F * BSCALE)));
             const auto FG     = ITEM.selected ? Hyprdrive::Config::themeSelectedText() : Hyprdrive::Config::themeForeground();
-            const auto ROWTEX = OverviewRender::text(ITEM.name, FG, ROWPX, false, "", std::max(1, sc<int>(ROW.width - textIndent) - sc<int>(ROWPAD)), 500);
+
+            // "Press Enter again to shut down" (PowerActions.hpp): the row's
+            // name and subtitle cross-fade into the question and back, on the
+            // theme's urgent colour faded in under the selection fill.
+            const int   ROWINDEX = L.hits[ITEM.hit].index;
+            const auto  ASKED    = S.nav.power.shownAt(ROWINDEX);
+            const auto* ASKDEF   = Hyprdrive::Power::def(ASKED);
+            const float ASK      = ASKDEF && !ASKDEF->confirm.empty() ? std::clamp(S.nav.power.level(ROWINDEX, ASKNOW), 0.F, 1.F) : 0.F;
+            if (ASK > 0.001F && ROW.width >= 2 && ROW.height >= 2) {
+                CRectPassElement::SRectData warn;
+                warn.box           = ROW;
+                const auto URGENT  = Hyprdrive::Config::themeUrgent();
+                warn.color         = URGENT.modifyA(0.28F * FADE * CARD.alpha * ASK);
+                warn.round         = roundFor(ROW);
+                warn.roundingPower = POWER;
+                g_pHyprRenderer->addPassElement(makeUnique<CRectPassElement>(warn));
+            }
+            texFade = FADE * CARD.alpha * (1.F - ASK);
+
+            // THE PIN MARK (a result suggested first for this query, from its
+            // menu): a small thumb-tack at the row's right end, in the dim
+            // ink, the name and description stopping short of it.
+            float pinW = 0.F;
+            if (ITEM.pinned) {
+                const int  PINPX = std::max(1, sc<int>(std::round(11.F * BSCALE)));
+                const auto PIN   = OverviewRender::text(Hyprdrive::OverviewMenu::Glyph::PIN,
+                                                        ITEM.selected ? Hyprdrive::Config::themeSelectedText() : Hyprdrive::Config::themeMutedText(), PINPX, false,
+                                                        "JetBrainsMono Nerd Font", 0, 400);
+                if (PIN && PIN->ok()) {
+                    const CBox PINBOX{ROW.x + ROW.width - ROWPAD - sc<float>(PIN->m_size.x), ROW.y + std::round((ROW.height - sc<float>(PIN->m_size.y)) / 2.F),
+                                      sc<float>(PIN->m_size.x), sc<float>(PIN->m_size.y)};
+                    ADDTEX(PIN, CBox{PINBOX}.round());
+                    pinW = sc<float>(PIN->m_size.x) + std::round(6.F * BSCALE);
+                }
+            }
+
+            const auto ROWTEX = OverviewRender::text(ITEM.name, FG, ROWPX, false, "", std::max(1, sc<int>(ROW.width - textIndent - pinW) - sc<int>(ROWPAD)), 500);
             if (ROWTEX && ROWTEX->ok()) {
                 CBox rowText{ROW.x + textIndent, ROW.y + std::round((ROW.height - sc<float>(ROWTEX->m_size.y)) / 2.F), sc<float>(ROWTEX->m_size.x), sc<float>(ROWTEX->m_size.y)};
                 // The icon grew by (ITEMGROW - 1) of its width: the name moves
@@ -806,7 +849,7 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
 
                 if (!ITEM.description.empty()) {
                     const float DESCX = rowText.x + rowText.width + std::round(8.F * BSCALE);
-                    const int   DESCW = sc<int>((ROW.x + ROW.width - ROWPAD) - DESCX);
+                    const int   DESCW = sc<int>((ROW.x + ROW.width - ROWPAD - pinW) - DESCX);
                     if (DESCW > sc<int>(std::round(24.F * BSCALE))) {
                         const auto DESCFG = ITEM.selected ? FG : Hyprdrive::Config::themeMutedText();
                         const int  DESCPX = std::max(1, sc<int>(std::round(11.F * BSCALE)));
@@ -818,6 +861,26 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
                         }
                     }
                 }
+            }
+            texFade = FADE * CARD.alpha;
+
+            if (ASK > 0.001F) {
+                texFade         = FADE * CARD.alpha * ASK;
+                const float ASKX = ROW.x + textIndent + ICOND * (ITEMGROW - 1.F);
+                const int   ASKW = std::max(1, sc<int>(ROW.width - textIndent) - sc<int>(ROWPAD));
+                if (const auto QTEX = OverviewRender::text(std::string{ASKDEF->confirm}, FG, ROWPX, false, "", ASKW, 600); QTEX && QTEX->ok()) {
+                    const CBox QBOX{ASKX, ROW.y + std::round((ROW.height - sc<float>(QTEX->m_size.y)) / 2.F), sc<float>(QTEX->m_size.x), sc<float>(QTEX->m_size.y)};
+                    ADDTEX(QTEX, GROWBOX(QBOX));
+                    const float HINTX = QBOX.x + QBOX.width + std::round(8.F * BSCALE);
+                    const int   HINTW = sc<int>((ROW.x + ROW.width - ROWPAD) - HINTX);
+                    if (HINTW > sc<int>(std::round(24.F * BSCALE))) {
+                        const auto HINTFG = ITEM.selected ? FG : Hyprdrive::Config::themeMutedText();
+                        if (const auto HTEX = OverviewRender::text("Esc cancels", HINTFG, std::max(1, sc<int>(std::round(11.F * BSCALE))), false, "", HINTW); HTEX && HTEX->ok())
+                            ADDTEX(HTEX, GROWBOX(CBox{HINTX + QBOX.width * (ITEMGROW - 1.F), ROW.y + std::round((ROW.height - sc<float>(HTEX->m_size.y)) / 2.F), sc<float>(HTEX->m_size.x),
+                                                      sc<float>(HTEX->m_size.y)}));
+                    }
+                }
+                texFade = FADE * CARD.alpha;
             }
         }
 
@@ -1261,11 +1324,29 @@ namespace {
             out += C == '"' ? std::string{"\\\""} : C == '\n' ? std::string{"\\n"} : std::string(1, C);
         return out + "\"";
     }
+    // The power row asking "Press Enter again" (PowerActions.hpp): "shutdown@3",
+    // or "none".
+    std::string searchAskName(const Hyprdrive::Power::CConfirm& c) {
+        const auto* D = Hyprdrive::Power::def(c.armedAction());
+        if (!D || !c.armed(std::chrono::steady_clock::now()))
+            return "none";
+        return std::format("{}@{}", D->id.substr(D->id.find('.') + 1), c.armedIndex());
+    }
+
+    // A power row's subtitle and the program it would run NOW (its absolute
+    // path: the gate checks it is a stub before it presses anything).
+    std::string searchPowerTail(const SearchBackend::SSearchItem& item) {
+        const auto ARGV = Hyprdrive::Power::argvFor(static_cast<Hyprdrive::Power::EAction>(item.power), Hyprdrive::Power::currentFacts(item.power == static_cast<uint8_t>(Hyprdrive::Power::EAction::Lock)));
+        return " cmd=" + searchQuoted(item.description) + " bin=" + searchQuoted(ARGV.empty() ? std::string{} : ARGV[0]);
+    }
+
     std::string searchRowKind(const SSearchRow& row) {
         if (row.tool)
             return row.toolStatus ? "toolstatus" : "tool";
         if (row.app)
             return overviewWindowForApp(*row.app) ? "app-running" : "app";
+        if (row.omarchy && row.omarchy->power != 0)
+            return "power";
         if (row.omarchy) {
             switch (row.omarchy->kind) {
                 case SearchBackend::EItemKind::App: return "item-app";
@@ -1329,14 +1410,18 @@ std::string overviewSearchReport() {
     const bool  PANE = overviewSearchPaneUp(S);
     const auto  ROWS = PANE ? overviewSearchRows(S) : std::vector<SSearchRow>{};
     std::string out  = std::format("hyprdrive search: overviews={} q={} active={} windowsOnly={} pane={} menuBack={} zone={} sel={} explicit={} firstPending={} "
-                                   "intent={} hover={} kbTile={} drag={} rows={}",
+                                   "intent={} hover={} kbTile={} drag={} ask={} rows={}",
                                    scrollOverviews().size(), searchQuoted(Q.text), Q.active ? 1 : 0, Q.windowsOnly ? 1 : 0, PANE ? 1 : 0,
                                    SearchBackend::canNavigateMenuBack() ? 1 : 0, searchZoneName(N.zone), N.selection, N.explicitSelection ? 1 : 0,
-                                   N.selectFirstPending ? 1 : 0, searchIntentName(N.intent), N.hoverIndex, N.keyboardTile ? 1 : 0, S.pointer.drag ? 1 : 0, ROWS.size());
+                                   N.selectFirstPending ? 1 : 0, searchIntentName(N.intent), N.hoverIndex, N.keyboardTile ? 1 : 0, S.pointer.drag ? 1 : 0, searchAskName(N.power), ROWS.size());
     if (N.selection >= 0 && N.selection < sc<int>(ROWS.size()))
         out += " selRow=" + searchQuoted(ROWS[sc<size_t>(N.selection)].name);
     for (size_t i = 0; i < ROWS.size() && i < 24; ++i)
-        out += std::format("\n  row {} c{} {} {}", i, ROWS[i].column, searchRowKind(ROWS[i]), searchQuoted(ROWS[i].name));
+        // A row ranked first by the search preferences says why (SearchPrefs.hpp):
+        // " pinned" (a pin, its mark drawn) or " learned".
+        out += std::format("\n  row {} c{} {} {}{}{}", i, ROWS[i].column, searchRowKind(ROWS[i]), searchQuoted(ROWS[i].name),
+                           ROWS[i].pinned ? " pinned" : ROWS[i].boosted ? " learned" : "",
+                           ROWS[i].omarchy && ROWS[i].omarchy->power != 0 ? searchPowerTail(*ROWS[i].omarchy) : std::string{});
     for (const auto& OV : scrollOverviews())
         if (const auto* O = dynamic_cast<const COverview*>(OV.get()))
             out += "\n  " + O->searchReport();
