@@ -818,7 +818,7 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
                 warn.color         = URGENT.modifyA(0.28F * FADE * CARD.alpha * ASK);
                 warn.round         = roundFor(ROW);
                 warn.roundingPower = POWER;
-                g_pHyprRenderer->addPassElement(makeUnique<CRectPassElement>(warn));
+                Render::IHyprRenderer::addPassElement(g_pHyprRenderer->context(), makeUnique<CRectPassElement>(warn));
             }
             texFade = FADE * CARD.alpha * (1.F - ASK);
 

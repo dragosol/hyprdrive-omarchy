@@ -75,11 +75,11 @@ OM::SDeskFacts COverview::deskFacts(size_t idx) const {
     const auto WS  = images[idx]->pWorkspace;
     const auto ROW = Hyprdrive::Rows::of(MON);
     const auto inRow = [&](size_t i) {
-        return i < images.size() && images[i] && images[i]->pWorkspace && Hyprdrive::DesktopOrder::ordinary(images[i]->pWorkspace) && ROW.contains(images[i]->pWorkspace->m_id);
+        return i < images.size() && images[i] && images[i]->pWorkspace && Hyprdrive::DesktopOrder::ordinary(images[i]->pWorkspace) && ROW.contains(Hyprdrive::Compat::id(images[i]->pWorkspace));
     };
 
     d.label    = "Desktop " + Hyprdrive::Rows::label(WS);
-    d.id       = WS->m_id;
+    d.id       = Hyprdrive::Compat::id(WS);
     d.index    = idx;
     d.ordinary = inRow(idx);
     for (size_t i = 0; i < images.size(); ++i)
@@ -98,7 +98,7 @@ OM::SDeskFacts COverview::deskFacts(size_t idx) const {
     d.removableEmpties = stripRemovableEmpties();
     for (size_t i = 0; i < images.size(); ++i)
         if (i != idx && inRow(i))
-            d.others.push_back({.id = images[i]->pWorkspace->m_id, .label = "Desktop " + Hyprdrive::Rows::label(images[i]->pWorkspace),
+            d.others.push_back({.id = Hyprdrive::Compat::id(images[i]->pWorkspace), .label = "Desktop " + Hyprdrive::Rows::label(images[i]->pWorkspace),
                                 .windows = windowsOn(images[i]->pWorkspace).size()});
     d.layouts = d.ordinary && !layoutScript().empty();
     d.layout  = tiledLayoutOf(WS);
@@ -113,13 +113,13 @@ struct COverview::SStripOps final : OM::IStripOps {
 
         PHLWORKSPACE byId(long long id) const {
             for (const auto& I : ov.images)
-                if (I && I->pWorkspace && I->pWorkspace->m_id == id)
+                if (I && I->pWorkspace && Hyprdrive::Compat::id(I->pWorkspace) == id)
                     return I->pWorkspace;
             return nullptr;
         }
         size_t indexOf(long long id) const {
             for (size_t i = 0; i < ov.images.size(); ++i)
-                if (ov.images[i] && ov.images[i]->pWorkspace && ov.images[i]->pWorkspace->m_id == id)
+                if (ov.images[i] && ov.images[i]->pWorkspace && Hyprdrive::Compat::id(ov.images[i]->pWorkspace) == id)
                     return i;
             return SIZE_MAX;
         }
@@ -137,9 +137,9 @@ struct COverview::SStripOps final : OM::IStripOps {
                 return false;
             const auto ROW  = Hyprdrive::Rows::of(MON);
             const auto NEXT = ov.images[I + 1]->pWorkspace;
-            if (!Hyprdrive::DesktopOrder::ordinary(NEXT) || !ROW.contains(NEXT->m_id))
+            if (!Hyprdrive::DesktopOrder::ordinary(NEXT) || !ROW.contains(Hyprdrive::Compat::id(NEXT)))
                 return false;
-            if (!Hyprdrive::DesktopOrder::shift(ROW, NEXT->m_id, +1))
+            if (!Hyprdrive::DesktopOrder::shift(ROW, Hyprdrive::Compat::id(NEXT), +1))
                 return false;
             ov.stripSettle = true;
             ov.onWorkspaceChange();
@@ -162,9 +162,9 @@ struct COverview::SStripOps final : OM::IStripOps {
                 return false;
             const auto ROW = Hyprdrive::Rows::of(MON);
             for (const auto& I : ov.images)
-                if (I && I->pWorkspace && I->pWorkspace->m_id != from && Hyprdrive::DesktopOrder::ordinary(I->pWorkspace) && ROW.contains(I->pWorkspace->m_id) &&
+                if (I && I->pWorkspace && Hyprdrive::Compat::id(I->pWorkspace) != from && Hyprdrive::DesktopOrder::ordinary(I->pWorkspace) && ROW.contains(Hyprdrive::Compat::id(I->pWorkspace)) &&
                     windowsOn(I->pWorkspace).empty())
-                    return moveWindows(from, I->pWorkspace->m_id);
+                    return moveWindows(from, Hyprdrive::Compat::id(I->pWorkspace));
             return false;
         }
         // hd-layout-cycle --set: the same rule, live and persisted where the

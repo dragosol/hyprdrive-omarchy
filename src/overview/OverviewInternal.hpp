@@ -1188,7 +1188,7 @@ inline CBox overviewCardGridPush(Search::CSession& S, CBox slot, const PHLWORKSP
 inline bool overviewHomeCardSlot(Search::CSession& S, const PHLWINDOW& window, PHLMONITOR monitor, float scale, const Vector2D& viewOffset, float offset,
                                  Hyprdrive::Config::ELayout layout, CBox& out) {
     const auto HOME = window ? window->m_workspace : nullptr;
-    if (!(overviewMissionControlOn() && S.query.text.empty() && HOME && !HOME->m_isSpecialWorkspace && monitor->m_activeWorkspace && HOME != monitor->m_activeWorkspace &&
+    if (!(overviewMissionControlOn() && S.query.text.empty() && HOME && !Hyprdrive::Compat::isSpecial(HOME.get()) && monitor->m_activeWorkspace && HOME != monitor->m_activeWorkspace &&
           HOME->m_monitor == monitor))
         return false;
     CBox slot;

@@ -78,7 +78,7 @@ namespace Hyprdrive::Mosaic {
 
         // A window's box as it is drawn now (its border included), global logical.
         CBox drawnBox(const PHLWINDOW& w) {
-            const double   B = w->getRealBorderSize();
+            const double   B = w->presentation().borderSize();
             const Vector2D P = w->positionAnimation()->value(), S = w->sizeAnimation()->value();
             return CBox{P.x - B, P.y - B, S.x + 2 * B, S.y + 2 * B};
         }
@@ -265,6 +265,12 @@ namespace Hyprdrive::Mosaic {
         }
 
         // ---- the light -----------------------------------------------------
+        // 0.57: the render stage's own context while it runs (a stage callback
+        // uses the ctx it is handed, docs/port057/render.md), else the live one.
+        Render::CRenderContext* g_stageCtx = nullptr;
+        auto&                   stagePass() {
+            return (g_stageCtx ? *g_stageCtx : g_pHyprRenderer->context()).m_pass;
+        }
         void drawRect(const CBox& box, const CHyprColor& c, int round, float power) {
             if (!drawable(box) || c.a < 0.004)
                 return;
@@ -273,7 +279,7 @@ namespace Hyprdrive::Mosaic {
             r.color         = c;
             r.round         = round;
             r.roundingPower = power;
-            g_pHyprRenderer->m_renderPass.add(makeUnique<CRectPassElement>(r));
+            stagePass().add(makeUnique<CRectPassElement>(r));
         }
         void drawRing(const CBox& box, const CHyprColor& c, float a, int px, int round, float power) {
             if (!drawable(box) || a < 0.004F)
@@ -285,7 +291,7 @@ namespace Hyprdrive::Mosaic {
             b.borderSize    = std::max(1, px);
             b.round         = round;
             b.roundingPower = power;
-            g_pHyprRenderer->m_renderPass.add(makeUnique<CBorderPassElement>(b));
+            stagePass().add(makeUnique<CBorderPassElement>(b));
         }
 
         // The group plate (wash + ring) and the bar in the gap where the
@@ -305,7 +311,7 @@ namespace Hyprdrive::Mosaic {
             const auto   ACC   = Hyprdrive::Config::highlightColor();
             const float  POWER = Hyprdrive::Config::themeRoundingPower();
             const double PAD   = std::max(2.0, GAP / 2.0 - 1.0);
-            const int    ROUND = sc<int>(std::round((sc<double>(G.front()->rounding()) + G.front()->getRealBorderSize() + PAD) * SC));
+            const int    ROUND = sc<int>(std::round((sc<double>(G.front()->presentation().rounding()) + G.front()->presentation().borderSize() + PAD) * SC));
             // An eased rise: the plate grows out of the group by a few px as it lights.
             const double GROW = (1.0 - g_level) * 6.0 * SC;
             CBox         P{PLATE->x + GROW, PLATE->y + GROW, PLATE->w - 2 * GROW, PLATE->h - 2 * GROW};
@@ -334,7 +340,7 @@ namespace Hyprdrive::Mosaic {
             CBox box = toRender(drawnBox(dragged), m);
             box.round();
             const float SC    = m->m_scale;
-            const int   ROUND = sc<int>(std::round((sc<double>(dragged->rounding()) + dragged->getRealBorderSize()) * SC));
+            const int   ROUND = sc<int>(std::round((sc<double>(dragged->presentation().rounding()) + dragged->presentation().borderSize()) * SC));
             drawRect(box, Hyprdrive::Config::dockBackgroundColor().modifyA(DIM_A * g_level), std::clamp(ROUND, 0, sc<int>(std::min(box.w, box.h) / 2.0)),
                      Hyprdrive::Config::themeRoundingPower());
 
@@ -356,21 +362,23 @@ namespace Hyprdrive::Mosaic {
                 icon.box = CBox{std::round(LEFT), std::round(CY - ICONPX * K / 2.0), ICONPX * K, ICONPX * K};
                 icon.a   = g_level;
                 if (drawable(icon.box))
-                    g_pHyprRenderer->m_renderPass.add(makeUnique<CTexPassElement>(std::move(icon)));
+                    stagePass().add(makeUnique<CTexPassElement>(std::move(icon)));
             }
             CTexPassElement::SRenderData label;
             label.tex = TEXT;
             label.box = CBox{std::round(LEFT + (ICONPX + GAPPX) * K), std::round(CY - TH * K / 2.0), TW * K, TH * K};
             label.a   = g_level;
             if (drawable(label.box))
-                g_pHyprRenderer->m_renderPass.add(makeUnique<CTexPassElement>(std::move(label)));
+                stagePass().add(makeUnique<CTexPassElement>(std::move(label)));
         }
 
-        void onRenderStage(eRenderStage stage) {
+        // 0.57: the frame's state is the stage's context (ctx.m_data), not the
+        // renderer's m_renderData; the elements still go to the live pass.
+        void onRenderStage(eRenderStage stage, Render::CRenderContext& ctx) {
             // The cheap test first: every window of every frame passes here.
-            if (g_group.empty() || !g_pHyprRenderer || g_pHyprRenderer->m_bRenderingSnapshot)
+            if (g_group.empty() || ctx.m_renderingSnapshot)
                 return;
-            const auto M = g_pHyprRenderer->m_renderData.pMonitor.lock();
+            const auto M = ctx.m_data.pMonitor.lock();
             if (!M || M != g_monitor.lock())
                 return;
             const auto DRAGGED = g_dragged.lock();
@@ -379,13 +387,13 @@ namespace Hyprdrive::Mosaic {
                 // must not leave the next one thinking the plate is down.
                 g_drewOn = MONITOR_INVALID;
             } else if (stage == RENDER_PRE_WINDOW) {
-                const auto W = g_pHyprRenderer->m_renderData.currentWindow.lock();
+                const auto W = ctx.m_data.currentWindow.lock();
                 if (W && W == DRAGGED && g_drewOn != M->m_id) {
                     drawPlate(M);
                     g_drewOn = M->m_id;
                 }
             } else if (stage == RENDER_POST_WINDOW) {
-                const auto W = g_pHyprRenderer->m_renderData.currentWindow.lock();
+                const auto W = ctx.m_data.currentWindow.lock();
                 if (W && W == DRAGGED && g_drewOn == M->m_id && draggedNow() == W)
                     drawLabel(M, W); // after its main pass: on the window, under its popups' turn
             } else if (stage == RENDER_POST_WINDOWS) {
@@ -441,7 +449,13 @@ namespace Hyprdrive::Mosaic {
     }
 
     void stackInit() {
-        g_renderHook = Event::bus()->m_events.render.stage.listen([](eRenderStage stage) { onRenderStage(stage); });
+        g_renderHook = Event::bus()->m_events.render.stage.listen([](Event::SRenderStageEvent e) {
+            if (!e.context) // PRE and POST have no live context; nothing is drawn there
+                return;
+            g_stageCtx = &e.context->get();
+            onRenderStage(e.stage, *g_stageCtx);
+            g_stageCtx = nullptr;
+        });
     }
 
     void stackShutdown() {

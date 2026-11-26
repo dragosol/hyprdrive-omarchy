@@ -950,7 +950,7 @@ namespace OvInternal {
     void gridTraceTile(const PHLMONITOR& monitor, const PHLWINDOW& window, char path, const CBox& box) {
         if (!monitor || !window || !SGridOwnerScope::current(monitor) || !gridTraceOn())
             return;
-        gridTrace(std::format("tile frame {} mon {} class {} path {} box {:.1f},{:.1f},{:.1f},{:.1f}", overviewFrameOn(monitor), monitor->m_name, window->m_class, path, box.x,
+        gridTrace(std::format("tile frame {} mon {} class {} path {} box {:.1f},{:.1f},{:.1f},{:.1f}", overviewFrameOn(monitor), monitor->m_name, window->metadata().appID(), path, box.x,
                               box.y, box.w, box.h));
     }
 

@@ -184,7 +184,7 @@ bool COverview::runResultAction(const std::string& action, int index, const OM::
             W->sendClose();
     } else if (action == OM::R_MOVE_HERE && ROW && ROW->app) {
         const auto MON = pMonitor.lock();
-        if (const auto W = overviewWindowForApp(*ROW->app); W && MON && MON->m_activeWorkspace && !MON->m_activeWorkspace->m_isSpecialWorkspace) {
+        if (const auto W = overviewWindowForApp(*ROW->app); W && MON && MON->m_activeWorkspace && !Hyprdrive::Compat::isSpecial(MON->m_activeWorkspace.get())) {
             if (Hyprdrive::Minimize::isMinimized(W))
                 Hyprdrive::Minimize::restore(W);
             (void)::Config::Actions::moveToWorkspace(MON->m_activeWorkspace, true, W);

@@ -52,12 +52,12 @@ void onWindowUrgent(const PHLWINDOW& window) {
         return;
     const auto ID = appIdOf(window);
     (void)Attention::onUrgent(
-        window, window->m_isUrgent, [&](const PHLWINDOW&) { return Attention::SAppFlags{.focus = focusesOnAttention(ID), .never = neverAsksAttention(ID)}; },
-        [](const PHLWINDOW& w) { w->m_isUrgent = false; },
+        window, Hyprdrive::Compat::urgent(window), [&](const PHLWINDOW&) { return Attention::SAppFlags{.focus = focusesOnAttention(ID), .never = neverAsksAttention(ID)}; },
+        [](const PHLWINDOW& w) { w->m_hints &= ~Desktop::View::WINDOW_HINT_URGENT; },
         [](const PHLWINDOW& w) {
-            if (w->m_suppressedEvents & Desktop::View::SUPPRESS_ACTIVATE_FOCUSONLY)
+            if (Hyprdrive::Priv::activateFocusOnly(*w))
                 return; // a rule's already (or ours): leave it as it is
-            w->m_suppressedEvents |= Desktop::View::SUPPRESS_ACTIVATE_FOCUSONLY;
+            Hyprdrive::Priv::activateFocusOnly(*w) = true;
             g_held.emplace_back(w);
         },
         [](const PHLWINDOW& w) {
@@ -76,7 +76,7 @@ namespace DockDetail {
                 return true;
             if (neverAsksAttention(appIdOf(W)))
                 return false;
-            W->m_suppressedEvents &= ~sc<uint64_t>(Desktop::View::SUPPRESS_ACTIVATE_FOCUSONLY);
+            Hyprdrive::Priv::activateFocusOnly(*W) = false;
             return true;
         });
     }
@@ -90,7 +90,7 @@ void shutdownAttention() {
     g_toFocus.clear();
     for (const auto& REF : g_held)
         if (const auto W = REF.lock())
-            W->m_suppressedEvents &= ~sc<uint64_t>(Desktop::View::SUPPRESS_ACTIVATE_FOCUSONLY);
+            Hyprdrive::Priv::activateFocusOnly(*W) = false;
     g_held.clear();
 }
 }

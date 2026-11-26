@@ -195,7 +195,7 @@ SDispatchResult onDebugDispatcher(std::string arg) {
             return {.success = false, .error = "attention: no mapped window " + ADDR};
         target->activate(false);
         const auto F = Desktop::focusState()->window();
-        return {.success = false, .error = std::format("attention: urgent {} focused {}", target->m_isUrgent ? 1 : 0, F == target ? 1 : 0)};
+        return {.success = false, .error = std::format("attention: urgent {} focused {}", Hyprdrive::Compat::urgent(target) ? 1 : 0, F == target ? 1 : 0)};
     }
     // `rows`: each monitor's row of desktops -- Omarchy's workspace blocks on
     // or off, the block file as read, guests and stale records, members and visitors.

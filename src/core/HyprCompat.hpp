@@ -139,6 +139,10 @@ namespace Hyprdrive::Priv {
     }
     /// The raw hidden flag, written without setHidden()'s side effects (0.56's w->m_hidden).
     inline bool& hidden(Desktop::View::CWindow& w) { return w.m_hidden; }
+    /// The activate-focus suppression (0.56's w->m_suppressedEvents & SUPPRESS_ACTIVATE_FOCUSONLY):
+    /// CWindow::activate still marks the window urgent, but does not focus it. A window
+    /// rule's suppressevent activatefocus sets the same flag (reset when the rules re-apply).
+    inline bool& activateFocusOnly(Desktop::View::CWindow& w) { return w.m_requestSuppression.activateFocusOnly; }
     /// The raw suspended flag (0.56's w->m_suspended).
     inline bool& suspended(Desktop::View::CWindow& w) { return w.m_suspended; }
     /// The dim animation (0.56's w->m_dimPercent).
