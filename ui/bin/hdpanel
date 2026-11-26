@@ -187,12 +187,18 @@ KEY_META = [
     _k(PLUGIN + "ui_scale", "enum", "overview", "1", options=UI_SCALES),
     _k(PLUGIN + "overview_tile_order", "enum", "overview", "recent", options=TILE_ORDERS),
     _k(PLUGIN + "backdrop", "enum", "overview", "snapshot", options=BACKDROPS),
-    _k(PLUGIN + "search:results_text_size", "enum", "overview", "default", options=RESULTS_TEXT_SIZES),
-    _k(PLUGIN + "search:results_text_scale", "float", "overview", 1.0, min=0.8, max=1.5),
-    _k(PLUGIN + "search:dictionary", "bool", "overview", False),
-    _k(PLUGIN + "search:translate", "bool", "overview", False),
-    _k(PLUGIN + "search:browse_on_click", "bool", "overview", False),
-    _k(PLUGIN + "search:easter_egg", "bool", "overview", False),
+    # Search (its own section since 2026-11-26; the keys kept their names)
+    _k(PLUGIN + "search:results_text_size", "enum", "search", "default", options=RESULTS_TEXT_SIZES),
+    _k(PLUGIN + "search:results_text_scale", "float", "search", 1.0, min=0.8, max=1.5),
+    _k(PLUGIN + "search:dictionary", "bool", "search", False),
+    _k(PLUGIN + "search:translate", "bool", "search", False),
+    _k(PLUGIN + "search:browse_on_click", "bool", "search", False),
+    _k(PLUGIN + "search:easter_egg", "bool", "search", False),
+    _k(PLUGIN + "search:learn", "bool", "search", True),
+    _k(PLUGIN + "search:show_apps", "bool", "search", True),
+    _k(PLUGIN + "search:show_menu", "bool", "search", True),
+    _k(PLUGIN + "search:show_files", "bool", "search", True),
+    _k(PLUGIN + "search:show_tools", "bool", "search", True),
     _k(PLUGIN + "focus_follows_pick", "bool", "overview", False),
     _k(PLUGIN + "hot_corner:enabled", "bool", "overview", False),
     _k(PLUGIN + "hot_corner:corner", "enum", "overview", "top-left", options=HOT_CORNERS),
@@ -1808,6 +1814,167 @@ def cmd_shell_stale(_args):
     return 1
 
 
+# ------------------------------------------------------- search preferences
+#
+# The overview search's pins ("Suggest First"), hidden results and groups
+# ("Never Show") and what it learned from picks: the plugin's own file,
+# $XDG_STATE_HOME/hyprdrive/search (src/search/SearchPrefsModel.hpp has the
+# format and the rules; this is its twin for the settings' Search section).
+# The panel lists it in `dump` and edits it with `search-prefs`; the plugin
+# sees the new mtime within half a second and keeps its own unwritten edits on
+# top. Private: written 0600 like the plugin writes it.
+SEARCH_PREFS = STATE / "search"
+SEARCH_PREFS_HEADER = "hyprdrive-search"
+SEARCH_PREFS_VERSION = 1
+SEARCH_GROUP_LABELS = {
+    "agents": "AI Agent Results",
+    "calculator": "Calculator Results",
+    "tools": "Define and Translate",
+    "web": "Web Search",
+    "apps": "Apps",
+    "menu": "Menu and System",
+    "files": "Files and Folders",
+}
+
+
+def _sp_unescape(f):
+    out, i = [], 0
+    while i < len(f):
+        c = f[i]
+        if c != "\\":
+            out.append(c)
+            i += 1
+            continue
+        if i + 1 >= len(f) or f[i + 1] not in "\\tnr":
+            return None
+        out.append({"\\": "\\", "t": "\t", "n": "\n", "r": "\r"}[f[i + 1]])
+        i += 2
+    return "".join(out)
+
+
+def _sp_escape(f):
+    return f.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
+
+
+def _sp_normalise(q):
+    out, space = [], False
+    for c in q:
+        if c in " \t\n\r\f\v":
+            space = bool(out)
+            continue
+        if space:
+            out.append(" ")
+        space = False
+        out.append(c.lower() if ord(c) < 0x80 else c)
+    return "".join(out)
+
+
+def _sp_int(f):
+    return int(f) if re.fullmatch(r"-?[0-9]{1,19}", f or "") else None
+
+
+def search_prefs_read():
+    """{"pins": [...], "hidden": [...], "learned": [...], "foreign": bool}.
+    A line that does not parse is skipped; a newer version reads as foreign."""
+    out = {"pins": [], "hidden": [], "learned": [], "foreign": False}
+    try:
+        text = SEARCH_PREFS.read_text(errors="replace")
+    except OSError:
+        return out
+    first = True
+    for line in text.split("\n"):
+        line = line[:-1] if line.endswith("\r") else line
+        if not line:
+            continue
+        if first:
+            first = False
+            if line.startswith(SEARCH_PREFS_HEADER):
+                v = _sp_int(line[len(SEARCH_PREFS_HEADER) + 1:]) if line[len(SEARCH_PREFS_HEADER):][:1] == " " else None
+                if v is not None and v > SEARCH_PREFS_VERSION:
+                    out["foreign"] = True
+                    return out
+                continue
+        f = line.split("\t")
+        if f[0] == "pin" and len(f) == 5:
+            at, q, i, l = _sp_int(f[1]), _sp_unescape(f[2]), _sp_unescape(f[3]), _sp_unescape(f[4])
+            if at is not None and q and i and l is not None:
+                out["pins"] = [p for p in out["pins"] if p["query"] != _sp_normalise(q)]
+                out["pins"].append({"query": _sp_normalise(q), "id": i, "label": l, "at": at})
+        elif f[0] == "hide" and len(f) == 4:
+            at, i, l = _sp_int(f[1]), _sp_unescape(f[2]), _sp_unescape(f[3])
+            if at is not None and i and l is not None:
+                out["hidden"] = [h for h in out["hidden"] if h["id"] != i]
+                out["hidden"].append({"id": i, "label": l, "at": at})
+        elif f[0] == "learn" and len(f) == 5:
+            last, n, q, i = _sp_int(f[1]), _sp_int(f[2]), _sp_unescape(f[3]), _sp_unescape(f[4])
+            if last is not None and n and n > 0 and q and i:
+                key = (_sp_normalise(q), i)
+                out["learned"] = [e for e in out["learned"] if (e["query"], e["id"]) != key]
+                out["learned"].append({"query": key[0], "id": i, "count": min(n, 50), "last": last})
+    return out
+
+
+def search_prefs_write(prefs):
+    lines = ["%s %d" % (SEARCH_PREFS_HEADER, SEARCH_PREFS_VERSION)]
+    for p in prefs["pins"]:
+        lines.append("\t".join(["pin", str(int(p["at"])), _sp_escape(p["query"]), _sp_escape(p["id"]), _sp_escape(p["label"])]))
+    for h in prefs["hidden"]:
+        lines.append("\t".join(["hide", str(int(h["at"])), _sp_escape(h["id"]), _sp_escape(h["label"])]))
+    for e in prefs["learned"]:
+        lines.append("\t".join(["learn", str(int(e["last"])), str(int(e["count"])), _sp_escape(e["query"]), _sp_escape(e["id"])]))
+    STATE.mkdir(parents=True, exist_ok=True)
+    replace_file(SEARCH_PREFS, "\n".join(lines) + "\n")
+    os.chmod(SEARCH_PREFS, 0o600)  # private, whatever mode an older copy had
+
+
+def search_prefs_kind(result_id):
+    """What a hidden or pinned id is, in the panel's words."""
+    for prefix, kind in (("app:", "App"), ("file:", "File or folder"), ("agent:", "AI agent"), ("tool:", "Tool"),
+                         ("web:", "Web search"), ("menu:", "Menu"), ("group:", "Group")):
+        if result_id.startswith(prefix):
+            return kind
+    return ""
+
+
+def search_prefs_summary():
+    """The Search section's lists, as `dump` hands them to the panel."""
+    prefs = search_prefs_read()
+    hidden = []
+    for h in prefs["hidden"]:
+        group = h["id"][len("group:"):] if h["id"].startswith("group:") else ""
+        label = h["label"] or SEARCH_GROUP_LABELS.get(group, group) or h["id"]
+        hidden.append({"id": h["id"], "label": label, "kind": "Every result of this kind" if group else search_prefs_kind(h["id"]), "group": bool(group)})
+    pins = [{"query": p["query"], "id": p["id"], "label": p["label"] or p["id"], "kind": search_prefs_kind(p["id"])} for p in prefs["pins"]]
+    return {"pins": pins, "hidden": hidden, "learned": len(prefs["learned"]), "foreign": prefs["foreign"], "path": str(SEARCH_PREFS)}
+
+
+def cmd_search_prefs(args):
+    """search-prefs unpin QUERY ID | unhide ID | forget
+
+    The Search section's buttons: a pin removed, a hidden result or group
+    shown again, everything learned forgotten. The file is read, edited and
+    written back whole (0600); a file from a newer Hyprdrive is left alone."""
+    if not args:
+        raise SystemExit("hdpanel: search-prefs unpin QUERY ID | unhide ID | forget")
+    prefs = search_prefs_read()
+    if prefs["foreign"]:
+        print(json.dumps({"ok": False, "error": "the search preferences were written by a newer Hyprdrive"}))
+        return 1
+    op = args[0]
+    if op == "unpin" and len(args) == 3:
+        q = _sp_normalise(args[1])
+        prefs["pins"] = [p for p in prefs["pins"] if not (p["query"] == q and p["id"] == args[2])]
+    elif op == "unhide" and len(args) == 2:
+        prefs["hidden"] = [h for h in prefs["hidden"] if h["id"] != args[1]]
+    elif op == "forget" and len(args) == 1:
+        prefs["learned"] = []
+    else:
+        raise SystemExit("hdpanel: search-prefs unpin QUERY ID | unhide ID | forget")
+    search_prefs_write(prefs)
+    print(json.dumps({"ok": True, "searchPrefs": search_prefs_summary()}))
+    return 0
+
+
 def dump():
     store = load_store()
     live = live_keys()
@@ -1867,6 +2034,7 @@ def dump():
         "keybinds": keybind_rows(store, live),
         "actions": ACTIONS,
         "directions": DIRECTIONS,
+        "searchPrefs": search_prefs_summary(),
     }
 
 
@@ -2230,7 +2398,7 @@ def migrate_gesture_fallbacks():
 
 def main(argv):
     if len(argv) < 2 or argv[1] in ("-h", "--help", "help"):
-        print("hdpanel dump|set|preview|reset GROUP|bind-set ID on|off|default|CHORD [--replace]|bind-check CHORD [ID]|capture on|off|gestures-set|profile-save|profile-apply|profile-mode|refresh|shell-stale")
+        print("hdpanel dump|set|preview|reset GROUP|bind-set ID on|off|default|CHORD [--replace]|bind-check CHORD [ID]|capture on|off|gestures-set|profile-save|profile-apply|profile-mode|refresh|shell-stale|search-prefs unpin QUERY ID|unhide ID|forget")
         return 0
     cmd = argv[1]
     args = argv[2:]
@@ -2252,6 +2420,7 @@ def main(argv):
         "bind-check": cmd_bind_check,
         "capture": cmd_capture,
         "refresh": cmd_refresh,
+        "search-prefs": cmd_search_prefs,
     }.get(cmd)
     if not fn:
         raise SystemExit("hdpanel: unknown command %s" % cmd)

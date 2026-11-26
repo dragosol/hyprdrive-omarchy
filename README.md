@@ -33,6 +33,13 @@ your Omarchy theme instead of shipping one of its own.
   pointer. Click it and the desktops with windows close ranks on that monitor
   (`strip_cleanup_button`, on by default).
 
+  **Right-click a desktop** in the strip for its menu (the dock's menu, opened
+  there): Move Left / Move Right, New Desktop After This, Move Windows to
+  another desktop (or a new empty one), its Layout (Dwindle, Scrolling, Mosaic
+  while Mosaic is on), Remove This Desktop for an empty one, Clear Empty
+  Desktops, and Close All Windows, which asks again first. Right-dragging a
+  desktop still moves it.
+
 - Scroll-wheel workspace stepping, trackpad follow, keyboard navigation.
 - Several monitors act as one: the overview opens and closes on all of them,
   and Tab walks search -> each monitor's grid (or strip -> grid on each
@@ -52,6 +59,20 @@ your Omarchy theme instead of shipping one of its own.
   4K one, so the windows keep the room. Text and click targets shrink by a
   tenth at most. A number from 0.5 to 1 picks one size for every monitor; `1`,
   the default, is the full size everywhere.
+- **Right-click a search result** (or press the Menu key or Shift+F10 on the
+  selected one) for what it can do: Open and its other actions (New Window,
+  Quick Look, Show in File Manager, Copy Path, Add to Dock, Move Window to This
+  Desktop, Close Window), **Suggest First for "what you typed"** -- it comes
+  first for that, and for what you type on from it, with a pin on its row --
+  **Never Show This**, Never Show a whole kind of suggestion (AI agents, the
+  calculator, Define and Translate, web search), and Copy Name.
+- **Search learns** (`search:learn`, on by default): run a result that was
+  not first for what you typed, twice, and it comes first for that. A pin
+  beats what was learned; Never Show beats both. Unused for 60 days, a lesson
+  is forgotten. The pins, hidden results and lessons live in
+  `~/.local/state/hyprdrive/search` (private to you), and the settings
+  panel's Search section lists them, with a way to undo each and to forget
+  everything learned.
 - **Search results text size** (`search:results_text_size`): small, default,
   large, larger, or custom with a slider from 80% to 150%
   (`search:results_text_scale`). It sizes the results under the search bar --

@@ -97,6 +97,7 @@ check: hyprdrive.so
 	python3 tests/config_defaults_test.py
 	bash tests/install_order_test.sh
 	python3 tests/private_modes_test.py
+	python3 tests/search_prefs_panel_test.py
 	python3 tests/hdicons_test.py
 	python3 tests/update_cli_test.py
 	python3 tests/fragment_test.py

@@ -155,6 +155,25 @@ Item {
     runCtl(args, true)
   }
 
+  // ----------------------------------------------------------- search
+  // The Search section's lists and Forget (hdpanel search-prefs; dump's
+  // `searchPrefs`). Each edit re-dumps, so the list shows the file as it is.
+  function searchPrefs() { return hd.searchPrefs || { pins: [], hidden: [], learned: 0 } }
+  function searchUnpin(p) {
+    runCtl(["search-prefs", "unpin", p.query, p.id], true)
+    showToast(p.label + " ranks as usual again")
+  }
+  function searchUnhide(h) {
+    runCtl(["search-prefs", "unhide", h.id], true)
+    showToast(h.label + " can show again")
+  }
+  function searchAction(row) {
+    if (row.action === "forget") {
+      runCtl(["search-prefs", "forget"], true)
+      showToast("Search forgot what it learned")
+    }
+  }
+
   function restoreSection(sec) {
     if (sec.group === "icons") {
       iconsRun(["reset-all"], true)
@@ -419,6 +438,8 @@ Item {
     case "desktopSlideOn": return kb("animations:enabled") && kb("animations:workspaces")
     case "scrollDesktopsOn": return kb("plugin:hyprdrive:binds:scroll_desktops")
     case "scrollSteppedOn": return kb("plugin:hyprdrive:binds:scroll_desktops") && !kb("plugin:hyprdrive:binds:scroll_desktops_smooth")
+    case "searchToolsOn": return kb("plugin:hyprdrive:search:show_tools")
+    case "searchLearned": return ((hd.searchPrefs || {}).learned || 0) > 0
     default: return true
     }
   }
@@ -1343,7 +1364,7 @@ Item {
     property var row: ({})
     property bool first: false
     readonly property bool live: root.rowEnabled(row)
-    readonly property bool wide: row.type === "gestures" || row.type === "power" || row.type === "curve" || row.type === "icons"
+    readonly property bool wide: row.type === "gestures" || row.type === "power" || row.type === "curve" || row.type === "icons" || row.type === "searchlist"
     width: parent ? parent.width : 0
     implicitHeight: wide ? wideCol.implicitHeight + Style.space(24) : Math.max(labelCol.implicitHeight, controlHolder.implicitHeight) + Style.space(26)
 
@@ -1421,6 +1442,7 @@ Item {
         case "motion": return motionControl
         case "blur": return blurControl
         case "keybind": return keybindControl
+        case "action": return actionControl
         }
         return null
       }
@@ -1439,7 +1461,7 @@ Item {
       Loader {
         width: parent.width
         active: sr.wide
-        sourceComponent: sr.row.type === "curve" ? curveControl : sr.row.type === "gestures" ? gestureEditor : sr.row.type === "power" ? powerControl : sr.row.type === "icons" ? iconEditor : null
+        sourceComponent: sr.row.type === "curve" ? curveControl : sr.row.type === "gestures" ? gestureEditor : sr.row.type === "power" ? powerControl : sr.row.type === "icons" ? iconEditor : sr.row.type === "searchlist" ? searchListControl : null
         property var row: sr.row
         property bool live: sr.live
       }
@@ -1458,6 +1480,124 @@ Item {
         var key = row.key, next = !root.kb(key)
         if (next && row.confirm) root.askConfirm(row.confirm, function() { root.setKey(key, true) })
         else root.setKey(key, next)
+      }
+    }
+  }
+
+  // A one-off action (Schema `type: "action"`): a button that asks again
+  // before it acts -- "Click again to ..." -- as Restore defaults does.
+  Component {
+    id: actionControl
+    GhostButton {
+      id: actBtn
+      property var row: parent ? parent.row : ({})
+      property bool live: parent ? parent.live : true
+      property bool armed: false
+      enabled: live
+      opacity: live ? 1 : 0.45
+      label: armed ? (row.confirm || "Click again") : (row.button || row.label)
+      emphasis: armed
+      danger: armed
+      onActivated: {
+        if (!live) return
+        if (!armed && row.confirm) { armed = true; actDisarm.restart(); return }
+        armed = false
+        root.searchAction(row)
+      }
+      Timer { id: actDisarm; interval: 4000; onTriggered: actBtn.armed = false }
+    }
+  }
+
+  // A list from the search's own file (Schema `type: "searchlist"`, `list`:
+  // "pins" or "hidden"): each entry with what it is and a button that undoes it.
+  Component {
+    id: searchListControl
+    Column {
+      id: sl
+      width: parent ? parent.width : 0
+      property var row: parent ? parent.row : ({})
+      readonly property var entries: (root.searchPrefs()[row.list] || [])
+      spacing: Style.space(8)
+      Text {
+        textFormat: Text.PlainText
+        width: parent.width
+        text: sl.row.label || ""
+        color: root.fg
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.body
+      }
+      Text {
+        textFormat: Text.PlainText
+        width: parent.width
+        visible: !!sl.row.desc
+        text: sl.row.desc || ""
+        color: root.dim
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+        wrapMode: Text.WordWrap
+        lineHeight: 1.15
+      }
+      Text {
+        textFormat: Text.PlainText
+        width: parent.width
+        visible: sl.entries.length === 0
+        text: sl.row.empty || "Nothing here."
+        color: root.dim
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+        font.italic: true
+      }
+      Repeater {
+        model: sl.entries
+        delegate: Rectangle {
+          required property var modelData
+          width: sl.width
+          implicitHeight: Math.max(entryCol.implicitHeight, entryBtn.implicitHeight) + Style.space(12)
+          radius: Style.space(8)
+          color: entryHover.hovered ? root.tint(root.fg, 0.05) : root.tint(root.fg, 0.025)
+          border.width: 1
+          border.color: root.hairline
+          Behavior on color { ColorAnimation { duration: root.quick } }
+          HoverHandler { id: entryHover }
+          Column {
+            id: entryCol
+            anchors.left: parent.left
+            anchors.leftMargin: Style.space(12)
+            anchors.right: entryBtn.left
+            anchors.rightMargin: Style.space(12)
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Style.space(2)
+            Text {
+              textFormat: Text.PlainText
+              width: parent.width
+              text: modelData.label || modelData.id
+              color: root.fg
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.bodySmall
+              elide: Text.ElideRight
+            }
+            Text {
+              textFormat: Text.PlainText
+              width: parent.width
+              // A pin names what was typed; a hidden entry, what it is.
+              text: sl.row.list === "pins" ? "First for \u201c" + modelData.query + "\u201d" + (modelData.kind ? "  \u00b7  " + modelData.kind : "")
+                                           : (modelData.kind || "")
+              visible: text !== ""
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+              elide: Text.ElideRight
+            }
+          }
+          GhostButton {
+            id: entryBtn
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(8)
+            anchors.verticalCenter: parent.verticalCenter
+            label: sl.row.list === "pins" ? "Remove" : "Restore"
+            onActivated: sl.row.list === "pins" ? root.searchUnpin(modelData) : root.searchUnhide(modelData)
+          }
+        }
       }
     }
   }
