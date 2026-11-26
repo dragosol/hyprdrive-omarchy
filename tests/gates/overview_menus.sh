@@ -41,9 +41,16 @@
 # Control (--control): search:learn off and a build whose Dock::openOverlayMenu
 #   returns false (tests/gates/search_controls/overview_menus.patch, see
 #   search.lib for how a control build is made) -- 1, 3-6, 8, 9, 11-13 fail;
-#   with only search:learn off (no control build), 13 fails.
+#   with only search:learn off (no control build), 13 fails. Recorded
+#   2026-11-26 on the 1.9.70 integration, both trees: with the build 1-10, 12
+#   and 13 fail (no menu: the clicks fall through, so 2 and 7 go too); learn
+#   off alone, 13 only. Control FAILS as it must.
 source "$(dirname "$0")/lib.sh"
 gate_begin ovm
+# The full control is a build (overview_menus.patch); without --control-so the
+# control is search:learn off alone (gate fix 2026-11-26: the build was never
+# loaded -- no control_build here, as that would skip the learn-only control).
+[ "$CONTROL" = 1 ] && [ -n "${GATE_CONTROL_SO:-}" ] && SO=$GATE_CONTROL_SO
 source "$GATES_DIR/search.lib"
 SN= # snap's dump: overviews() snaps in a subshell, so a check's detail reads a fresh one
 search_start
