@@ -197,4 +197,13 @@ void toggleFavorite(const std::string& id) {
     writeFavorites();
 }
 }
+
+bool isFavorite(const std::string& desktopId) {
+    return !desktopId.empty() && Hyprdrive::AppIdentity::StoreIds::contains(favorites(), desktopId, canonId);
+}
+
+void setFavorite(const std::string& desktopId, bool on) {
+    if (!desktopId.empty() && isFavorite(desktopId) != on)
+        toggleFavorite(desktopId);
+}
 }

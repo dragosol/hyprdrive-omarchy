@@ -57,6 +57,7 @@
 #include "IOverview.hpp"
 #include <hyprland/src/pointer/PointerController.hpp>
 #include "LauncherEntry.hpp"
+#include "OverlayMenu.hpp"
 #include "StackReader.hpp"
 #include "TextInput.hpp"
 #include "BuiltinIcons.hpp"
@@ -1059,6 +1060,11 @@ enum class ERow : uint8_t {
     // button", and the window menu's Close row: asks THE row's window to close
     // (sendClose, as the overview's close-X), never a kill.
     CloseWindow,
+    // THE OVERVIEW'S MENUS (OverlayMenu.hpp; owner, 2026-11-26): a row of a
+    // menu opened over the overview's strip or results. `exec` is its action
+    // string, and SMenu::act -- the overview's handler -- runs it; the dock's
+    // own activateRow never sees one.
+    Overlay,
 };
 namespace MenuGlyph {
 
@@ -1117,6 +1123,7 @@ struct SRow {
     bool         danger = false; // Force Quit: drawn in the warning colour
     bool         sub    = false; // belongs to the row above: indented one glyph column
     bool         disabled = false; // greyed out and not clickable (Empty Trash on an empty Trash)
+    bool         inert    = false; // an overlay menu's title row: drawn at full ink, never lit or clicked
     // A window row's own moves, as small buttons at its right end (user,
     // 2026-11-03: an app with seven windows ran the menu off the screen at
     // four rows a window). Each acts as the row it replaced would have.
@@ -1126,6 +1133,11 @@ struct SRow {
         std::string label; // shown in the hint's place while the button is hovered
         CBox        box;   // filled by renderMenu
         bool        on = false; // a segmented row's segment: lit (maximized, fullscreen, the chip set)
+        // An overlay menu's segment (ERow::Overlay): its action, and whether it
+        // is greyed out (Move Left on the first desktop) -- drawn dim, never
+        // hovered, clicked or reached by the keyboard.
+        std::string exec;
+        bool        disabled = false;
     };
     std::vector<SInline> inlines;
     // SEGMENTED (ERow::WindowSize, ERow::AlwaysOpenIn): `inlines` are wide
@@ -1245,6 +1257,25 @@ struct SMenu {
     bool        editing = false;
     std::string editText;
     bool        editFresh = false; // the name is "selected": the first key replaces it
+
+    // THE OVERVIEW'S MENUS (OverlayMenu.hpp; owner, 2026-11-26: "a context
+    // menu inside overview, for both desktop strip and search results"). The
+    // same plate, rows and motion, opened at a point of the overview rather
+    // than over the dock: it hangs below `at` (render px), or above it when
+    // the monitor has no room below, and grows out of that point. Drawn by
+    // renderOverlayMenu over everything the overview draws, never by the
+    // dock's renderMenu. Its rows are ERow::Overlay, run by `act`.
+    bool                                  overlay = false;
+    Vector2D                              at;
+    std::vector<Hyprdrive::OverlayMenu::SItem> items; // what the rows were built from (the keyboard walks these)
+    std::function<Hyprdrive::OverlayMenu::SReply(const std::string& action)> act;
+    uint64_t                              serial = 0; // which opening this is: a handler that closed it (or opened another) is noticed
+    // THE KEYBOARD (Up/Down/Left/Right/Enter, OverlayMenu::step): the row
+    // and segment it is on, lit as the pointer's hover would light it -- until
+    // the pointer moves off `keyMouse`, and then the pointer has it again.
+    bool                                  keyNav = false;
+    Hyprdrive::OverlayMenu::STarget       key;
+    Vector2D                              keyMouse;
 };
 
 // The menu's hover eases (SMenu::lit / lift): smoothstep over MENU_HOVER_MS on
@@ -1280,8 +1311,10 @@ struct SMenuGhost {
 extern std::optional<SMenuGhost> g_menuGhost;
 extern bool menuAnimOn();
 extern float menuOpenP(const SMenu& M);
+extern float menuGhostP(const SMenuGhost& G);
 extern bool menuOpening(const SMenu& M);
 extern std::string itemDesktopId(const SItem& item);
+extern std::string elide(const std::string& text);
 extern std::vector<SRow> buildRows(const SItem& item, const PHLMONITOR& monitor);
 extern std::vector<SRow> buildWindowRows(const SItem& item, const PHLWINDOW& window, const PHLMONITOR& monitor);
 // One window's preview beside a menu row, as the hover pane draws a cell

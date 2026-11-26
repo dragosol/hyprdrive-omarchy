@@ -50,7 +50,9 @@ void COverview::onMouseMove(Vector2D, Event::SCallbackInfo& info) {
         // Search hover is motion-only: results appearing under a parked cursor
         // must not steal SPACE from the query. Moving onto the pill puts SPACE
         // back to typing even if a file is still highlighted for Enter.
-        if (!drag.activeWindow && !resize.activeWindow && Search::onPointerMove(S, searchMonitorId(), lastMousePosLocal))
+        // Not while one of the overview's own menus is up: the result it was
+        // opened on stays lit under it as the pointer crosses to the menu.
+        if (!drag.activeWindow && !resize.activeWindow && !Hyprdrive::Dock::overlayMenuOpen() && Search::onPointerMove(S, searchMonitorId(), lastMousePosLocal))
             damage();
 
         // The dock's hover highlight is the only thing on screen that changes on

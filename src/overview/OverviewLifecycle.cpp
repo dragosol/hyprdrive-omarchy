@@ -633,6 +633,11 @@ void COverview::onPreRender() {
     if (Hyprdrive::BorderFade::animatingOn(pMonitor.lock()))
         gridSetReflowActive(pMonitor.lock());
 
+    // The overview's own context menus (Dock::openOverlayMenu) open, light and
+    // fold on wall clocks too: the same pacer.
+    if (Hyprdrive::Dock::overlayMenuAnimating(pMonitor.lock()))
+        gridSetReflowActive(pMonitor.lock());
+
     // Three that used to ask for their next frame from INSIDE the pass (a
     // damage asked for there is cleared with the pass): a closed window's tile
     // shrinking (or still waiting on its unmap), the strip's drag glide (as
