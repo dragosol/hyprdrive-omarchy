@@ -17,8 +17,10 @@
 #      beta's hidden, Show Windows / Quit hidden, the selection on gamma
 #   5. mid-collapse (menu_anim_ms 800, read 200 ms after a key): the plate is
 #      between its full and its filtered height -- an eased collapse, not a jump
-#   6. Backspace x3 widens again: no row hidden; Escape on an empty query
-#      closes. With a query: the first Escape clears it, the menu stays; the next closes
+#   4b. no pill before the first key (debug's "pill 0"), one after it
+#   6. Backspace x3 widens again: no row hidden, the pill gone, the plate back
+#      at its height; with a query the first Escape clears it (the pill leaves,
+#      the menu stays), the next closes
 #   7. "zzqx": "nomatch", every row hidden, the plate still has a height
 #   8. Down / Return on the filtered list ("et": beta only) focuses beta
 #   9. dock:menu_filter = false: typing changes nothing (filter stays ""), and
@@ -26,13 +28,13 @@
 #  10. no menu open: typed keys are not taken (no menu reported, kitty gets them:
 #      the window's title is not ours to read, so only "no menu" is checked)
 # PNGs for the owner in /tmp/hdg-dockmenu/sheets/: 1-window.png, 3-window.png,
-# filtered-nomatch.png, mid-collapse.png (kept whatever the verdict).
+# filtered.png, filtered-nomatch.png, mid-collapse.png (kept whatever the verdict).
 # Control (--control --control-so <a build of rel/1.9.69, c99784d>): 2, 4 and
 # 7 fail -- no per-row buttons, no filter line.
 source "$(dirname "$0")/lib.sh"
 gate_begin dmf
 control_build "a build of rel/1.9.69 (c99784d), before the filter and the per-row buttons"
-SHEETS=/tmp/hdg-dockmenu/sheets; mkdir -p "$SHEETS"
+SHEETS=${SHEETS:-/tmp/hdg-dockmenu/sheets}; mkdir -p "$SHEETS"
 rig_start
 cfg '{plugin={hyprdrive={dock={autohide=false}}}}'
 kwt() { local n0; n0=$(nclients); $R win kitty -o cursor_blink_interval=0 -o remember_window_size=no -o initial_window_width=700 -o initial_window_height=450 --class "$1" --title "$2" >/dev/null
@@ -44,6 +46,7 @@ box_of() { dm | grep -o "$1 [-0-9]*,[-0-9]* [0-9]*x[0-9]*" | head -1 | awk '{pri
 rows() { dm | grep '^ row '; }
 menuh() { dm | sed -n 's/^ menu [a-z]* [-0-9]*,[-0-9]* [0-9]*x\([0-9]*\).*/\1/p'; }
 filt() { dm | sed -n 's/^ filter "\(.*\)" sel.*/\1/p'; }
+pillw() { dm | sed -n 's/^ filter .* pill \([0-9]*\).*/\1/p'; }
 park() { $R ptr move $1 $2 >/dev/null; sleep 1; }
 open_menu() { local B; B=$(box_of "icon $1"); [ -n "$B" ] || return 1; park $(centre "$B"); $R ptr click right >/dev/null; sleep 0.8; }
 away() { $R tap Escape >/dev/null; sleep 0.3; $R tap Escape >/dev/null; sleep 0.5; }
@@ -73,8 +76,13 @@ if [ -n "$BMAX" ]; then
     check "3: ... and no other window" "$( [ "$(fsof alpha)" = 0 ] && [ "$(fsof gamma)" = 0 ] && echo 1)" "alpha=$(fsof alpha) gamma=$(fsof gamma)"
     open_menu appa
     check "3: reopened, beta's button says Restore" "$(rows | grep '"beta"' | grep -q '| Restore ' && echo 1)" "$(rows | grep '"beta"')"
+    # ...and Restore restores it. (It must: a window left maximized among
+    # several crashed Hyprland's own exit on 1.9.69 too -- not this gate's
+    # subject, but it would read as this build's core dump.)
+    BRES=$(rows | grep '"beta"' | grep -o '| Restore [-0-9]*,[-0-9]* [0-9]*x[0-9]*' | awk '{print $3, $4}')
+    [ -n "$BRES" ] && { park $(centre "$BRES"); $R ptr click left >/dev/null; sleep 1; }
+    check "3: beta's Restore restored it" "$(is "$(fsof beta)" 0)" "beta=$(fsof beta)"
     away
-    fs "$(J clients | jq -r '.[] | select(.title == "beta") | .address')" unset; sleep 0.5
 else
     check "3: beta's row has a Maximize button" 0 "$(rows | grep '"beta"')"
 fi
@@ -82,13 +90,16 @@ fi
 # 4. type to filter
 away; open_menu appa
 FULLH=$(menuh)
+check "4: nothing typed: no filter pill" "$(is "$(pillw)" 0)" "$(dm | grep '^ filter')"
 $R type GAM >/dev/null; sleep 1
+check "4: typed: the pill is there" "$(ge "$(pillw)" 20)" "$(dm | grep '^ filter')"
 check "4: the query is GAM" "$(is "$(filt)" GAM)" "$(dm | grep '^ filter')"
 check "4: gamma kept" "$(rows | grep '"gamma"' | grep -qv hidden && echo 1)" "$(rows | grep gamma)"
 check "4: alpha, beta, Show Windows, Quit hidden" "$(is "$(rows | grep -E '"(alpha|beta|Show Windows|Quit 3 Windows)"' | grep -c hidden)" 4)" "$(rows | tr '\n' ' ')"
 GROW=$(rows | grep '"gamma"' | awk '{print $2}')
 check "4: the selection is on gamma" "$(dm | grep -q "^ filter \"GAM\" sel $GROW/-1 key" && echo 1)" "$(dm | grep '^ filter')"
 FILTH=$(menuh)
+$R shot "$SHEETS/filtered.png" >/dev/null 2>&1
 check "4: the plate shrank" "$( [ "${FILTH:-0}" -lt "${FULLH:-0}" ] && echo 1)" "full $FULLH filtered $FILTH"
 
 # 5. mid-collapse
@@ -102,9 +113,12 @@ cfg '{plugin={hyprdrive={dock={menu_anim_ms=180}}}}'; sleep 1
 # 6. Backspace widens; Escape order
 $R tap BackSpace >/dev/null; $R tap BackSpace >/dev/null; $R tap BackSpace >/dev/null; sleep 0.8
 check "6: Backspace x3: nothing hidden" "$(rows | grep -q hidden || echo 1)" "$(dm | grep '^ filter')"
+check "6: Backspace to empty: the pill is gone, the plate its old height" "$( [ "$(pillw)" = 0 ] && [ "$(menuh)" = "$FULLH" ] && echo 1)" "$(dm | grep '^ filter') h $(menuh) was $FULLH"
 $R type be >/dev/null; sleep 0.5
 $R tap Escape >/dev/null; sleep 0.5
 check "6: first Escape clears the query, the menu stays" "$( [ "$(filt)" = "" ] && dm | grep -q '^ menu app' && echo 1)" "$(dm | grep -E '^ (menu|filter)')"
+sleep 0.8
+check "6: ... and the pill leaves" "$( [ "$(pillw)" = 0 ] && [ "$(menuh)" = "$FULLH" ] && echo 1)" "$(dm | grep '^ filter') h $(menuh) was $FULLH"
 $R tap Escape >/dev/null; sleep 0.5
 check "6: second Escape closes" "$(dm | grep -q 'no menu' && echo 1)" "$(dm | head -3 | tr '\n' ' ')"
 

@@ -64,6 +64,7 @@
 #include "DockDrop.hpp"
 #include "DockMenuModel.hpp"
 #include "SearchLetters.hpp"
+#include "FieldSpring.hpp"
 #include "AttentionModel.hpp"
 #include "DockStacks.hpp"
 #include "DockTilt.hpp"
@@ -1273,13 +1274,18 @@ struct SMenu {
     // filters windows and options"; `dock:menu_filter`). `query` is what was
     // typed, drawn in a search pill at the top of the plate by `letters` (the
     // overview field's letters); every row folds away (`fold`, parallel to
-    // `rows`) when it stops matching and back when it matches again; `field`
-    // and `noMatch` fold the pill and the "No matches" line in and out.
-    // menuFiltered() resets all of it whenever the rows are swapped for others.
+    // `rows`) when it stops matching and back when it matches again; the pill
+    // springs in only once something is typed (pillW below); `noMatch` folds
+    // the "No matches" line in and out. menuRowsReplaced() resets all of it
+    // whenever the rows are swapped for others.
     std::string                     query;
     SearchLetters::SAnimator        letters;
     std::vector<MenuModel::SFold>   fold;
-    MenuModel::SFold                field   = MenuModel::SFold::at(0.F);
+    // The pill (FieldSpring.hpp stepFilterPill, the stack fan's step): its
+    // width and the text's slide, logical px, on the animation clock.
+    float           pillW = 0.F, pillV = 0.F, pillScroll = 0.F, pillScrollV = 0.F;
+    bool            pillMoving = false, pillTicked = false;
+    Time::steady_tp pillTick{};
     MenuModel::SFold                noMatch = MenuModel::SFold::at(0.F);
     // The keys' selection (Up/Down/Left/Right, Return). Drawn as the hover is
     // while `keyNav` holds, which a pointer moving off `keyNavAt` ends.
@@ -1307,7 +1313,7 @@ extern float menuAnimMs();
 inline bool menuFilterAnimating(SMenu& menu) {
     const float MS  = menuAnimOn() ? std::max(0.F, menuAnimMs()) : 0.F;
     const double NOW = elapsedMs(menu.openedAt);
-    if (menu.field.running(NOW, MS + 20.F) || menu.noMatch.running(NOW, MS + 20.F))
+    if (menu.pillMoving || menu.noMatch.running(NOW, MS + 20.F))
         return true;
     if (std::ranges::any_of(menu.fold, [&](const MenuModel::SFold& f) { return f.running(NOW, MS + 20.F); }))
         return true;

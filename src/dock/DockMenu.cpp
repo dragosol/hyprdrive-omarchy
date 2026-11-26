@@ -2,6 +2,7 @@
 #include "IdentityLive.hpp"
 #include "DockParts.hpp"
 #include "MotionCurves.hpp"
+#include "SearchField.hpp" // the pill's metrics (OVERVIEW_PILL_*)
 
 namespace Hyprdrive::Dock {
 using namespace DockDetail;
@@ -441,7 +442,8 @@ void menuRowsReplaced(SMenu& M) {
     M.query.clear();
     M.letters.reset();
     M.fold.clear();
-    M.field   = MenuModel::SFold::at(0.F);
+    M.pillW = M.pillV = M.pillScroll = M.pillScrollV = 0.F;
+    M.pillMoving = false;
     M.noMatch = MenuModel::SFold::at(0.F);
     M.sel     = {};
     M.keyNav  = false;
@@ -799,12 +801,10 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     }
     for (size_t i = 0; i < M.rows.size(); ++i)
         M.fold[i].aim(FILTER.show[i] ? 1.F : 0.F, NOWMS, FOLDMS);
-    M.field.aim(FILTER.active ? 1.F : 0.F, NOWMS, FOLDMS);
     M.noMatch.aim(FILTER.none ? 1.F : 0.F, NOWMS, FOLDMS);
     std::vector<float> foldAt(M.rows.size(), 1.F);
     for (size_t i = 0; i < M.rows.size(); ++i)
         foldAt[i] = std::clamp(M.fold[i].level(NOWMS, FOLDMS), 0.F, 1.F);
-    const float FIELDF   = std::clamp(M.field.level(NOWMS, FOLDMS), 0.F, 1.F);
     const float NOMATCHF = std::clamp(M.noMatch.level(NOWMS, FOLDMS), 0.F, 1.F);
     // The pill is a row's height, SEG_EDGE in from the plate's sides and top
     // (so its corners are the plate's less that: concentric); "No matches" a row.
@@ -815,8 +815,42 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     const float NOMATCHH = std::round(REFLH + 2.F * MENU_ROW_PAD_Y * SCALE);
     for (size_t i = 0; i < M.rows.size() && i < fullH.size(); ++i)
         height += fullH[i] * foldAt[i];
+    // THE FILTER'S PILL APPEARS ONLY ONCE SOMETHING IS TYPED (owner,
+    // 2026-11-26: "should only appear when I start typing, of course, with the
+    // same animations as all the other filters in hyprdrive"): the stack fan's
+    // filter field's own step (FieldSpring.hpp stepFilterPill, the overview
+    // pill's PondFluid springs) on the animation clock, as StackFan.cpp's tick
+    // runs it. Its width springs out of the plate's left inner edge to the
+    // query's width and back to nothing when the query is cleared; the row it
+    // takes grows with that same spring, clamped, so the plate eases as it
+    // comes and goes and never bounces. Nothing typed: no pill, no row -- the
+    // menu exactly as it was before the filter.
+    const auto  NOWTP   = Time::steadyNow();
+    const auto  COLW    = GLYPHCOLW > 0.F ? GLYPHCOLW : std::round(sc<float>(FONTPX) * 1.9F);
+    M.letters.sync(M.query, NOWTP);
+    const auto        INKQ = FILTER.none ? Hyprdrive::Config::themeUrgent() : INK;
+    const CHyprColor  QFG{INKQ.r, INKQ.g, INKQ.b, 0.95F};
+    const float       QSPACING = std::max(1.F, SCALE);
+    std::vector<float> qWidths;
+    for (const auto& G : M.letters.liveGlyphs()) {
+        const auto T = OverviewRender::text(G, QFG, FONTPX, false, "", 0, 500);
+        qWidths.push_back(T && T->ok() ? sc<float>(T->m_size.x) : sc<float>(FONTPX) * 0.5F);
+    }
+    // The text starts at the rows' label column; the pill at SEG_EDGE.
+    const float QTEXTOFF = MENU_PAD_X * SCALE + COLW - SEG_EDGE;
+    {
+        const bool  SNAP = !Hyprdrive::Motion::Clock::enabled();
+        const float DT   = SNAP ? Hyprdrive::Motion::SNAP_MS :
+                                  Hyprdrive::Motion::Clock::animDt(M.pillTicked ? std::min(Hyprdrive::Motion::msBetween(NOWTP, M.pillTick), 64.F) : 0.F);
+        M.pillTick   = NOWTP;
+        M.pillTicked = true;
+        const float CONTENTL = (QTEXTOFF + M.letters.liveEndX(qWidths, QSPACING)) / SCALE - OVERVIEW_PILL_TAILL;
+        M.pillMoving = stepFilterPill(M.pillW, M.pillV, M.pillScroll, M.pillScrollV, FILTER.active, CONTENTL, (width - 2.F * SEG_EDGE) / SCALE, OVERVIEW_PILL_TAILL,
+                                      OVERVIEW_PILL_ENDROOML, DT);
+    }
+    const float FIELDF = std::clamp(M.pillW / (2.F * OVERVIEW_PILL_TAILL + OVERVIEW_PILL_ENDROOML), 0.F, 1.F);
     height += FIELDH * FIELDF + NOMATCHH * NOMATCHF;
-    if (REFTEX && REFTEX->ok())
+    if (FILTER.active && REFTEX && REFTEX->ok())
         width = std::max(width, 2.F * MENU_PAD_X * SCALE + GLYPHCOLW + sc<float>(REFTEX->m_size.x));
 
     if (height < 1.F)
@@ -1067,19 +1101,19 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     // stack pane's field). A row high, SEG_EDGE in from the plate's sides and
     // top, its corners the plate's less that. A long query scrolls, its start
     // fading out at the left as the overview's does.
-    const auto COLW              = GLYPHCOLW > 0.F ? GLYPHCOLW : std::round(sc<float>(FONTPX) * 1.9F);
     const auto renderFilterField = [&](float& y) {
-        const auto NOW = Time::steadyNow();
-        M.letters.sync(M.query, NOW);
-        if (FIELDF <= 0.001F)
+        const float WPX = std::min(M.pillW * SCALE, sc<float>(plate.width) - 2.F * SEG_EDGE);
+        if (FIELDF <= 0.001F || WPX < 2.F)
             return;
         const float TOP = y;
-        const CBox  PILL{plate.x + SEG_EDGE, std::round(TOP + SEG_EDGE * FIELDF), plate.width - 2.0 * SEG_EDGE, std::round(PILLH * FIELDF)};
+        const CBox  PILL{plate.x + SEG_EDGE, std::round(TOP + SEG_EDGE * FIELDF), std::round(WPX), std::round(PILLH * FIELDF)};
         y = TOP + FIELDH * FIELDF;
         if (!Stacks::drawableBox(PILL))
             return;
-        rowA          = FIELDF;
-        const int RND = std::min(SEG_RADIUS, sc<int>(PILL.height / 2.0));
+        // Faded in by its width over its own height, as the fan's pill is.
+        const float FA  = std::clamp(WPX / std::max(1.F, PILLH), 0.F, 1.F);
+        rowA            = FA;
+        const int   RND = std::min(SEG_RADIUS, sc<int>(PILL.height / 2.0));
         {
             const auto                  TINT = Hyprdrive::Config::dockBackgroundColor();
             CRectPassElement::SRectData bg;
@@ -1091,7 +1125,7 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
             CBorderPassElement::SBorderData ring;
             ring.box = XF(PILL);
             ring.grad1.reset(Hyprdrive::Config::highlightColor().modifyA(1.F));
-            ring.a             = PLATEA * ROWA * FIELDF;
+            ring.a             = PLATEA * ROWA * FA;
             ring.borderSize    = std::max(1, Hyprdrive::Config::getValue<int>("general:border_size"));
             ring.round         = sc<int>(std::round(RND * S));
             ring.roundingPower = 2.F;
@@ -1108,23 +1142,15 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
             g.a       = 1.F;
             ADDTEX(g);
         }
-        const auto  INKQ    = FILTER.none ? Hyprdrive::Config::themeUrgent() : INK;
-        const CHyprColor FG{INKQ.r, INKQ.g, INKQ.b, 0.95F};
-        const auto  LIVEG   = M.letters.liveGlyphs();
-        const float SPACING = std::max(1.F, SCALE);
-        std::vector<float> widths;
-        widths.reserve(LIVEG.size());
-        for (const auto& G : LIVEG) {
-            const auto T = OverviewRender::text(G, FG, FONTPX, false, "", 0, 500);
-            widths.push_back(T && T->ok() ? sc<float>(T->m_size.x) : sc<float>(FONTPX) * 0.5F);
-        }
+        // The letters, popped in and flung out per glyph (SearchLetters), the
+        // text past the cap slid left by the pill's slide spring.
         const float FIELDX   = GLYPHX + COLW;
         const float FIELDR   = sc<float>(PILL.x + PILL.width) - SEG_PAD;
-        const float SCROLLPX = std::max(0.F, std::round(M.letters.liveEndX(widths, SPACING) + 2.F * SCALE - (FIELDR - FIELDX)));
+        const float SCROLLPX = std::round(M.pillScroll * SCALE);
         const float FADEPX   = std::max(1.F, 24.F * SCALE);
         const float FADEON   = std::clamp(SCROLLPX / FADEPX, 0.F, 1.F);
-        for (const auto& PL : M.letters.place(widths, SPACING, SCALE, NOW, sc<int>(monitor->m_id))) {
-            const auto T = OverviewRender::text(PL.glyph, FG, FONTPX, false, "", 0, 500);
+        for (const auto& PL : M.letters.place(qWidths, QSPACING, SCALE, NOWTP, sc<int>(monitor->m_id))) {
+            const auto T = OverviewRender::text(PL.glyph, QFG, FONTPX, false, "", 0, 500);
             if (!T || !T->ok() || PL.opacity <= 0.F)
                 continue;
             const float GW = sc<float>(T->m_size.x), GH = sc<float>(T->m_size.y);

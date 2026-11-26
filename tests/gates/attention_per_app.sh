@@ -46,6 +46,7 @@ active() { J activewindow | jq -r .address; }
 open_info
 check "0: Get Info lists Focus When It Needs Attention" "$( [ -n "$(rowbox 'Focus When It Needs Attention')" ] && echo 1)" "$(dm | grep '^ row' | tr '\n' ' ')"
 check "0: Get Info lists Never Ask for Attention" "$( [ -n "$(rowbox 'Never Ask for Attention')" ] && echo 1)" ""
+SHEETS=${SHEETS:-/tmp/hdg-dockmenu/sheets}; mkdir -p "$SHEETS"; $R shot "$SHEETS/get-info-attention.png" >/dev/null 2>&1
 check "0: both stores start empty" "$( [ -z "$(store attention-focus-apps)$(store attention-never-apps)" ] && echo 1)" "focus [$(store attention-focus-apps)] never [$(store attention-never-apps)]"
 close_menu
 

@@ -6,6 +6,7 @@
 // records what would be sent), the fold's reversibility, and the grouped
 // button boxes.
 #include "DockMenuModel.hpp"
+#include "FieldSpring.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -310,6 +311,64 @@ int main() {
         for (size_t i = 0; i < A.size() && i < C.size(); ++i)
             CHECK(A[i].x == C[i].x && A[i].w == C[i].w);
         CHECK(rowButtonsGrouped(std::numeric_limits<double>::quiet_NaN(), 30.0, 6, 4, 8.0).size() == 6);
+    }
+
+    // THE PILL (owner, 2026-11-26: "should only appear when I start typing,
+    // of course, with the same animations as all the other filters"): the
+    // stack fan's step, stepFilterPill. 16 ms frames; pad 20, end room 16 (the
+    // overview pill's), cap 300.
+    {
+        const auto frames = [](float& w, float& v, float& sc, float& sv, bool q, float content, int n, float* maxSeen = nullptr, float* minSeen = nullptr) {
+            for (int k = 0; k < n; ++k) {
+                stepFilterPill(w, v, sc, sv, q, content, 300.F, 20.F, 16.F, 16.F);
+                if (maxSeen)
+                    *maxSeen = std::max(*maxSeen, w);
+                if (minSeen)
+                    *minSeen = std::min(*minSeen, w);
+            }
+        };
+        float w = 0, v = 0, sc = 0, sv = 0;
+        // Nothing typed: nothing there, however long the menu is up.
+        frames(w, v, sc, sv, false, 0.F, 300);
+        CHECK(w == 0.F && v == 0.F && sc == 0.F);
+        CHECK(!stepFilterPill(w, v, sc, sv, false, 0.F, 300.F, 20.F, 16.F, 16.F)); // and asks for no frames
+        // The first key: it grows, and settles on the query's width.
+        stepFilterPill(w, v, sc, sv, true, 10.F, 300.F, 20.F, 16.F, 16.F);
+        CHECK(w > 0.F);
+        frames(w, v, sc, sv, true, 10.F, 400);
+        CHECK(std::abs(w - std::ceil(2 * 20.F + 10.F + 16.F)) < 1e-3F);
+        // Cleared: back to nothing, exactly, and at rest.
+        float lo = 1e9F;
+        frames(w, v, sc, sv, false, 10.F, 600, nullptr, &lo);
+        CHECK(w == 0.F && v == 0.F);
+        // Reversible: cleared mid-entry, it turns from where it is -- no jump
+        // between frames bigger than the entry's own largest step.
+        w = v = sc = sv = 0;
+        float prev = 0, biggest = 0;
+        for (int k = 0; k < 6; ++k) {
+            stepFilterPill(w, v, sc, sv, true, 10.F, 300.F, 20.F, 16.F, 16.F);
+            biggest = std::max(biggest, std::abs(w - prev));
+            prev    = w;
+        }
+        const float MIDW = w;
+        stepFilterPill(w, v, sc, sv, false, 10.F, 300.F, 20.F, 16.F, 16.F);
+        CHECK(std::abs(w - MIDW) <= biggest + 1e-3F);
+        // Spam: any number of fast type/clear flips ends where the last one says.
+        w = v = sc = sv = 0;
+        for (int k = 0; k < 300; ++k)
+            stepFilterPill(w, v, sc, sv, k % 2 == 0, 10.F, 300.F, 20.F, 16.F, 4.F + (k % 7));
+        CHECK(std::isfinite(w) && std::isfinite(v));
+        frames(w, v, sc, sv, false, 10.F, 800);
+        CHECK(w == 0.F);
+        // A long query: capped at the room, the rest slid left.
+        frames(w, v, sc, sv, true, 900.F, 800);
+        CHECK(std::abs(w - 300.F) < 1e-3F && std::abs(sc - (std::ceil(2 * 20.F + 900.F + 16.F) - 300.F)) < 1e-3F);
+        // Motion off (a snapping clock): on the goal at once, both ways.
+        float a = 0, av = 0, b = 0, bv = 0;
+        stepFilterPill(a, av, b, bv, true, 10.F, 300.F, 20.F, 16.F, Hyprdrive::Motion::SNAP_MS);
+        CHECK(a == std::ceil(2 * 20.F + 10.F + 16.F) && av == 0.F);
+        stepFilterPill(a, av, b, bv, false, 10.F, 300.F, 20.F, 16.F, Hyprdrive::Motion::SNAP_MS);
+        CHECK(a == 0.F);
     }
 
     std::printf("dock_menu_filter_test: %d checks, %d failed\n", g_checks, g_failed);

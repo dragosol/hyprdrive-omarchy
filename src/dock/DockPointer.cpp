@@ -875,7 +875,8 @@ std::string debugMenuReport(PHLMONITOR monitor) {
     // The filter: its query, the selection (row/button, "key" while the keys
     // drive it) and, per row below, " hidden" for a row the query drops.
     const auto FILTERED = menuFilterResult(*g_menu);
-    out += std::format("\n filter \"{}\" sel {}/{}{}{}", g_menu->query, g_menu->sel.row, g_menu->sel.inl, g_menu->keyNav ? " key" : "", FILTERED.none ? " nomatch" : "");
+    out += std::format("\n filter \"{}\" sel {}/{}{}{} pill {:.0f}", g_menu->query, g_menu->sel.row, g_menu->sel.inl, g_menu->keyNav ? " key" : "", FILTERED.none ? " nomatch" : "",
+                       g_menu->pillW);
     for (size_t i = 0; i < g_menu->rows.size(); ++i) {
         const auto& R = g_menu->rows[i];
         if (R.kind == ERow::Separator)

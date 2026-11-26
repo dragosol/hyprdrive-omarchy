@@ -277,15 +277,9 @@ namespace StacksDetail {
 
         // The filter field: the overview pill's springs (SSearchFieldMotion's
         // PondFluid numbers), so the two fields move alike.
-        if (!p.grid) {
-            using M          = SSearchFieldMotion;
-            const float PADL = OVERVIEW_PILL_TAILL;
-            const float WANT = p.query.empty() ? 0.F : std::min(std::ceil(2.F * PADL + p.filterContentL + OVERVIEW_PILL_ENDROOML), std::max(2.F * PADL, p.filterMaxL));
-            const float OVER = p.query.empty() ? 0.F : std::max(0.F, std::ceil(2.F * PADL + p.filterContentL + OVERVIEW_PILL_ENDROOML) - WANT);
-            bool        mv   = qtSpringStep(p.filterW, p.filterV, WANT, M::WIDTH_SPRING, M::WIDTH_DAMPING, M::WIDTH_MASS, M::WIDTH_EPSILON, DT);
-            mv |= qtSpringStep(p.filterScroll, p.filterScrollV, OVER, M::SLIDE_SPRING, M::SLIDE_DAMPING, M::SLIDE_MASS, M::SLIDE_EPSILON, DT);
-            p.filterMoving = mv;
-        }
+        if (!p.grid)
+            p.filterMoving = stepFilterPill(p.filterW, p.filterV, p.filterScroll, p.filterScrollV, !p.query.empty(), p.filterContentL, p.filterMaxL, OVERVIEW_PILL_TAILL,
+                                            OVERVIEW_PILL_ENDROOML, DT);
 
         const float SPAN = timelineSpan(p);
         if (p.leaving)
