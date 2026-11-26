@@ -19,12 +19,18 @@
 #       once (the drag would not pick it up): Remove This Desktop greyed (the
 #       spare), Move Windows to greyed (nothing to move)
 #    6. Close All Windows asks again in place ("Click again to close 1
-#       window"), the window still there; the second click closes it
+#       window"), the window still there; the second click closes it. The
+#       plate is as wide before the click as after it (measured for the
+#       confirm when the menu was built), and the confirm row's text, hovered
+#       (the lift), ends MENU_PAD_X (14 px) inside the plate's right edge
+#       (owner, 2026-11-26: it ran over the edge)
 #    7. a right DRAG of a desktop still moves it (no menu): the owner's
 #       right-drag reorder (2026-11-08) is kept
 #   B. A RESULT'S MENU (search.lib's fixtures: gsalpha running, gslaunch not)
 #    8. typed "gs", a right click on the gslaunch row: an overlay menu with
-#       Open, Add to Dock, Suggest First for "gs", Never Show This, Copy Name
+#       Open, Add to Dock, Suggest First for "gs", Never Show This, Copy Name;
+#       its widest row (Suggest First for "gs", no hint), hovered, ends 14 px
+#       inside the plate's right edge
 #    9. Suggest First: gslaunch is row 0, " pinned", and selected; the
 #       store ~/.local/state/hyprdrive/search is 0600 with a pin line
 #   10. retyped "gsl" (extends the pin's query) and "g s" -> no ("g" is one
@@ -45,6 +51,11 @@
 #   2026-11-26 on the 1.9.70 integration, both trees: with the build 1-10, 12
 #   and 13 fail (no menu: the clicks fall through, so 2 and 7 go too); learn
 #   off alone, 13 only. Control FAILS as it must.
+#   The text-edge and plate-width checks (6, 8) have the
+#   build before them as their control (1.9.70 e3a59ce / dbb9d859, run with
+#   --so on it): recorded 2026-11-26, both trees: the plate widened under the
+#   click, the confirm's text ended 4 px inside the edge and Suggest First's
+#   inside the padding too.
 source "$(dirname "$0")/lib.sh"
 gate_begin ovm
 # The full control is a build (overview_menus.patch); without --control-so the
@@ -73,6 +84,32 @@ cell_xy() { # i N -> the centre of strip cell i of N (cells evenly spaced over t
     echo $(( $3 + $5 * (2 * $1 + 1) / (2 * $2) )) $(( $4 + $6 / 2 ))
 }
 overviews() { snap; sk overviews; }
+menu_w() { menu | grep -o '^ menu overlay [-0-9]*,[-0-9]* [0-9]*x' | grep -o '[0-9]*x$' | tr -d x; }
+PAD=14 # MENU_PAD_X
+# text_margin PNG LABEL -> px between the right end of the row's drawn text and
+# the plate's right edge, read off the shot (the pixels of the row's band that
+# are not its fill), the plate and row boxes from debug dockmenu (scale 1).
+text_margin() {
+    local m; m=$(menu)
+    python3 -I - "$1" "$(echo "$m" | grep -o '^ menu overlay [-0-9]*,[-0-9]* [0-9]*x[0-9]*' | cut -d' ' -f4-)" \
+        "$(echo "$m" | grep "^ row [0-9]* kind [0-9]* \"$2\"" | head -1 | sed 's/action=.*//' | grep -o '[-0-9]*,[-0-9]* [0-9]*x[0-9]*' | head -1)" <<'PY' 2>/dev/null
+import sys
+from collections import Counter
+from PIL import Image
+png, plate, row = sys.argv[1:4]
+def box(s):
+    xy, wh = s.split()
+    x, y = map(int, xy.split(',')); w, h = map(int, wh.split('x'))
+    return x, y, w, h
+px, py, pw, ph = box(plate); rx, ry, rw, rh = box(row)
+im = Image.open(png).convert('RGB'); P = im.load()
+right = px + pw
+band = [(x, y) for y in range(ry + 3, ry + rh - 3) for x in range(rx, right - 3)]  # the border's columns left out
+fill = Counter(P[q] for q in band).most_common(1)[0][0]
+ink = [x for (x, y) in band if max(abs(a - b) for a, b in zip(P[x, y], fill)) > 60]
+print(right - (max(ink) + 1) if ink else -1)
+PY
+}
 
 for n in 1 2 4; do go $n; kw "w$n" 900 600; done
 go 1; sleep 0.6
@@ -120,10 +157,15 @@ $R ptr up right >/dev/null; $R tap Escape >/dev/null; sleep 0.4
 
 read -r X Y <<<"$(cell_xy 2 "$N")"
 $R ptr move "$X" "$Y" >/dev/null; $R ptr click right >/dev/null; sleep 0.6
+W0=$(menu_w)
 click_row "Close All Windows"
 check "6: Close All Windows asks again, in place" "$([ -n "$(row_of 'Click again to close 1 window')" ] && echo 1)" "$(menu)"
 check "6: ... the window still there" "$([ -n "$(win w4)" ] && echo 1)" "$(geom)"
+W1=$(menu_w)
+check "6: ... the plate does not widen under the click ($W0 -> $W1)" "$([ -n "$W0" ] && is "$W1" "$W0")" "$(menu)"
 shot "$GOUT/strip-confirm.png"
+TM=$(text_margin "$GOUT/strip-confirm.png" 'Click again to close 1 window')
+check "6: ... the confirm, hovered, ends $PAD px inside the plate (margin $TM)" "$(ge "${TM:--1}" $PAD)" "$(menu)"
 click_row "Click again to close 1 window"; sleep 1
 check "6: the second click closes it" "$([ -z "$(win w4)" ] && echo 1)" "$(geom)"
 
@@ -148,8 +190,12 @@ for r in "Open" "Add to Dock" "Never Show This" "Copy Name"; do
     check "8: ... with $r" "$([ -n "$(row_of "$r")" ] && echo 1)" "$M"
 done
 check "8: ... Suggest First for \"gs\"" "$(echo "$M" | grep -q 'Suggest First for .gs.' && echo 1)" "$M"
+SF=$(echo "$M" | sed -n 's/.*kind [0-9]* "\(Suggest First for [^"]*\)".*/\1/p' | head -1)
+$R ptr move $(row_of "$SF" | sed 's/action=.*//' | centre) >/dev/null
 shot "$GOUT/result-menu.png"
-click_row "$(echo "$M" | sed -n 's/.*kind [0-9]* "\(Suggest First for [^"]*\)".*/\1/p' | head -1)"; sleep 0.6
+TM=$(text_margin "$GOUT/result-menu.png" "$SF")
+check "8: ... Suggest First, hovered, ends $PAD px inside the plate (margin $TM)" "$(ge "${TM:--1}" $PAD)" "$(menu)"
+click_row "$SF"; sleep 0.6
 snap
 check "9: pinned: Gslaunch is row 0, marked pinned" "$(echo "$SN" | grep -q '^  row 0 c0 [a-z-]* "Gslaunch Fixture" pinned$' && echo 1)" "$(echo "$SN" | grep '^  row' | head -4)"
 check "9: ... and selected" "$(is "$(selrow)" 'Gslaunch Fixture')" "$(selrow)"

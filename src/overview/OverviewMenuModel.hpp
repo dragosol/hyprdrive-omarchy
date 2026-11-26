@@ -96,6 +96,11 @@ namespace Hyprdrive::OverviewMenu {
         return n == 0 ? std::string{"empty"} : std::to_string(n) + (n == 1 ? " window" : " windows");
     }
 
+    // Close All Windows' second ask, in its row's place.
+    inline std::string closeConfirmLabel(size_t n) {
+        return n == 1 ? std::string{"Click again to close 1 window"} : "Click again to close " + std::to_string(n) + " windows";
+    }
+
     inline std::string layoutLabel(const std::string& l) {
         if (l == "dwindle")
             return "Dwindle";
@@ -164,6 +169,7 @@ namespace Hyprdrive::OverviewMenu {
             out.push_back(separator());
             auto closeAll   = row("Close All Windows", A_CLOSE_ALL, Glyph::CLOSE);
             closeAll.danger = true;
+            closeAll.widest = closeConfirmLabel(d.windows); // its confirm, in place: the plate is that wide from the start
             out.push_back(std::move(closeAll));
         }
         return out;
@@ -188,7 +194,7 @@ namespace Hyprdrive::OverviewMenu {
         auto out = stripItems(d);
         for (auto& I : out)
             if (I.action == A_CLOSE_ALL) {
-                I.label  = d.windows == 1 ? "Click again to close 1 window" : "Click again to close " + std::to_string(d.windows) + " windows";
+                I.label  = closeConfirmLabel(d.windows);
                 I.action = A_CLOSE_SURE;
             }
         return out;

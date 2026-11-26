@@ -845,7 +845,7 @@ static std::vector<SRow> overlayRows(const std::vector<OverlayMenu::SItem>& item
             case EKind::Separator: rows.emplace_back(SRow{.kind = ERow::Separator}); break;
             case EKind::Header: rows.emplace_back(SRow{.kind = ERow::Overlay, .label = elide(I.label), .glyph = I.glyph, .hint = I.hint, .inert = true}); break;
             case EKind::Row:
-                rows.emplace_back(SRow{.kind = ERow::Overlay, .label = elide(I.label), .exec = I.action, .glyph = I.glyph, .hint = I.hint, .danger = I.danger, .disabled = I.disabled});
+                rows.emplace_back(SRow{.kind = ERow::Overlay, .label = elide(I.label), .exec = I.action, .glyph = I.glyph, .hint = I.hint, .danger = I.danger, .disabled = I.disabled, .widest = I.widest.empty() ? std::string{} : elide(I.widest)});
                 break;
             case EKind::Segments: {
                 SRow R{.kind = ERow::Overlay, .label = I.label, .segmented = true};
