@@ -353,14 +353,16 @@ void closeMenu();
 
 // THE OVERVIEW'S MENUS (OverlayMenu.hpp; owner, 2026-11-26): the dock's
 // context menu -- its plate, rows, motion, press handling and Escape --
-// opened at `at` (monitor-local render px) over the overview, with `items` as
-// its rows. `act` is told the action of the row the user picks (click, or
+// opened over the overview, hanging off `anchor` (monitor-local render px:
+// the strip's desktop cell, a result's row) as the dock's hangs off its icon
+// -- centred on it, MENU_GAP below it (above when there is no room below),
+// grown out of it -- with `items` as its rows. `act` is told the action of the row the user picks (click, or
 // Enter on the keyboard's row) and answers what the menu does next; it may
 // close the overview. `byKey`: opened from the keyboard, its first row lit
 // for Enter. Only one menu is ever up: this replaces the dock's, and the
 // dock's next one replaces this. Drawn by renderOverlayMenu, last of the
 // overview's chrome; overlayMenuAnimating asks for its eases' frames.
-bool openOverlayMenu(PHLMONITOR monitor, const Vector2D& at, std::vector<OverlayMenu::SItem> items, std::function<OverlayMenu::SReply(const std::string&)> act,
+bool openOverlayMenu(PHLMONITOR monitor, const CBox& anchor, std::vector<OverlayMenu::SItem> items, std::function<OverlayMenu::SReply(const std::string&)> act,
                      bool byKey);
 bool overlayMenuOpen();
 void renderOverlayMenu(PHLMONITOR monitor);

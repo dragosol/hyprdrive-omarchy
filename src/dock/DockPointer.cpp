@@ -861,14 +861,16 @@ static std::vector<SRow> overlayRows(const std::vector<OverlayMenu::SItem>& item
 
 static uint64_t g_overlaySerial = 0;
 
-bool openOverlayMenu(PHLMONITOR monitor, const Vector2D& at, std::vector<OverlayMenu::SItem> items, std::function<OverlayMenu::SReply(const std::string&)> act, bool byKey) {
+bool openOverlayMenu(PHLMONITOR monitor, const CBox& anchor, std::vector<OverlayMenu::SItem> items, std::function<OverlayMenu::SReply(const std::string&)> act, bool byKey) {
     if (!monitor || items.empty() || !act)
         return false;
     closeMenu();
     g_menuGhost.reset();
-    g_menu = SMenu{.monitor = monitor->m_id, .anchor = CBox{at.x, at.y, 1, 1}, .box = {}, .rows = overlayRows(items)};
+    // The anchor is what the plate hangs off and grows out of, as the dock
+    // menu's icon cell is: never empty (a point is a 1x1 box).
+    const CBox ANCHOR{anchor.x, anchor.y, std::max(1.0, anchor.width), std::max(1.0, anchor.height)};
+    g_menu = SMenu{.monitor = monitor->m_id, .anchor = ANCHOR, .box = {}, .rows = overlayRows(items)};
     g_menu->overlay  = true;
-    g_menu->at       = at;
     g_menu->items    = std::move(items);
     g_menu->act      = std::move(act);
     g_menu->serial   = ++g_overlaySerial;

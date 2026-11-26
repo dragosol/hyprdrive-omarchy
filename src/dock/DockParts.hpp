@@ -1294,13 +1294,16 @@ struct SMenu {
 
     // THE OVERVIEW'S MENUS (OverlayMenu.hpp; owner, 2026-11-26: "a context
     // menu inside overview, for both desktop strip and search results"). The
-    // same plate, rows and motion, opened at a point of the overview rather
-    // than over the dock: it hangs below `at` (render px), or above it when
-    // the monitor has no room below, and grows out of that point. Drawn by
-    // renderOverlayMenu over everything the overview draws, never by the
-    // dock's renderMenu. Its rows are ERow::Overlay, run by `act`.
+    // same plate, rows and motion, opened over the overview rather than over
+    // the dock, and placed by the dock menu's own rule with `anchor` (render
+    // px) for its icon (owner, 2026-11-26: "make desktop strip context menu
+    // animate the same way"): centred on the anchor, MENU_GAP off its edge --
+    // below it (the strip's cell, a result's row), or above it when the
+    // monitor has no room below -- and grown out of that edge's middle as the
+    // dock's grows out of its icon. Drawn by renderOverlayMenu over everything
+    // the overview draws, never by the dock's renderMenu. Its rows are
+    // ERow::Overlay, run by `act`.
     bool                                  overlay = false;
-    Vector2D                              at;
     std::vector<Hyprdrive::OverlayMenu::SItem> items; // what the rows were built from (the keyboard walks these)
     std::function<Hyprdrive::OverlayMenu::SReply(const std::string& action)> act;
     uint64_t                              serial = 0; // which opening this is: a handler that closed it (or opened another) is noticed

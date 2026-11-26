@@ -1371,7 +1371,7 @@ bool COverview::deskDragButton(bool pressed, bool right) {
         // (OverviewStripMenu.cpp), where the button came up.
         for (size_t i = 0; i < images.size(); ++i)
             if (images[i] && images[i]->pWorkspace == D.ws.lock()) {
-                openStripMenu(i, lastMousePosLocal, false);
+                openStripMenu(i, false);
                 break;
             }
     }

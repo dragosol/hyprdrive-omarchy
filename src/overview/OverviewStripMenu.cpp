@@ -203,9 +203,16 @@ struct COverview::SStripOps final : OM::IStripOps {
         }
 };
 
-bool COverview::openStripMenu(size_t idx, const Vector2D& at, bool byKey) {
+bool COverview::openStripMenu(size_t idx, bool byKey) {
     const auto MON = pMonitor.lock();
     if (!MON || closing || idx >= images.size())
+        return false;
+    // THE MENU HANGS OFF ITS DESKTOP'S CELL as the dock's hangs off its icon
+    // (owner, 2026-11-26: "make desktop strip context menu animate the same
+    // way"): centred under the cell, grown out of its bottom edge -- wherever
+    // on the cell the click was, and the same from the keyboard.
+    const CBox CELL = stripCellBox(idx, MON, scale->value());
+    if (CELL.empty())
         return false;
     const auto FACTS = deskFacts(idx);
     const auto WS    = images[idx]->pWorkspace;
@@ -214,7 +221,7 @@ bool COverview::openStripMenu(size_t idx, const Vector2D& at, bool byKey) {
     // strip may have been rebuilt (a window closing) while the menu was up.
     const PHLWORKSPACEREF WSREF = WS;
     return Hyprdrive::Dock::openOverlayMenu(
-        MON, at, OM::stripItems(FACTS),
+        MON, CELL, OM::stripItems(FACTS),
         [MONID, WSREF](const std::string& action) -> Hyprdrive::OverlayMenu::SReply {
             auto*      OV = overviewOn(MONID);
             const auto W  = WSREF.lock();
@@ -242,5 +249,5 @@ bool COverview::stripMenuPress(const Vector2D& point) {
     size_t idx = images.size();
     if (!workspaceAtStripPoint(point, &idx) || idx >= images.size() || deskMovable(idx))
         return false;
-    return openStripMenu(idx, point, false);
+    return openStripMenu(idx, false);
 }
