@@ -55,7 +55,7 @@ for n in "${STUBS[@]}"; do
     printf '#!/bin/sh\n{ printf "%%s" "$0"; for a in "$@"; do printf "|%%s" "$a"; done; printf "\\n"; } >> "%s/canary/%s.log"\n' "$FH" "$n" | SU tee "$FH/.local/bin/$n" >/dev/null
 done
 # hyprctl: Hyprland's exit is recorded and swallowed; anything else is real.
-printf '#!/bin/sh\ncase "$*" in\n  "eval return hl.dispatch(hl.dsp.exit())"|"dispatch exit")\n    { printf "%%s" "$0"; for a in "$@"; do printf "|%%s" "$a"; done; printf "\\n"; } >> "%s/canary/hyprctl.log"; exit 0 ;;\nesac\nexec /usr/bin/hyprctl "$@"\n' "$FH" | SU tee "$FH/.local/bin/hyprctl" >/dev/null
+printf '#!/bin/sh\ncase "$*" in\n  "eval return hl.dispatch(hl.dsp.exit())"|"dispatch exit")\n    { printf "%%s" "$0"; for a in "$@"; do printf "|%%s" "$a"; done; printf "\\n"; } >> "%s/canary/hyprctl.log"; exit 0 ;;\nesac\nexec %s/hyprctl "$@"\n' "$FH" "$([ -n "${HL_PREFIX:-}" ] && echo "$HL_PREFIX/bin" || echo /usr/bin)" | SU tee "$FH/.local/bin/hyprctl" >/dev/null
 SU chmod 755 "$FH/.local/bin/"*
 STUB_DIR=$FH/.local/bin
 
