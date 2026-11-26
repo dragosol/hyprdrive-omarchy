@@ -277,6 +277,8 @@ KEY_META = [
     _k(PLUGIN + "mosaic:default", "bool", "mosaic", False),
     _k(PLUGIN + "mosaic:spawn_at_cursor", "bool", "mosaic", True),
     _k(PLUGIN + "mosaic:quiet_new_windows", "bool", "mosaic", True),
+    _k(PLUGIN + "mosaic:stack_columns", "bool", "mosaic", False),
+    _k(PLUGIN + "mosaic:stack_hold_ms", "int", "mosaic", 2000, min=500, max=5000),
     _k(PLUGIN + "mosaic:infinite_canvas", "bool", "mosaic", False),
     _k(PLUGIN + "mosaic:canvas_directions", "enum", "mosaic", "all", options=CANVAS_DIRECTIONS),
     _k(PLUGIN + "mosaic:edge_push", "bool", "mosaic", True),

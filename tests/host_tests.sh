@@ -74,6 +74,10 @@
 #                     preview under the pointer, else the focused window.
 #   mosaic_trip_hold_test  MosaicTripHold.hpp: a window home from its fullscreen
 #                     trip goes back to its place only if its desktop is unchanged.
+#   mosaic_stack_model_test  MosaicStackModel.hpp: Mosaic's stacks in columns
+#                     -- a stack is one packer item and comes back as one column,
+#                     no stacks packs exactly as before, the 2 s hold, join/prune,
+#                     and the packer's budget with stacks.
 #   trip_sizes_test   TripSizes.hpp: a window's sizes wait between its fullscreen
 #                     change and its trip's move, and only then.
 #   trip_frame_rule_test  TripFrameRule.hpp: when a travelling window's live
@@ -229,6 +233,7 @@ run desktop_row_test tests/unit/desktop_row_test.cpp
 run desktop_strip_test tests/unit/desktop_strip_test.cpp
 run hover_target_test tests/unit/hover_target_test.cpp
 run mosaic_trip_hold_test tests/unit/mosaic_trip_hold_test.cpp
+run mosaic_stack_model_test tests/unit/mosaic_stack_model_test.cpp
 run trip_sizes_test tests/unit/trip_sizes_test.cpp
 run trip_frame_rule_test tests/unit/trip_frame_rule_test.cpp
 # shellcheck disable=SC2046

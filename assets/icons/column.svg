@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- hyprdrive's column mark (Mosaic's stacks in columns, 2026-11-26). Original
+       artwork: two windows stacked in one column, the swap mark's line weight.
+       #ACCENT is replaced with the theme accent when the texture is built. -->
+  <g fill="none" stroke="#ACCENT" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="56" y="34" width="144" height="80" rx="18"/>
+    <rect x="56" y="142" width="144" height="80" rx="18"/>
+  </g>
+</svg>

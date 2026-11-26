@@ -16,6 +16,9 @@ namespace Hyprdrive::BuiltinIcons {
     inline constexpr std::string_view STACK_EMPTY = "hyprdrive-stack-empty";
     // Hold to swap's mark, drawn beside the "Swap" label in the overview.
     inline constexpr std::string_view SWAP        = "hyprdrive-swap";
+    // Mosaic's stacks in columns: the mark beside the "Stack" label on a
+    // window held above or below another (MosaicStackHold.cpp).
+    inline constexpr std::string_view COLUMN      = "hyprdrive-column";
 
     // The SVG source for `name`, with #ACCENT replaced by `accentHex`
     // ("#rrggbb"). Empty for an unknown name.

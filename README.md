@@ -116,6 +116,13 @@ size -- push past that and the desktop darkens; let go there to tile. A window
 that opens floating joins the mosaic (dialogs stay afloat), and an app closed
 at a size you like reopens at that size. Best on large displays.
 
+**Stack windows in columns** (off by default; panel -> Mosaic,
+`mosaic:stack_columns`): Super+drag a window and hold it above or below another
+for two seconds (`mosaic:stack_hold_ms`). The two light up as a group; let go
+and they stack in one column, which the mosaic places like one window. Move
+away before letting go to cancel, and drag a window out of the column to
+unstack it.
+
 **Infinite canvas** (off by default; panel -> Mosaic): instead of tiling when
 the windows no longer fit, they keep their sizes and spill past the screen,
 still one tight mosaic cluster, onto a canvas you pan across. Turning it off

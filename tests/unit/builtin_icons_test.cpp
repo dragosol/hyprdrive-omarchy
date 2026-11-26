@@ -69,6 +69,13 @@ int main() {
         const double C = coverage(SVG);
         CHECK(C > 0.08 && C < 0.6);
     }
+    // Mosaic's column mark: line art like the swap mark, takes the accent.
+    {
+        const auto SVG = BuiltinIcons::svg(BuiltinIcons::COLUMN, "#12ab34");
+        CHECK(SVG.starts_with("<svg") && SVG.find("#ACCENT") == std::string::npos && SVG.find("#12ab34") != std::string::npos);
+        const double C = coverage(SVG);
+        CHECK(C > 0.08 && C < 0.6);
+    }
     CHECK(BuiltinIcons::svg("hyprdrive-nope", "#fff").empty());
     CHECK(BuiltinIcons::trashName(true, "x", "y") == "hyprdrive-trash-empty-light-white");
     CHECK(BuiltinIcons::trashName(false, "dark", "color") == "hyprdrive-trash-full-dark-color");
