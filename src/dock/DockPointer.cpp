@@ -1251,6 +1251,18 @@ bool menuActivate(PHLMONITOR monitor, size_t rowIndex, int inl, const Vector2D& 
         ROW->glyph = hidesDockInFullscreen(ROW->exec) ? MenuGlyph::CHECK : "";
         return true;
     }
+    // The attention pair: exclusive, so both rows are re-read.
+    if (ROW->kind == ERow::InfoAttnFocus || ROW->kind == ERow::InfoAttnNever) {
+        const auto ID = ROW->exec;
+        toggleAttention(ID, ROW->kind == ERow::InfoAttnNever);
+        for (auto& R : g_menu->rows) {
+            if (R.kind == ERow::InfoAttnFocus && R.exec == ID)
+                R.glyph = focusesOnAttention(ID) && !neverAsksAttention(ID) ? MenuGlyph::CHECK : "";
+            else if (R.kind == ERow::InfoAttnNever && R.exec == ID)
+                R.glyph = neverAsksAttention(ID) ? MenuGlyph::CHECK : "";
+        }
+        return true;
+    }
     if (ROW->kind == ERow::Details || ROW->kind == ERow::InfoBack) {
         const bool INFO    = ROW->kind == ERow::Details;
         const auto ITEM    = g_menu->item;

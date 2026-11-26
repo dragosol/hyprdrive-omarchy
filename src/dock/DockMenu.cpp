@@ -592,6 +592,16 @@ std::vector<SRow> infoRows(const SItem& item) {
     if (const auto ID = itemDesktopId(item); !ID.empty())
         rows.emplace_back(SRow{.kind = ERow::InfoHideDockFs, .label = "Hide Dock in Fullscreen", .exec = ID,
                                .glyph = hidesDockInFullscreen(ID) ? MenuGlyph::CHECK : ""});
+    // ATTENTION, per app (owner, 2026-11-26): what this app's requests for
+    // attention do. "Focus When It Needs Attention" goes to its window at once;
+    // "Never Ask for Attention" drops them (no jump, no "Needs attention", no
+    // urgent mark, no focus). Checks like the one above, exclusive: ticking
+    // one clears the other.
+    if (const auto ID = itemDesktopId(item); !ID.empty()) {
+        rows.emplace_back(SRow{.kind = ERow::InfoAttnFocus, .label = "Focus When It Needs Attention", .exec = ID,
+                               .glyph = focusesOnAttention(ID) && !neverAsksAttention(ID) ? MenuGlyph::CHECK : ""});
+        rows.emplace_back(SRow{.kind = ERow::InfoAttnNever, .label = "Never Ask for Attention", .exec = ID, .glyph = neverAsksAttention(ID) ? MenuGlyph::CHECK : ""});
+    }
     // App Icon (user, 2026-10-13): change it right here rather than hunting
     // for the app in the settings panel. Only an app with a desktop id can
     // have an override -- that is what the store is keyed on.

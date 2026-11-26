@@ -33,6 +33,8 @@
 #                     fact against the rulings, and random open/float/close
 #                     sequences over a fullscreen app (Beside and the way back).
 #   dock_menu_model_test  DockMenuModel.hpp: "Always Open in" lists, open-fullscreen rule, segment boxes,
+#   attention_model_test  AttentionModel.hpp: per-app Focus / Never on an urgent event (stub
+#                     compositor), Never wins, the Get Info pair exclusive
 #                     window-row buttons, a preview's own menu rows, row-preview placement
 #   dock_menu_filter_test  DockMenuModel.hpp: type-to-filter matching, separators, the menu's keys,
 #                     Escape order, Maximize/Fullscreen 1 vs >1 windows, per-row buttons' window
@@ -214,6 +216,7 @@ run identity_live_test tests/unit/identity_live_test.cpp src/apps/identity/ProcF
 run dock_drop_test tests/unit/dock_drop_test.cpp
 run dock_menu_model_test tests/unit/dock_menu_model_test.cpp
 run dock_menu_filter_test tests/unit/dock_menu_filter_test.cpp
+run attention_model_test tests/unit/attention_model_test.cpp
 run finger_swipe_test tests/unit/finger_swipe_test.cpp
 run workers_test tests/unit/workers_test.cpp src/core/Workers.cpp -pthread
 run terminate_log_test tests/unit/terminate_log_test.cpp src/debug/TerminateLog.cpp

@@ -64,6 +64,7 @@
 #include "DockDrop.hpp"
 #include "DockMenuModel.hpp"
 #include "SearchLetters.hpp"
+#include "AttentionModel.hpp"
 #include "DockStacks.hpp"
 #include "DockTilt.hpp"
 #include "Locations.hpp"
@@ -550,6 +551,16 @@ extern void toggleOpenFullscreen(const std::string& id);
 // `hide-dock-fullscreen-apps`, beside the other two lists.
 extern bool hidesDockInFullscreen(const std::string& id);
 extern void toggleHideDockInFullscreen(const std::string& id);
+// ATTENTION, per app (Get Info; owner, 2026-11-26): `attention-focus-apps` and
+// `attention-never-apps`, exclusive (DockStore.cpp, AttentionModel.hpp).
+extern bool focusesOnAttention(const std::string& id);
+extern bool neverAsksAttention(const std::string& id);
+extern void toggleAttention(const std::string& id, bool never);
+// "Never" taken off an app: the windows it had held from focusing are let go
+// (DockAttention.cpp).
+extern void attentionNeverCleared(const std::string& id);
+// A preview's click: the window on its desktop, the pointer with it.
+extern void goToPreviewWindow(PHLMONITOR monitor, PHLWINDOW window);
 // DockFullscreen.cpp: the monitor's desktop shows a fullscreen window the dock
 // keeps away from (the two settings and the app's Get Info flag). Read by
 // updateAutohide every call; what it reads was settled at the last event.
@@ -1034,6 +1045,8 @@ enum class ERow : uint8_t {
     InfoReveal, // Show in Files
     InfoIcon,   // App Icon: the settings panel's Icons section, on this app (exec = desktop id)
     InfoHideDockFs, // Hide Dock in Fullscreen: a check, flips in place (exec = desktop id; owner, 2026-11-12)
+    InfoAttnFocus,  // Focus When It Needs Attention: a check, flips in place (exec = desktop id; owner, 2026-11-26)
+    InfoAttnNever,  // Never Ask for Attention: the same, exclusive with the one above
     InfoCopyAll,
     InfoBack,
     // The overview, filtered on the app (user, 2026-09-24).

@@ -484,6 +484,11 @@ void dismissHoverPanelNow();
 void onWindowOpen(const PHLWINDOW& window);
 // A window closed (main.cpp's window.close listener): a menu row for it goes.
 void onWindowClose(const PHLWINDOW& window);
+// A window asked for attention (main.cpp's window.urgent listener): its app's
+// Get Info choice -- focus it, or drop the request (DockAttention.cpp).
+void onWindowUrgent(const PHLWINDOW& window);
+// PLUGIN_EXIT: the pending focus and every focus hold we set, undone.
+void shutdownAttention();
 
 // Y5. Draw one flight frame: the REAL window, live, through the same path the
 // overview draws a tile with. `now` and `ownsPass` are this frame's render

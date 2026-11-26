@@ -176,6 +176,22 @@ SDispatchResult onDebugDispatcher(std::string arg) {
         return {.success = false, .error = overviewStripCleanupReport(nullptr)};
     if (TOPIC == "dockmenu")
         return {.success = false, .error = Hyprdrive::Dock::debugMenuReport(Desktop::focusState()->monitor())};
+    // `attention <address>`: the window asks for attention the way an
+    // xdg-activation request does (Hyprland's own CWindow::activate, which
+    // focuses only with misc:focus_on_activate) -- the rig's clients cannot ask.
+    // Then the window's urgent flag and who has focus, for the gate to read.
+    if (TOPIC == "attention") {
+        const std::string ADDR = data.size() > 1 ? std::string{data[1]} : std::string{};
+        PHLWINDOW  target;
+        for (const auto& W : Desktop::windowState()->windows())
+            if (W && W->m_isMapped && std::format("{:x}", rc<uintptr_t>(W.get())) == (ADDR.starts_with("0x") ? ADDR.substr(2) : ADDR))
+                target = W;
+        if (!target)
+            return {.success = false, .error = "attention: no mapped window " + ADDR};
+        target->activate(false);
+        const auto F = Desktop::focusState()->window();
+        return {.success = false, .error = std::format("attention: urgent {} focused {}", target->m_isUrgent ? 1 : 0, F == target ? 1 : 0)};
+    }
     // `rows`: each monitor's row of desktops -- Omarchy's workspace blocks on
     // or off, the block file as read, guests and stale records, members and visitors.
     if (TOPIC == "rows")
