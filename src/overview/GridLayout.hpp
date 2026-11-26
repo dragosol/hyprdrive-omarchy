@@ -214,4 +214,10 @@ namespace OvInternal {
     // so a query can never re-aim it.
     CBox  gridReflowBox(const PHLMONITOR& monitor, const PHLWINDOW& window, const CBox& slot, const CBox* enterFrom = nullptr, bool promoted = false, bool exiting = false);
 
+    // THE TILE TRACE (gate search_handoff.sh): with the grid trace on, one
+    // `tile` line per tile painted by an owner frame -- the frame, the window,
+    // which path placed it (H own card, P promoted, R releasing, G own grid)
+    // and its box in monitor-local render px.
+    void gridTraceTile(const PHLMONITOR& monitor, const PHLWINDOW& window, char path, const CBox& box);
+
 } // namespace OvInternal
