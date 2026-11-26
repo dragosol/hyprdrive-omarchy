@@ -448,7 +448,7 @@ void updateAutohide(PHLMONITOR monitor, const STally& tally) {
         // And a FILE pulled out of a stack's fan (DockDrop): the fan folds as
         // the drag starts, and the Trash or another stack may be where it is
         // headed (user, 2026-09-24) -- the dock stays until the drag ends.
-        if (menuOpen() || panelHoldsDock(monitor) || Stacks::holdsDock(monitor) || dragging() || ghostFlying() || DockDrop::draggingOut() || ATEDGE)
+        if (dockMenuOpen() || panelHoldsDock(monitor) || Stacks::holdsDock(monitor) || dragging() || ghostFlying() || DockDrop::draggingOut() || ATEDGE)
             want = true;
         else if (CBox reach = slidPill(monitor); !reach.empty()) {
             // X77: the SLID pill, not the resting one. While it is still easing

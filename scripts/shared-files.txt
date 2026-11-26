@@ -31,3 +31,11 @@ tests/gates/identity.sh
 
 # "Shared verbatim by both trees" (its header)
 src/desktops/DesktopStrip.hpp
+
+# The overview's menus and the search's preferences (owner, 2026-11-26): the pure
+# models and their tests
+src/dock/OverlayMenu.hpp
+src/overview/OverviewMenuModel.hpp
+src/search/SearchPrefsModel.hpp
+tests/unit/search_prefs_test.cpp
+tests/unit/overview_menu_model_test.cpp

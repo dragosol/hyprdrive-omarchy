@@ -21,6 +21,7 @@
 
 #include <cerrno>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <string>
 #include <string_view>
 #include <unistd.h>
@@ -28,13 +29,22 @@
 namespace Hyprdrive::StoreFile {
 
     // `path` holds exactly `text` afterwards, or is untouched. 0 on success,
-    // else the errno of the step that failed.
-    inline int replace(const std::string& path, std::string_view text) {
+    // else the errno of the step that failed. `mode`: the new file's, before
+    // the umask (0666, the default, is what every store had); a PRIVATE store
+    // passes 0600, and the temp file gets it from its first byte -- also when
+    // a stale temp file of another mode is lying there (O_TRUNC keeps a
+    // file's mode, so it is set again).
+    inline int replace(const std::string& path, std::string_view text, mode_t mode = 0666) {
         const std::string TMP = path + ".tmp";
-        const int         FD  = ::open(TMP.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+        // A private store never writes through a temp file someone planted
+        // as a symlink (O_NOFOLLOW). The others keep following one: their
+        // test points the temp file at /dev/full to make a full disk.
+        const int         FD  = ::open(TMP.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | (mode != 0666 ? O_NOFOLLOW : 0), mode);
         if (FD < 0)
             return errno;
         int error = 0;
+        if (mode != 0666 && ::fchmod(FD, mode) != 0)
+            error = errno;
         for (size_t at = 0; !error && at < text.size();) {
             const ssize_t N = ::write(FD, text.data() + at, text.size() - at);
             if (N > 0)

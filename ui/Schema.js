@@ -106,24 +106,6 @@ var sections = [
           desc: "What is blurred and darkened behind the desktop cards. Snapshot freezes a live wallpaper as the overview opens; Live keeps blurring it as it moves (more GPU); Auto is Live while it changes rarely, Snapshot while it animates. The cards always show the live desktop." },
         { type: "toggle", key: P + "light_bar_text", label: "Light bar text in the overview",
           desc: "When the top bar has no background and dark text, its text and icons turn light while the dark backdrop is behind it, and back as the overview closes." }
-      ]},
-      { title: "Search", rows: [
-        { type: "choice", key: P + "search:results_text_size", label: "Search results text size",
-          desc: "How large the text in the search results is: the headings, the rows and the preview on the right. The search bar keeps its size. The rows grow with the text, so a larger size can show fewer results at once. It adds to the Text size in General." },
-        { type: "slider", key: P + "search:results_text_scale", label: "Custom size", min: 0.8, max: 1.5, step: 0.05, fmt: "percent", when: "resultsTextCustom",
-          desc: "100% is the default size." },
-        { type: "toggle", key: P + "search:browse_on_click", label: "Browse on click",
-          desc: "Clicking the search bar opens the results before you type: the menu, your folders and the AI tools." },
-        { type: "toggle", key: P + "search:power_actions", label: "Power and session actions",
-          desc: "Type lock, log out, restart, shut down or hibernate to get that action; all but Lock ask you to press Enter twice." },
-        { type: "toggle", key: P + "search:dictionary", label: "Dictionary",
-          desc: "Type “define” and a word to look it up on Wiktionary." },
-        { type: "toggle", key: P + "search:translate", label: "Translate",
-          desc: "Type “tr” and some text to translate it (the free MyMemory service, or your own LibreTranslate server)." }
-      ]},
-      { title: "Easter egg", rows: [
-        { type: "toggle", key: P + "search:easter_egg", label: "Easter egg",
-          desc: "Indecision has its rewards." }
       ]}
     ]
   },
@@ -406,6 +388,61 @@ var sections = [
           desc: "Its key (Super+L unless you change it) cycles Dwindle → Scrolling → Mosaic. Off, Super+L stays Omarchy's two-way toggle. Needs Mosaic on." },
         { type: "keybind", id: "mosaic_focus", bind: "mosaic_focus", label: "Mosaic-aware focus and swap", when: "mosaicOn",
           desc: "Super+arrows move focus and Super+Shift+arrows swap windows by position on a Mosaic desktop, and work as before everywhere else. Needs Mosaic on." }
+      ]}
+    ]
+  },
+  {
+    // THE OVERVIEW'S SEARCH (owner, 2026-11-26: "I also want these options and
+    // preferences for search in a new Search section"). Last, so every section
+    // before it keeps its Alt+number. Its keys kept their names when they moved
+    // here from Overview; the lists are the plugin's file
+    // ($XDG_STATE_HOME/hyprdrive/search), through hdpanel search-prefs.
+    id: "search", title: "Search", icon: "\uf002", group: "search",
+    subtitle: "What the overview's search finds, what comes first, and what it has learned.",
+    cards: [
+      { title: "Results", rows: [
+        { type: "choice", key: P + "search:results_text_size", label: "Search results text size",
+          desc: "How large the text in the search results is: the headings, the rows and the preview on the right. The search bar keeps its size. The rows grow with the text, so a larger size can show fewer results at once. It adds to the Text size in General." },
+        { type: "slider", key: P + "search:results_text_scale", label: "Custom size", min: 0.8, max: 1.5, step: 0.05, fmt: "percent", when: "resultsTextCustom",
+          desc: "100% is the default size." },
+        { type: "toggle", key: P + "search:browse_on_click", label: "Browse on click",
+          desc: "Clicking the search bar opens the results before you type: the menu, your folders and the AI tools." }
+      ]},
+      // WHAT APPEARS.
+      { title: "What appears", rows: [
+        { type: "toggle", key: P + "search:show_apps", label: "Apps",
+          desc: "Apps installed on this computer. One that is open switches to its window." },
+        { type: "toggle", key: P + "search:show_menu", label: "Menu and system actions",
+          desc: "The entries of the system menu: settings, screenshots, power and the rest. On Omarchy, the Omarchy menu." },
+        { type: "toggle", key: P + "search:power_actions", label: "Power and session actions",
+          desc: "Type lock, log out, restart, shut down or hibernate to get that action; all but Lock ask you to press Enter twice." },
+        { type: "toggle", key: P + "search:show_files", label: "Files and folders",
+          desc: "Files and folders whose names match, and your folder shortcuts when nothing is typed." },
+        { type: "toggle", key: P + "search:show_tools", label: "AI & Tools",
+          desc: "The calculator, your AI agents, Define and Translate, and web search." },
+        { type: "toggle", key: P + "search:dictionary", label: "Dictionary", when: "searchToolsOn",
+          desc: "Type “define” and a word to look it up on Wiktionary." },
+        { type: "toggle", key: P + "search:translate", label: "Translate", when: "searchToolsOn",
+          desc: "Type “tr” and some text to translate it (the free MyMemory service, or your own LibreTranslate server)." }
+      ]},
+      { title: "What comes first", rows: [
+        { type: "toggle", key: P + "search:learn", label: "Learn from what I pick",
+          desc: "Pick a result that wasn't first for what you typed, twice, and it comes first for that from then on. Unused for 60 days, it is forgotten." },
+        { type: "searchlist", list: "pins", label: "Suggested first",
+          desc: "Results you chose Suggest First for in their right-click menu, and what you typed then. Each comes first for that, and for what you type on from it.",
+          empty: "Nothing yet. Right-click a result and pick Suggest First." },
+        { type: "action", action: "forget", label: "Forget what search has learned",
+          desc: "Search goes back to ranking results as it did at first. Your suggested-first and hidden results stay.",
+          button: "Forget", confirm: "Click again to forget", when: "searchLearned" }
+      ]},
+      { title: "Hidden results", rows: [
+        { type: "searchlist", list: "hidden", label: "Hidden results",
+          desc: "Results and groups you chose Never Show for. Search leaves them out until you restore them.",
+          empty: "Nothing is hidden. Right-click a result and pick Never Show This." }
+      ]},
+      { title: "Easter egg", rows: [
+        { type: "toggle", key: P + "search:easter_egg", label: "Easter egg",
+          desc: "Indecision has its rewards." }
       ]}
     ]
   }

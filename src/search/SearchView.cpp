@@ -5,6 +5,7 @@
 #include "SearchView.hpp"
 #include "Rows.hpp"
 #include "MotionCurves.hpp"
+#include "OverviewMenuModel.hpp"
 
 using namespace OverviewDetail;
 
@@ -257,6 +258,7 @@ SSearchLayout layoutSearch(const SSearchLayoutInputs& IN, const std::vector<SSea
             .icon        = RESULTS[I].icon,
             .iconFont    = RESULTS[I].iconFont,
             .selected    = (IN.zone == EOverviewNavZone::Result && sc<int>(I) == out.selection),
+            .pinned      = RESULTS[I].pinned,
         };
     };
 
@@ -820,7 +822,24 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
             }
             texFade = FADE * CARD.alpha * (1.F - ASK);
 
-            const auto ROWTEX = OverviewRender::text(ITEM.name, FG, ROWPX, false, "", std::max(1, sc<int>(ROW.width - textIndent) - sc<int>(ROWPAD)), 500);
+            // THE PIN MARK (a result suggested first for this query, from its
+            // menu): a small thumb-tack at the row's right end, in the dim
+            // ink, the name and description stopping short of it.
+            float pinW = 0.F;
+            if (ITEM.pinned) {
+                const int  PINPX = std::max(1, sc<int>(std::round(11.F * BSCALE)));
+                const auto PIN   = OverviewRender::text(Hyprdrive::OverviewMenu::Glyph::PIN,
+                                                        ITEM.selected ? Hyprdrive::Config::themeSelectedText() : Hyprdrive::Config::themeMutedText(), PINPX, false,
+                                                        "JetBrainsMono Nerd Font", 0, 400);
+                if (PIN && PIN->ok()) {
+                    const CBox PINBOX{ROW.x + ROW.width - ROWPAD - sc<float>(PIN->m_size.x), ROW.y + std::round((ROW.height - sc<float>(PIN->m_size.y)) / 2.F),
+                                      sc<float>(PIN->m_size.x), sc<float>(PIN->m_size.y)};
+                    ADDTEX(PIN, CBox{PINBOX}.round());
+                    pinW = sc<float>(PIN->m_size.x) + std::round(6.F * BSCALE);
+                }
+            }
+
+            const auto ROWTEX = OverviewRender::text(ITEM.name, FG, ROWPX, false, "", std::max(1, sc<int>(ROW.width - textIndent - pinW) - sc<int>(ROWPAD)), 500);
             if (ROWTEX && ROWTEX->ok()) {
                 CBox rowText{ROW.x + textIndent, ROW.y + std::round((ROW.height - sc<float>(ROWTEX->m_size.y)) / 2.F), sc<float>(ROWTEX->m_size.x), sc<float>(ROWTEX->m_size.y)};
                 // The icon grew by (ITEMGROW - 1) of its width: the name moves
@@ -830,7 +849,7 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
 
                 if (!ITEM.description.empty()) {
                     const float DESCX = rowText.x + rowText.width + std::round(8.F * BSCALE);
-                    const int   DESCW = sc<int>((ROW.x + ROW.width - ROWPAD) - DESCX);
+                    const int   DESCW = sc<int>((ROW.x + ROW.width - ROWPAD - pinW) - DESCX);
                     if (DESCW > sc<int>(std::round(24.F * BSCALE))) {
                         const auto DESCFG = ITEM.selected ? FG : Hyprdrive::Config::themeMutedText();
                         const int  DESCPX = std::max(1, sc<int>(std::round(11.F * BSCALE)));
@@ -1398,7 +1417,10 @@ std::string overviewSearchReport() {
     if (N.selection >= 0 && N.selection < sc<int>(ROWS.size()))
         out += " selRow=" + searchQuoted(ROWS[sc<size_t>(N.selection)].name);
     for (size_t i = 0; i < ROWS.size() && i < 24; ++i)
-        out += std::format("\n  row {} c{} {} {}{}", i, ROWS[i].column, searchRowKind(ROWS[i]), searchQuoted(ROWS[i].name),
+        // A row ranked first by the search preferences says why (SearchPrefs.hpp):
+        // " pinned" (a pin, its mark drawn) or " learned".
+        out += std::format("\n  row {} c{} {} {}{}{}", i, ROWS[i].column, searchRowKind(ROWS[i]), searchQuoted(ROWS[i].name),
+                           ROWS[i].pinned ? " pinned" : ROWS[i].boosted ? " learned" : "",
                            ROWS[i].omarchy && ROWS[i].omarchy->power != 0 ? searchPowerTail(*ROWS[i].omarchy) : std::string{});
     for (const auto& OV : scrollOverviews())
         if (const auto* O = dynamic_cast<const COverview*>(OV.get()))

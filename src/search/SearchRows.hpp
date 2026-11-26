@@ -49,7 +49,102 @@ struct SSearchRow {
     std::string                  toolTitle;    // row 0 only: the headword / source text
     std::string                  toolSubtitle; // row 0 only: "Wiktionary" / "en → es · MyMemory"
     bool                         toolStatus = false; // a "Looking up…" / "Nothing found" row, not a result
+
+    // SEARCH PREFERENCES (SearchPrefs.hpp): ranked first by a pin or by
+    // learning -- it leads its column and is the row Enter runs -- and, for
+    // a pin, drawn with the pin mark.
+    bool                         boosted = false;
+    bool                         pinned  = false;
 };
+
+// A row's identity for the search preferences (SearchPrefsModel.hpp), stable
+// across sessions: "app:<desktop id>" (canonical, as the dock's per-app lists
+// are keyed), "file:<absolute path>" (files and folders), an agent's
+// "agent:<prefix>", "tool:define" / "tool:translate", "web:google", and
+// "menu:<id>" for the System / Omarchy menu's entries. "" for what cannot be
+// pinned or hidden: Back, a calculation, a dictionary sense, a status row.
+inline std::string overviewRowPrefId(const SSearchRow& r) {
+    if (r.tool != 0 || r.toolStatus)
+        return {};
+    if (r.app)
+        return r.app->id.empty() ? std::string{} : "app:" + Hyprdrive::AppIdentity::canonical(r.app->id);
+    if (!r.omarchy)
+        return {};
+    const auto& O = *r.omarchy;
+    using K       = SearchBackend::EItemKind;
+    switch (O.kind) {
+        case K::File: return O.id.starts_with("file:") ? O.id : O.filePath.empty() ? std::string{} : "file:" + O.filePath;
+        case K::Agent: return O.id;
+        case K::Action:
+            if (O.id.starts_with("tool:") || O.id.starts_with("web:"))
+                return O.id;
+            [[fallthrough]];
+        case K::Menu: return O.id.empty() ? std::string{} : "menu:" + O.id;
+        default: return {};
+    }
+}
+
+// The group a row's "Never Show" can hide it with: "apps", "menu", "files"
+// (the columns, which the Search settings also switch), and AI & Tools' own:
+// "calculator", "agents", "tools" (Define / Translate), "web".
+inline std::string overviewRowPrefGroup(const SSearchRow& r) {
+    if (r.app)
+        return "apps";
+    if (!r.omarchy || r.tool != 0)
+        return {};
+    const auto& O = *r.omarchy;
+    using K       = SearchBackend::EItemKind;
+    switch (O.kind) {
+        case K::File: return "files";
+        case K::Calculator: return "calculator";
+        case K::Agent: return "agents";
+        case K::Action:
+            if (O.id.starts_with("tool:"))
+                return "tools";
+            if (O.id.starts_with("web:"))
+                return "web";
+            return "menu";
+        case K::Menu: return "menu";
+        default: return {};
+    }
+}
+
+// What "Never Show <group>" calls a group (AI & Tools' only; the columns
+// are switched in the settings' Search section).
+inline std::string overviewPrefGroupLabel(const std::string& group) {
+    if (group == "agents")
+        return "AI Agent Results";
+    if (group == "calculator")
+        return "Calculator Results";
+    if (group == "tools")
+        return "Define and Translate";
+    if (group == "web")
+        return "Web Search";
+    return {};
+}
+
+// Hidden rows out, and the one a pin or learning ranks first moved to the
+// front, where it leads its column and is the row Enter runs.
+inline void overviewApplySearchPrefs(std::vector<SSearchRow>& rows, const std::string& query) {
+    const auto&                                     STORE = Hyprdrive::SearchPrefs::store();
+    std::vector<Hyprdrive::SearchPrefs::SCandidate> cands;
+    cands.reserve(rows.size());
+    for (const auto& R : rows)
+        cands.push_back({overviewRowPrefId(R), overviewRowPrefGroup(R)});
+    const auto RANK = Hyprdrive::SearchPrefs::rank(STORE, query, cands, Hyprdrive::Config::getSearchLearn());
+    std::vector<SSearchRow> out;
+    out.reserve(rows.size());
+    if (RANK.boosted >= 0) {
+        auto& B   = rows[sc<size_t>(RANK.boosted)];
+        B.boosted = true;
+        B.pinned  = RANK.why == Hyprdrive::SearchPrefs::EBoost::Pinned;
+        out.push_back(std::move(B));
+    }
+    for (size_t i = 0; i < rows.size(); ++i)
+        if (!RANK.hidden[i] && sc<int>(i) != RANK.boosted)
+            out.push_back(std::move(rows[i]));
+    rows = std::move(out);
+}
 
 inline PHLWINDOW overviewWindowForApp(const AppSearch::SEntry& entry);
 
@@ -87,6 +182,7 @@ inline std::vector<SSearchRow> overviewSearchRows(Search::CSession& S) {
         uint64_t    members = 0;
         uint64_t    apps    = 0;
         uint64_t    power   = 0;
+        uint64_t    prefs   = 0;
         bool        filled  = false;
 
         std::chrono::steady_clock::time_point builtAt{};
@@ -103,8 +199,11 @@ inline std::vector<SSearchRow> overviewSearchRows(Search::CSession& S) {
     const uint64_t MEMBERS = Membership::generation();
     const uint64_t APPS    = AppSearch::inventoryGeneration();
     const uint64_t POWER   = Hyprdrive::Power::generation();
+    // A pin or a Never Show from the result's menu shows at once.
+    const uint64_t PREFS   = Hyprdrive::SearchPrefs::generation();
 
-    if (MEMO.filled && FRESH && MEMO.query == Q && MEMO.browse == MENU_BROWSE && MEMO.route == ROUTE && MEMO.inputs == INPUTS && MEMO.members == MEMBERS && MEMO.apps == APPS && MEMO.power == POWER)
+    if (MEMO.filled && FRESH && MEMO.query == Q && MEMO.browse == MENU_BROWSE && MEMO.route == ROUTE && MEMO.inputs == INPUTS && MEMO.members == MEMBERS && MEMO.apps == APPS &&
+        MEMO.power == POWER && MEMO.prefs == PREFS)
         return MEMO.rows;
 
     MEMO.query   = Q;
@@ -114,6 +213,7 @@ inline std::vector<SSearchRow> overviewSearchRows(Search::CSession& S) {
     MEMO.members = MEMBERS;
     MEMO.apps    = APPS;
     MEMO.power   = POWER;
+    MEMO.prefs   = PREFS;
     MEMO.rows    = overviewSearchRowsLive(S);
     MEMO.builtAt = NOW;
     MEMO.filled  = true;
@@ -211,7 +311,12 @@ inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S) {
     // ------------------------------------------------------------------------
     std::vector<SSearchRow> runningApps, menuRows, otherApps;
 
-    if (!Q.empty() && !MENU_BROWSE) {
+    // The Search settings' columns (search:show_apps / show_menu /
+    // show_files / show_tools).
+    const bool SHOW_APPS = Hyprdrive::Config::getSearchShows("apps"), SHOW_MENU = Hyprdrive::Config::getSearchShows("menu"),
+               SHOW_FILES = Hyprdrive::Config::getSearchShows("files"), SHOW_TOOLS = Hyprdrive::Config::getSearchShows("tools");
+
+    if (SHOW_APPS && !Q.empty() && !MENU_BROWSE) {
         for (const auto* E : AppSearch::search(Q, 6)) {
             SSearchRow row{E->name, "", E->icon, "", E, {}, std::nullopt, 0};
             if (overviewWindowForApp(*E))
@@ -228,8 +333,10 @@ inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S) {
     // with space for fourteen rows still never showed more than eight
     // (user, 2026-09-23).
     const size_t MENU_LIMIT = (Q.empty() || MENU_BROWSE) ? 24 : OVERVIEW_RESULT_ROWS_ALONE;
-    for (const auto& item : SearchBackend::searchMenu(Q, MENU_LIMIT))
-        menuRows.push_back({item.name, item.description, item.icon, item.iconFont, nullptr, {}, item, 0});
+    if (SHOW_MENU) {
+        for (const auto& item : SearchBackend::searchMenu(Q, MENU_LIMIT))
+            menuRows.push_back({item.name, item.description, item.icon, item.iconFont, nullptr, {}, item, 0});
+    }
 
 
     // POWER AND SESSION ACTIONS (PowerActions.hpp, search:power_actions): for
@@ -291,7 +398,7 @@ inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S) {
     // ------------------------------------------------------------------------
     // COLUMN 1: FILES & FOLDERS (Omarchy Find Index)
     // ------------------------------------------------------------------------
-    if (!MENU_BROWSE) {
+    if (SHOW_FILES && !MENU_BROWSE) {
         if (Q.empty()) {
             for (const auto& f : SearchBackend::recentFiles()) {
                 rows.push_back({f.name, f.description, f.icon, "", nullptr, {}, f, 1});
@@ -306,6 +413,10 @@ inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S) {
     // ------------------------------------------------------------------------
     // COLUMN 2: AI AGENTS & TOOLS
     // ------------------------------------------------------------------------
+    if (!SHOW_TOOLS) {
+        overviewApplySearchPrefs(rows, Q);
+        return rows;
+    }
     if (!Q.empty()) {
         if (const auto calc = SearchBackend::evaluateCalculator(Q); calc) {
             rows.push_back({calc->name, calc->description, calc->icon, "", nullptr, {}, *calc, 2});
@@ -363,6 +474,7 @@ inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S) {
             rows.push_back({item.name, item.description, item.icon, item.iconFont, nullptr, {}, item, 2});
     }
 
+    overviewApplySearchPrefs(rows, Q);
     return rows;
 }
 
@@ -429,6 +541,10 @@ inline PHLWINDOW overviewWindowForApp(const AppSearch::SEntry& entry) {
     return best;
 }
 inline int overviewFirstAppIndex(const std::vector<SSearchRow>& rows) {
+    // A pin or what search learned (overviewApplySearchPrefs) decides first.
+    for (size_t i = 0; i < rows.size(); ++i)
+        if (rows[i].boosted)
+            return sc<int>(i);
     int firstCol0 = -1;
     for (size_t i = 0; i < rows.size(); ++i) {
         if (rows[i].column != 0)

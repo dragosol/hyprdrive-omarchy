@@ -568,7 +568,7 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     // The boxes carry over by index, so the hover is tested this frame against
     // where the rows were, and the row that moves up under the pointer lights
     // rather than the whole menu blinking unlit for a frame.
-    if (M.stale && LIVE && !M.infoView && !M.editing) {
+    if (M.stale && LIVE && !M.infoView && !M.editing && !M.overlay) {
         M.stale   = false;
         auto rows = buildRows(M.item, monitor);
         for (size_t i = 0; i < rows.size() && i < M.rows.size(); ++i) {
@@ -647,9 +647,13 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
                 t.label = OverviewRender::text(ROW.label, DIM_COLOR, FONTPX, false, "", 0, 500);
             for (const auto& B : ROW.inlines) {
                 const bool CHIP = !ROW.label.empty();
-                t.segLabels.push_back(OverviewRender::text(B.label, CHIP && !B.on ? DIM_COLOR : LABEL_COLOR, FONTPX, false, "", 0, 500));
+                // A greyed segment (an overlay menu's Move Left on the first
+                // desktop) as a disabled row is drawn: dim, and dimmer still.
+                const auto INKOF = B.disabled ? DIM_COLOR.modifyA(0.6F) : CHIP && !B.on ? DIM_COLOR : LABEL_COLOR;
+                t.segLabels.push_back(OverviewRender::text(B.label, INKOF, FONTPX, false, "", 0, 500));
                 t.segGlyphs.push_back(B.glyph.empty() ? SP<Render::ITexture>{} :
-                                                        OverviewRender::text(B.glyph, B.on ? LABEL_COLOR : DIM_COLOR.modifyA(0.8F), FONTPX, false, "JetBrainsMono Nerd Font", 0, 400));
+                                                        OverviewRender::text(B.glyph, B.disabled ? DIM_COLOR.modifyA(0.45F) : B.on ? LABEL_COLOR : DIM_COLOR.modifyA(0.8F), FONTPX, false,
+                                                                             "JetBrainsMono Nerd Font", 0, 400));
             }
             const auto FIRST = t.label && t.label->ok() ? t.label : !t.segLabels.empty() ? t.segLabels.front() : SP<Render::ITexture>{};
             if (!FIRST || !FIRST->ok()) {
@@ -747,12 +751,25 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     if (!scrolling)
         M.scrollTop = 0;
 
-    const float CX = sc<float>(M.anchor.x) + sc<float>(M.anchor.width) / 2.F;
+    const float CX = M.overlay ? sc<float>(M.at.x) : sc<float>(M.anchor.x) + sc<float>(M.anchor.width) / 2.F;
     CBox        plate{std::round(CX - width / 2.F), std::round(BOTTOM - height), std::round(width), std::round(height)};
     // Wholly on screen, border and all, with room to breathe: clamped flush to
     // 0 the plate's left border sat ON the screen edge and half of it was cut
     // away (user, 2026-09-29, an app far left on the dock).
     const double EDGE = std::round(MENU_EDGE_MARGIN * SCALE);
+    // AN OVERLAY MENU hangs off the point it opened at, as a desktop's context
+    // menu does: its top-left corner a hair below the pointer, or its bottom
+    // edge a hair above it when the monitor has no room below (a result row
+    // near the bottom of the screen). It grows out of that point.
+    bool above = false;
+    if (M.overlay) {
+        const double MONH = monitor->m_size.y * SCALE;
+        const double GAP  = std::round(4.F * SCALE);
+        above             = M.at.y + GAP + plate.height + EDGE > MONH && M.at.y - GAP - plate.height >= EDGE;
+        plate.x           = std::round(M.at.x);
+        plate.y           = above ? std::round(M.at.y - GAP - plate.height) : std::round(M.at.y + GAP);
+        plate.y           = std::clamp(plate.y, EDGE, std::max(EDGE, MONH - plate.height - EDGE));
+    }
     plate.x           = std::clamp(plate.x, EDGE, std::max(EDGE, monitor->m_size.x * SCALE - plate.width - EDGE));
     plate.y           = std::max(EDGE, plate.y);
 
@@ -772,7 +789,9 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     const float  OP   = std::clamp(OPENP, 0.F, 1.F);
     const double S    = MENU_OPEN_FROM + (1.0 - MENU_OPEN_FROM) * OP;
     const double OX   = std::clamp(sc<double>(CX), plate.x, plate.x + plate.width);
-    const double OY   = plate.y + plate.height;
+    // The dock's menus grow up out of their icon; an overlay menu out of its
+    // point -- down from it, or up when it hangs above.
+    const double OY   = M.overlay && !above ? plate.y : plate.y + plate.height;
     const auto   XF   = [&](CBox b) { return b.empty() ? b : CBox{OX + (b.x - OX) * S, OY + (b.y - OY) * S, b.width * S, b.height * S}; };
     // The frame on whole pixels, edge by edge (user, 2026-11-17: its right
     // border missing while it grew). Hyprland clips a border to the damage
@@ -815,13 +834,23 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
         int hr = -1, hi = -1;
         for (size_t i = 0; i < M.rows.size(); ++i) {
             const auto& R = M.rows[i];
-            if (R.kind == ERow::Separator || R.disabled || R.box.empty() || !R.box.containsPoint(MOUSE))
+            if (R.kind == ERow::Separator || R.disabled || R.inert || R.box.empty() || !R.box.containsPoint(MOUSE))
                 continue;
             hr = sc<int>(i);
             for (size_t b = 0; b < R.inlines.size(); ++b)
-                if (ARMED && R.inlines[b].kind != ERow::Separator && !R.inlines[b].box.empty() && R.inlines[b].box.containsPoint(MOUSE))
+                if (ARMED && R.inlines[b].kind != ERow::Separator && !R.inlines[b].disabled && !R.inlines[b].box.empty() && R.inlines[b].box.containsPoint(MOUSE))
                     hi = sc<int>(b);
             break;
+        }
+        // An overlay menu walked by the keyboard lights the key's row (and
+        // segment) for as long as the pointer stays where it was; the first
+        // move hands the hover back to it.
+        if (M.overlay && M.keyNav) {
+            if (std::abs(MOUSE.x - M.keyMouse.x) < 1.0 && std::abs(MOUSE.y - M.keyMouse.y) < 1.0) {
+                hr = M.key.row;
+                hi = M.key.seg;
+            } else
+                M.keyNav = false;
         }
         if (hr != M.hoverRow || hi != M.hoverInl) {
             M.hoverRow     = hr;
@@ -1172,16 +1201,44 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     renderRowPeek(monitor, M, plate, LIVE, Time::steadyNow());
 }
 
+// The dock's own menus, over the dock. An overlay menu (the overview's) is
+// renderOverlayMenu's, drawn after everything the overview draws.
 void renderMenu(PHLMONITOR monitor, const SLayout& layout) {
-    if (g_menuGhost) {
+    // An overlay menu's ghost left over once the overview has gone: let go.
+    if (g_menuGhost && g_menuGhost->menu.overlay && menuGhostP(*g_menuGhost) <= 0.001F)
+        g_menuGhost.reset();
+    if (g_menuGhost && !g_menuGhost->menu.overlay) {
         const float P = menuGhostP(*g_menuGhost);
         if (P <= 0.001F)
             g_menuGhost.reset();
         else
             renderMenuOne(monitor, layout, g_menuGhost->menu, P);
     }
-    if (g_menu)
+    if (g_menu && !g_menu->overlay)
         renderMenuOne(monitor, layout, *g_menu, menuOpenP(*g_menu));
 }
+}
+
+void renderOverlayMenu(PHLMONITOR monitor) {
+    if (!monitor)
+        return;
+    const SLayout NONE{};
+    if (g_menuGhost && g_menuGhost->menu.overlay) {
+        const float P = menuGhostP(*g_menuGhost);
+        if (P <= 0.001F)
+            g_menuGhost.reset();
+        else
+            renderMenuOne(monitor, NONE, g_menuGhost->menu, P);
+    }
+    if (g_menu && g_menu->overlay)
+        renderMenuOne(monitor, NONE, *g_menu, menuOpenP(*g_menu));
+}
+
+bool overlayMenuAnimating(PHLMONITOR monitor) {
+    if (!monitor)
+        return false;
+    if (g_menuGhost && g_menuGhost->menu.overlay && g_menuGhost->menu.monitor == monitor->m_id)
+        return true;
+    return g_menu && g_menu->overlay && g_menu->monitor == monitor->m_id && (menuHoverRunning(*g_menu) || menuOpening(*g_menu));
 }
 }

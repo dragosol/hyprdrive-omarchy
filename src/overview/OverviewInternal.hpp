@@ -26,6 +26,7 @@
 #include "PowerRun.hpp"
 #include "ToolSearch.hpp"
 #include "SearchSession.hpp"
+#include "SearchPrefs.hpp"
 #include "TileChrome.hpp"
 #include "WindowPill.hpp"
 

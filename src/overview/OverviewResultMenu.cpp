@@ -1,0 +1,265 @@
+// COverview: THE OVERVIEW'S MENUS, a search result's, and the keyboard's way
+// to either (owner, 2026-11-26: "I also want a context menu inside overview,
+// for both desktop strip and search results, with useful options"; the
+// desktop strip's is OverviewStripMenu.cpp). A right-click on a desktop's
+// cell in the strip, or on a search result -- or the Menu key / Shift+F10 on
+// the selected one -- opens the dock's
+// context menu there (Dock::openOverlayMenu: one plate, one motion, one way to
+// click, Escape and click-away close it and leave the overview up). What it
+// offers is OverviewMenuModel.hpp's, for the facts gathered here; what its
+// rows do is carried out here, on the live desktops and the search session.
+//
+// The menu outlives nothing: the overview's close() closes it. Its handler
+// holds no pointer to this overview -- it finds the overview of its monitor
+// again when a row is picked, and does nothing if there is none.
+#include "OverviewParts.hpp"
+#include "Rows.hpp"
+#include "Minimize.hpp"
+#include "Locations.hpp"
+#include "OverviewMenuModel.hpp"
+
+#include <hyprland/src/desktop/state/WindowState.hpp>
+#include <hyprutils/os/Process.hpp>
+
+#include <filesystem>
+
+using namespace OverviewDetail;
+namespace OM = Hyprdrive::OverviewMenu;
+
+namespace {
+    COverview* overviewOn(MONITORID monitor) {
+        for (const auto& OV : scrollOverviews())
+            if (auto* S = dynamic_cast<COverview*>(OV.get()); S && !S->isClosing())
+                if (const auto M = S->pMonitor.lock(); M && M->m_id == monitor)
+                    return S;
+        return nullptr;
+    }
+
+    void copyText(const std::string& text) {
+        if (!text.empty())
+            Hyprutils::OS::CProcess("/usr/bin/wl-copy", {text}).runAsync();
+    }
+}
+
+// ------------------------------------------------------- search results
+
+OM::SResultFacts COverview::resultFacts(int index) const {
+    OM::SResultFacts r;
+    auto&            S       = m_search;
+    const auto       RESULTS = overviewSearchRows(S);
+    if (index < 0 || index >= sc<int>(RESULTS.size()))
+        return r;
+    const auto& ROW = RESULTS[sc<size_t>(index)];
+    if (ROW.tool != 0 || ROW.toolStatus)
+        return r;
+    r.name  = ROW.name;
+    r.id    = overviewRowPrefId(ROW);
+    r.query = S.query.windowsOnly ? std::string{} : S.query.text;
+    const auto GROUP = overviewRowPrefGroup(ROW);
+    r.groupLabel     = overviewPrefGroupLabel(GROUP);
+    r.pinned         = ROW.pinned || Hyprdrive::SearchPrefs::pinnedFor(Hyprdrive::SearchPrefs::store(), r.query, r.id);
+    if (ROW.app) {
+        r.kind = OM::EResult::App;
+        if (const auto W = overviewWindowForApp(*ROW.app)) {
+            const auto MON = pMonitor.lock();
+            r.running      = true;
+            r.elsewhere    = MON && W->m_workspace != MON->m_activeWorkspace;
+        }
+        r.dockable = !ROW.app->id.empty();
+        r.inDock   = r.dockable && Hyprdrive::Dock::isFavorite(ROW.app->id);
+        return r;
+    }
+    if (!ROW.omarchy)
+        return OM::SResultFacts{}; // a provider row: no menu
+    const auto& O = *ROW.omarchy;
+    using K       = SearchBackend::EItemKind;
+    switch (O.kind) {
+        case K::Menu: r.kind = OM::EResult::MenuEntry; break;
+        case K::Back: return OM::SResultFacts{};
+        case K::Action:
+            r.kind = O.id.starts_with("tool:") ? OM::EResult::Tool : O.id.starts_with("web:") ? OM::EResult::Web : OM::EResult::Action;
+            break;
+        case K::Agent:
+            r.kind       = OM::EResult::Agent;
+            r.canDefault = SearchBackend::canBeDefaultAgent(O) && !SearchBackend::isDefaultAgent(O);
+            break;
+        case K::Calculator: r.kind = OM::EResult::Calculator; break;
+        case K::File: {
+            std::error_code ec;
+            r.kind         = !O.filePath.empty() && std::filesystem::is_directory(O.filePath, ec) ? OM::EResult::Folder : OM::EResult::File;
+            r.canQuickLook = O.canQuickLook;
+            break;
+        }
+        default: return OM::SResultFacts{};
+    }
+    return r;
+}
+
+namespace {
+    // The result a menu was opened on, where it is NOW: the rows can re-rank
+    // under an open menu (a provider answering). By its id, else by its name.
+    int findResult(Search::CSession& S, const std::string& id, const std::string& name, int was) {
+        const auto ROWS = overviewSearchRows(S);
+        if (was >= 0 && was < sc<int>(ROWS.size()) && overviewRowPrefId(ROWS[sc<size_t>(was)]) == id && ROWS[sc<size_t>(was)].name == name)
+            return was;
+        for (size_t i = 0; i < ROWS.size(); ++i)
+            if (!id.empty() ? overviewRowPrefId(ROWS[i]) == id : ROWS[i].name == name)
+                return sc<int>(i);
+        return -1;
+    }
+}
+
+bool COverview::runResultAction(const std::string& action, int index, const OM::SResultFacts& facts) {
+    auto&      S   = m_search;
+    const int  IDX = findResult(S, facts.id, facts.name, index);
+    const auto ROWS = overviewSearchRows(S);
+    const auto* ROW = IDX >= 0 ? &ROWS[sc<size_t>(IDX)] : nullptr;
+    const auto  refresh = [&] {
+        damage();
+        requestInputFrame();
+    };
+    // Enter's way out: a window to switch to goes with the close.
+    const auto runAndClose = [&](bool newInstance) {
+        if (IDX < 0)
+            return;
+        S.nav.selection = IDX;
+        if (activateSearchResult(S, IDX, newInstance)) {
+            if (const auto W = S.nav.pendingFocus.lock()) {
+                closeOnWindow = W;
+                S.nav.pendingFocus.reset();
+            }
+            close();
+        } else
+            refresh();
+    };
+    const auto selectId = [&](const std::string& id) {
+        const auto NOW = overviewSearchRows(S);
+        for (size_t i = 0; i < NOW.size(); ++i)
+            if (overviewRowPrefId(NOW[i]) == id) {
+                S.nav.selection = sc<int>(i);
+                S.nav.zone      = EOverviewNavZone::Result;
+                return;
+            }
+    };
+    const std::string PATH = ROW && ROW->omarchy ? ROW->omarchy->filePath : std::string{};
+
+    if (action == OM::R_OPEN)
+        runAndClose(false);
+    else if (action == OM::R_NEW_WINDOW)
+        runAndClose(true);
+    else if (action == OM::R_QUICK_LOOK && !PATH.empty()) {
+        SearchBackend::toggleSushi(PATH);
+        refresh();
+    } else if (action == OM::R_REVEAL && !PATH.empty()) {
+        Hyprdrive::Locations::reveal(PATH);
+        close();
+    } else if (action == OM::R_COPY_PATH)
+        copyText(PATH);
+    else if (action == OM::R_COPY_NAME)
+        copyText(facts.name);
+    else if (action == OM::R_PIN && !facts.id.empty() && !facts.query.empty()) {
+        Hyprdrive::SearchPrefs::pin(facts.query, facts.id, facts.name);
+        selectId(facts.id); // it leads now, and Enter runs it
+        refresh();
+    } else if (action == OM::R_UNPIN && !facts.id.empty()) {
+        Hyprdrive::SearchPrefs::unpin(facts.query, facts.id);
+        selectId(facts.id);
+        refresh();
+    } else if (action == OM::R_HIDE && !facts.id.empty()) {
+        Hyprdrive::SearchPrefs::hide(facts.id, facts.name);
+        S.nav.selection = -1;
+        S.nav.selectFirstPending = !S.query.text.empty();
+        refresh();
+    } else if (action == OM::R_HIDE_GROUP && ROW) {
+        const auto GROUP = overviewRowPrefGroup(*ROW);
+        if (!GROUP.empty() && !overviewPrefGroupLabel(GROUP).empty())
+            Hyprdrive::SearchPrefs::hide(Hyprdrive::SearchPrefs::groupId(GROUP), overviewPrefGroupLabel(GROUP));
+        S.nav.selection          = -1;
+        S.nav.selectFirstPending = !S.query.text.empty();
+        refresh();
+    } else if ((action == OM::R_DOCK_ADD || action == OM::R_DOCK_DEL) && ROW && ROW->app)
+        Hyprdrive::Dock::setFavorite(ROW->app->id, action == OM::R_DOCK_ADD);
+    else if (action == OM::R_CLOSE_WIN && ROW && ROW->app) {
+        if (const auto W = overviewWindowForApp(*ROW->app))
+            W->sendClose();
+    } else if (action == OM::R_MOVE_HERE && ROW && ROW->app) {
+        const auto MON = pMonitor.lock();
+        if (const auto W = overviewWindowForApp(*ROW->app); W && MON && MON->m_activeWorkspace && !MON->m_activeWorkspace->m_isSpecialWorkspace) {
+            if (Hyprdrive::Minimize::isMinimized(W))
+                Hyprdrive::Minimize::restore(W);
+            (void)::Config::Actions::moveToWorkspace(MON->m_activeWorkspace, true, W);
+            onWorkspaceChange();
+        }
+    } else if (action == OM::R_DEFAULT && ROW && ROW->omarchy) {
+        SearchBackend::setDefaultAgent(*ROW->omarchy);
+        refresh();
+    }
+    return true;
+}
+
+bool COverview::openResultMenu(int index, const Vector2D& at, bool byKey) {
+    const auto MON = pMonitor.lock();
+    if (!MON || closing)
+        return false;
+    const auto FACTS = resultFacts(index);
+    auto       ITEMS = OM::resultItems(FACTS);
+    if (ITEMS.empty())
+        return false;
+    // The row it is for stays lit under the menu, as a right-clicked file does.
+    auto& S         = m_search;
+    S.nav.selection = index;
+    S.nav.zone      = EOverviewNavZone::Result;
+    const auto MONID = MON->m_id;
+    return Hyprdrive::Dock::openOverlayMenu(
+        MON, at, std::move(ITEMS),
+        [MONID, index, FACTS](const std::string& action) -> Hyprdrive::OverlayMenu::SReply {
+            if (auto* OV = overviewOn(MONID))
+                OV->runResultAction(action, index, FACTS);
+            return {};
+        },
+        byKey);
+}
+
+// A right press on a result row: its menu.
+bool COverview::resultMenuPress(const Vector2D& point) {
+    auto& S = m_search;
+    if (!overviewSearchPaneUp(S))
+        return false;
+    const auto* HIT = searchRowAt(S.layoutOn(searchMonitorId()), point);
+    if (!HIT || HIT->index < 0)
+        return false;
+    // A press on a row with nothing to offer (a status row) is still the
+    // pane's: it must not reach a tile under it.
+    openResultMenu(HIT->index, point, false);
+    return true;
+}
+
+// The Menu key / Shift+F10: the menu of what the keyboard has selected -- a
+// result, or a desktop of the strip -- under it.
+bool COverview::openMenuFromKey() {
+    const auto MON = pMonitor.lock();
+    if (!MON || closing)
+        return false;
+    auto& S = m_search;
+    if (S.nav.zone == EOverviewNavZone::Result && S.nav.selection >= 0) {
+        for (const auto& H : S.layoutOn(searchMonitorId()).hits)
+            if (H.index == S.nav.selection && !H.box.empty())
+                return openResultMenu(S.nav.selection, Vector2D{H.box.x + std::round(24.0 * MON->m_scale), H.box.y + H.box.height}, true);
+        return false;
+    }
+    if (S.nav.zone == EOverviewNavZone::Desktop && viewportCurrentWorkspace < images.size()) {
+        const CBox CELL = stripCellBox(viewportCurrentWorkspace, MON, scale->value());
+        if (CELL.empty())
+            return false;
+        return openStripMenu(viewportCurrentWorkspace, Vector2D{CELL.x + std::round(8.0 * MON->m_scale), CELL.y + CELL.height}, true);
+    }
+    return false;
+}
+
+bool overviewOpenMenuFromKey() {
+    const auto MON = Desktop::focusState()->monitor();
+    for (const auto& OV : scrollOverviews())
+        if (auto* S = dynamic_cast<COverview*>(OV.get()); S && !S->isClosing() && S->pMonitor.lock() == MON)
+            return S->openMenuFromKey();
+    return false;
+}

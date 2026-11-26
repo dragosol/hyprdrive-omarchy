@@ -201,6 +201,16 @@ static void registerConfigValuesFor() {
     addKey(makeShared<CBoolValue>(KEY("search:power_actions"),
                                   "typing lock, log out, restart, shut down or hibernate in the overview search offers that action, with this system's command; all but Lock ask for a second Enter",
                                   true));
+    // WHAT SEARCH LEARNS AND SHOWS (owner, 2026-11-26). The pins, the hidden
+    // results and what was learned live in $XDG_STATE_HOME/hyprdrive/search
+    // (SearchPrefs.hpp); these are the switches. All on: what search did
+    // before, plus learning.
+    addKey(makeShared<CBoolValue>(KEY("search:learn"),
+                                  "overview search learns from what you pick: a result you run instead of the first one, twice for the same query, comes first for it", true));
+    addKey(makeShared<CBoolValue>(KEY("search:show_apps"), "overview search lists apps", true));
+    addKey(makeShared<CBoolValue>(KEY("search:show_menu"), "overview search lists the system menu's entries (the Omarchy menu on Omarchy)", true));
+    addKey(makeShared<CBoolValue>(KEY("search:show_files"), "overview search lists files and folders", true));
+    addKey(makeShared<CBoolValue>(KEY("search:show_tools"), "overview search lists AI & Tools: the calculator, AI agents, Define and Translate, web search", true));
     addKey(makeShared<CBoolValue>(KEY("search:easter_egg"), "overview search: type a letter and backspace five times in four seconds and the pill plays search:easter_egg_video (off unless you turn it on)", false));
     addKey(makeShared<CStringValue>(KEY("search:easter_egg_video"), "the video the overview's easter egg plays, with its sound (needs ffmpeg); a missing file turns the egg off",
                                     Hyprlang::STRING{"~/.local/share/hyprdrive/easter-egg.mp4"}));
@@ -723,6 +733,27 @@ bool getSearchPowerActions() {
 bool getSearchTranslate() {
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:translate");
     return *VAL != 0;
+}
+
+bool getSearchLearn() {
+    static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:learn");
+    return *VAL != 0;
+}
+
+bool getSearchShows(std::string_view group) {
+    static auto& APPS  = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:show_apps");
+    static auto& MENU  = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:show_menu");
+    static auto& FILES = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:show_files");
+    static auto& TOOLS = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:show_tools");
+    if (group == "apps")
+        return *APPS != 0;
+    if (group == "menu")
+        return *MENU != 0;
+    if (group == "files")
+        return *FILES != 0;
+    if (group == "tools")
+        return *TOOLS != 0;
+    return true;
 }
 
 std::string getSearchTranslateEndpoint() {

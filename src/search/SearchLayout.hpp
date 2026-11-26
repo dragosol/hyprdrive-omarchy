@@ -179,6 +179,7 @@ struct SSearchLayout {
         size_t      hit = 0; // index into hits: this item's box, in draw order
         std::string name, description, icon, iconFont;
         bool        selected = false;
+        bool        pinned   = false; // "Suggest First" for this query: the pin mark at its right end
     };
 
     // X49: one rounded card per provider.

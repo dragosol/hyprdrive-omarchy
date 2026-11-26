@@ -1,0 +1,13 @@
+diff --git a/src/dock/DockPointer.cpp b/src/dock/DockPointer.cpp
+index f97d3129..0ba546d4 100644
+--- a/src/dock/DockPointer.cpp
++++ b/src/dock/DockPointer.cpp
+@@ -862,7 +862,7 @@ static std::vector<SRow> overlayRows(const std::vector<OverlayMenu::SItem>& item
+ static uint64_t g_overlaySerial = 0;
+ 
+ bool openOverlayMenu(PHLMONITOR monitor, const Vector2D& at, std::vector<OverlayMenu::SItem> items, std::function<OverlayMenu::SReply(const std::string&)> act, bool byKey) {
+-    if (!monitor || items.empty() || !act)
++    if (!monitor || items.empty() || !act || true) // CONTROL overview_menus: no overview menu opens
+         return false;
+     closeMenu();
+     g_menuGhost.reset();

@@ -573,7 +573,9 @@ const char* needsFramesReason(PHLMONITOR monitor, const SLayout& layout, const S
     // button under a resting pointer has to be asked for.
     if (g_menu && g_menu->monitor == monitor->m_id && g_menu->guarded)
         return "menu-guard";
-    if (g_menuGhost && g_menuGhost->menu.monitor == monitor->m_id)
+    // Only while it is still folding: an overlay menu's ghost is drawn by the
+    // overview, and one left over after it closed must not pump the desktop.
+    if (g_menuGhost && g_menuGhost->menu.monitor == monitor->m_id && menuGhostP(*g_menuGhost) > 0.001F)
         return "menu-collapse";
     // A row's preview fades, and while it shows it is live.
     if (g_menu && g_menu->monitor == monitor->m_id && menuPeekShowing(*g_menu))
@@ -958,7 +960,8 @@ static bool dockInUse(PHLMONITOR monitor, const SLayout& layout, const Vector2D&
     const auto BOX    = monitor->logicalBox();
     const auto POINT  = g_pInputManager->getMouseCoordsInternal();
     const bool ATEDGE = BOX.containsPoint(POINT) && POINT.y >= BOX.y + BOX.h - REVEAL_BAND;
-    return reach.containsPoint(mouse) || ATEDGE || menuOpen() || panelHoldsDock(monitor) || Stacks::holdsDock(monitor) || dragging() || DockDrop::draggingOut() ||
+    // The dock's own menu holds it out; the overview's (an overlay menu) is not the dock's.
+    return reach.containsPoint(mouse) || ATEDGE || dockMenuOpen() || panelHoldsDock(monitor) || Stacks::holdsDock(monitor) || dragging() || DockDrop::draggingOut() ||
         dragGlow(monitor, layout, mouse) > 0.001F;
 }
 

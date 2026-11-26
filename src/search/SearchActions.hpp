@@ -62,6 +62,13 @@ inline bool activateSearchResult(Search::CSession& S, int index, bool newInstanc
 
     const auto& ROW = RESULTS[index];
 
+    // LEARNING (SearchPrefs.hpp, search:learn): a result run for a typed
+    // query -- Enter, a click, the result menu's Open -- is one pick of it
+    // for that query; `first` is whether it was the row Enter would have run
+    // anyway. Before the branches below: a tool row rewrites the query.
+    if (!S.query.text.empty() && !S.query.windowsOnly && !ROW.toolStatus)
+        Hyprdrive::SearchPrefs::recordPick(S.query.text, overviewRowPrefId(ROW), index == overviewFirstAppIndex(RESULTS));
+
     // A tool row that rewrites the query (AI & Tools "Define" / "Translate"):
     // the panel turns into the tool, and the overview stays up to show it.
     if (ROW.omarchy && ROW.omarchy->kind == SearchBackend::EItemKind::Action && ROW.omarchy->actionCommand.starts_with(OVERVIEW_QUERY_REWRITE)) {
