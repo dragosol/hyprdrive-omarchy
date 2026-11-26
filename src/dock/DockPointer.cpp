@@ -1051,8 +1051,9 @@ std::string debugMenuReport(PHLMONITOR monitor) {
     // The filter: its query, the selection (row/button, "key" while the keys
     // drive it) and, per row below, " hidden" for a row the query drops.
     const auto FILTERED = menuFilterResult(*g_menu);
-    out += std::format("\n filter \"{}\" sel {}/{}{}{} pill {:.0f}", g_menu->query, g_menu->sel.row, g_menu->sel.inl, g_menu->keyNav ? " key" : "", FILTERED.none ? " nomatch" : "",
-                       g_menu->pillW);
+    // ...and the pill as drawn ("field none" while there is none).
+    out += std::format("\n filter \"{}\" sel {}/{}{}{} pill {:.0f} field {}", g_menu->query, g_menu->sel.row, g_menu->sel.inl, g_menu->keyNav ? " key" : "",
+                       FILTERED.none ? " nomatch" : "", g_menu->pillW, g_menu->fieldBox.empty() ? std::string{"none"} : BOX(g_menu->fieldBox));
     for (size_t i = 0; i < g_menu->rows.size(); ++i) {
         const auto& R = g_menu->rows[i];
         if (R.kind == ERow::Separator)

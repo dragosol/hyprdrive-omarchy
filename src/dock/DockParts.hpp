@@ -1313,7 +1313,9 @@ struct SMenu {
 
     // TYPE TO FILTER (owner, 2026-11-26: "a filter on dock context menus that
     // filters windows and options"; `dock:menu_filter`). `query` is what was
-    // typed, drawn in a search pill at the top of the plate by `letters` (the
+    // typed, drawn in a search pill at the plate's edge nearest its icon (the
+    // bottom: owner, 2026-11-26, "make it come out of the bottom instead of the
+    // top, centered"), centred, by `letters` (the
     // overview field's letters); every row folds away (`fold`, parallel to
     // `rows`) when it stops matching and back when it matches again; the pill
     // springs in only once something is typed (pillW below); `noMatch` folds
@@ -1327,6 +1329,7 @@ struct SMenu {
     float           pillW = 0.F, pillV = 0.F, pillScroll = 0.F, pillScrollV = 0.F;
     bool            pillMoving = false, pillTicked = false;
     Time::steady_tp pillTick{};
+    CBox            fieldBox; // the pill as drawn last frame, render px (debug dockmenu); empty: none
     MenuModel::SFold                noMatch = MenuModel::SFold::at(0.F);
     // The keys' selection (Up/Down/Left/Right, Return). Drawn as the hover is
     // while `keyNav` (above, shared with the overlay menus' `key`) holds,

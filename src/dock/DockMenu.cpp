@@ -856,11 +856,12 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     // same animations as all the other filters in hyprdrive"): the stack fan's
     // filter field's own step (FieldSpring.hpp stepFilterPill, the overview
     // pill's PondFluid springs) on the animation clock, as StackFan.cpp's tick
-    // runs it. Its width springs out of the plate's left inner edge to the
-    // query's width and back to nothing when the query is cleared; the row it
-    // takes grows with that same spring, clamped, so the plate eases as it
-    // comes and goes and never bounces. Nothing typed: no pill, no row -- the
-    // menu exactly as it was before the filter.
+    // runs it. Its width springs out of the middle of the plate's edge nearest
+    // the icon (renderFilterField) to the query's width, both sides at once,
+    // and back to nothing when the query is cleared; the row it takes grows
+    // with that same spring, clamped, so the plate eases as it comes and goes
+    // and never bounces. Nothing typed: no pill, no row -- the menu exactly as
+    // it was before the filter.
     const auto  NOWTP   = Time::steadyNow();
     const auto  COLW    = GLYPHCOLW > 0.F ? GLYPHCOLW : std::round(sc<float>(FONTPX) * 1.9F);
     M.letters.sync(M.query, NOWTP);
@@ -1176,18 +1177,31 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     // dock tint and the accent ring at Hyprland's border weight), its
     // magnifier and its letters, popped in and flung out per glyph by the
     // same SearchLetters, in the urgent colour when nothing matches (as the
-    // stack pane's field). A row high, SEG_EDGE in from the plate's sides and
-    // top, its corners the plate's less that. A long query scrolls, its start
-    // fading out at the left as the overview's does.
+    // stack pane's field). A row high, its corners the plate's less SEG_EDGE.
+    // A long query scrolls, its start fading out at the left as the
+    // overview's does.
+    // WHERE (owner, 2026-11-26: "make it come out of the bottom instead of the
+    // top, centered, for the dock context menu"): at the plate's edge nearest
+    // what the menu hangs off -- the bottom for every dock menu, which hangs
+    // above its icon (the dock is always at the bottom of the screen); the top
+    // for a menu hanging below its anchor -- SEG_EDGE in from that edge, and
+    // centred, so its width springs out of the middle both ways at once. Up to
+    // the cap, SEG_EDGE in from each side, as before.
+    const bool FIELD_AT_BOTTOM = !(M.overlay && !above);
+    if (LIVE)
+        M.fieldBox = {};
     const auto renderFilterField = [&](float& y) {
-        const float WPX = std::min(M.pillW * SCALE, sc<float>(plate.width) - 2.F * SEG_EDGE);
+        const float WPX = std::round(std::min(M.pillW * SCALE, sc<float>(plate.width) - 2.F * SEG_EDGE));
         if (FIELDF <= 0.001F || WPX < 2.F)
             return;
         const float TOP = y;
-        const CBox  PILL{plate.x + SEG_EDGE, std::round(TOP + SEG_EDGE * FIELDF), std::round(WPX), std::round(PILLH * FIELDF)};
+        const CBox  PILL{plate.x + std::round((sc<float>(plate.width) - WPX) / 2.F), std::round(FIELD_AT_BOTTOM ? TOP : TOP + SEG_EDGE * FIELDF), WPX,
+                        std::round(PILLH * FIELDF)};
         y = TOP + FIELDH * FIELDF;
         if (!Stacks::drawableBox(PILL))
             return;
+        if (LIVE)
+            M.fieldBox = PILL;
         // Faded in by its width over its own height, as the fan's pill is.
         const float FA  = std::clamp(WPX / std::max(1.F, PILLH), 0.F, 1.F);
         rowA            = FA;
@@ -1210,7 +1224,9 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
             if (Stacks::drawableBox(ring.box) && ring.a > 0.001F)
                 g_pHyprRenderer->context().m_pass.add(makeUnique<CBorderPassElement>(ring));
         }
-        const float GLYPHX = std::round(plate.x + MENU_PAD_X * SCALE);
+        // The magnifier and the text keep their places inside the pill (the
+        // rows' glyph and label columns when the pill is at its cap).
+        const float GLYPHX = std::round(sc<float>(PILL.x) + MENU_PAD_X * SCALE - SEG_EDGE);
         if (const auto G = OverviewRender::text(MenuGlyph::SEARCH, DIM_COLOR.modifyA(0.8F), FONTPX, false, "JetBrainsMono Nerd Font", 0, 400); G && G->ok()) {
             CTexPassElement::SRenderData g;
             g.tex     = G;
@@ -1278,7 +1294,8 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
         }
 
     float y = sc<float>(plate.y);
-    renderFilterField(y);
+    if (!FIELD_AT_BOTTOM)
+        renderFilterField(y);
     for (size_t i = 0; i < M.rows.size(); ++i) {
         auto&       row = M.rows[i];
         const auto& TEX = textures[i];
@@ -1472,8 +1489,8 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
             // back to it: rounded where it meets the plate's edge, square
             // where it meets the next row.
             const int  RADIUS = sc<int>(std::round(MENU_RADIUS * SCALE));
-            const bool FIRST  = sc<int>(i) == firstDrawn && FIELDF <= 0.001F;
-            const bool LAST   = sc<int>(i) == lastDrawn && NOMATCHF <= 0.001F;
+            const bool FIRST  = sc<int>(i) == firstDrawn && (FIELD_AT_BOTTOM || FIELDF <= 0.001F);
+            const bool LAST   = sc<int>(i) == lastDrawn && NOMATCHF <= 0.001F && (!FIELD_AT_BOTTOM || FIELDF <= 0.001F);
             CBox       shape  = row.box;
             if (FIRST && !LAST)
                 shape.height += RADIUS; // stretch down: only the top is rounded
@@ -1589,6 +1606,9 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
         rowA    = 1.F;
         y       = TOP + NOMATCHH * NOMATCHF;
     }
+    // The filter's pill, below everything, at the edge over the icon.
+    if (FIELD_AT_BOTTOM)
+        renderFilterField(y);
 
     // The pill's outline on the menu too (user, 2026-09-29): theme accent at
     // Hyprland's border weight, floored at 1. Drawn after the rows so a
