@@ -946,24 +946,30 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     if (LIVE)
         M.scrollRows = scrolling ? visibleRows : 0;
 
-    const float CX = M.overlay ? sc<float>(M.at.x) : sc<float>(M.anchor.x) + sc<float>(M.anchor.width) / 2.F;
+    // Centred on what it hangs off: the dock menu's icon, an overlay menu's
+    // anchor (the strip's cell, a result's row) -- one rule for both.
+    const float CX = sc<float>(M.anchor.x) + sc<float>(M.anchor.width) / 2.F;
     CBox        plate{std::round(CX - width / 2.F), std::round(BOTTOM - height), std::round(width), std::round(height)};
     // Wholly on screen, border and all, with room to breathe: clamped flush to
     // 0 the plate's left border sat ON the screen edge and half of it was cut
     // away (user, 2026-09-29, an app far left on the dock).
     const double EDGE = std::round(MENU_EDGE_MARGIN * SCALE);
-    // AN OVERLAY MENU hangs off the point it opened at, as a desktop's context
-    // menu does: its top-left corner a hair below the pointer, or its bottom
-    // edge a hair above it when the monitor has no room below (a result row
-    // near the bottom of the screen). It grows out of that point.
+    // AN OVERLAY MENU HANGS OFF ITS ANCHOR AS THE DOCK MENU HANGS OFF ITS ICON
+    // (owner, 2026-11-26: "make desktop strip context menu animate the same
+    // way"): centred on it, MENU_GAP off its edge -- below it, the strip being
+    // at the top of the screen, or above it when the monitor has no room below
+    // (a result row near the bottom) -- and grown out of that edge's middle.
+    // (It used to hang its top-left corner off the pointer and grow out of
+    // that corner, down and to the right: a different motion from the dock's.)
     bool above = false;
     if (M.overlay) {
-        const double MONH = monitor->m_size.y * SCALE;
-        const double GAP  = std::round(4.F * SCALE);
-        above             = M.at.y + GAP + plate.height + EDGE > MONH && M.at.y - GAP - plate.height >= EDGE;
-        plate.x           = std::round(M.at.x);
-        plate.y           = above ? std::round(M.at.y - GAP - plate.height) : std::round(M.at.y + GAP);
-        plate.y           = std::clamp(plate.y, EDGE, std::max(EDGE, MONH - plate.height - EDGE));
+        const double MONH   = monitor->m_size.y * SCALE;
+        const double GAP    = std::round(MENU_GAP * SCALE);
+        const double BELOWY = M.anchor.y + M.anchor.height + GAP;
+        const double ABOVEY = M.anchor.y - GAP - plate.height;
+        above               = BELOWY + plate.height + EDGE > MONH && ABOVEY >= EDGE;
+        plate.y             = above ? std::round(ABOVEY) : std::round(BELOWY);
+        plate.y             = std::clamp(plate.y, EDGE, std::max(EDGE, MONH - plate.height - EDGE));
     }
     plate.x           = std::clamp(plate.x, EDGE, std::max(EDGE, monitor->m_size.x * SCALE - plate.width - EDGE));
     plate.y           = std::max(EDGE, plate.y);
@@ -985,7 +991,7 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     const double S    = MENU_OPEN_FROM + (1.0 - MENU_OPEN_FROM) * OP;
     const double OX   = std::clamp(sc<double>(CX), plate.x, plate.x + plate.width);
     // The dock's menus grow up out of their icon; an overlay menu out of its
-    // point -- down from it, or up when it hangs above.
+    // anchor the same way -- down from it, or up when it hangs above.
     const double OY   = M.overlay && !above ? plate.y : plate.y + plate.height;
     const auto   XF   = [&](CBox b) { return b.empty() ? b : CBox{OX + (b.x - OX) * S, OY + (b.y - OY) * S, b.width * S, b.height * S}; };
     // The frame on whole pixels, edge by edge (user, 2026-11-17: its right

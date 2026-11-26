@@ -221,13 +221,15 @@ class COverview : public IOverview {
     // owner, 2026-11-26: "a context menu inside overview, for both desktop
     // strip and search results"): the
     // dock's context menu (Dock::openOverlayMenu) on a desktop's cell or a
-    // result row, its rows from OverviewMenuModel.hpp. `at`: monitor-local
-    // render px; `byKey`: the Menu key / Shift+F10, its first row lit.
+    // result row, its rows from OverviewMenuModel.hpp, hanging off the cell /
+    // the row as the dock's hangs off its icon. `anchor`: what a result's menu
+    // hangs off, monitor-local render px; `byKey`: the Menu key / Shift+F10,
+    // its first row lit.
     struct SStripOps;
     Hyprdrive::OverviewMenu::SDeskFacts   deskFacts(size_t idx) const;
     Hyprdrive::OverviewMenu::SResultFacts resultFacts(int index) const;
-    bool                                  openStripMenu(size_t idx, const Vector2D& at, bool byKey);
-    bool                                  openResultMenu(int index, const Vector2D& at, bool byKey);
+    bool                                  openStripMenu(size_t idx, bool byKey);
+    bool                                  openResultMenu(int index, const CBox& anchor, bool byKey);
     bool                                  stripMenuPress(const Vector2D& point);
     bool                                  resultMenuPress(const Vector2D& point);
     bool                                  openMenuFromKey();

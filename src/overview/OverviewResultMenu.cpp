@@ -197,7 +197,7 @@ bool COverview::runResultAction(const std::string& action, int index, const OM::
     return true;
 }
 
-bool COverview::openResultMenu(int index, const Vector2D& at, bool byKey) {
+bool COverview::openResultMenu(int index, const CBox& anchor, bool byKey) {
     const auto MON = pMonitor.lock();
     if (!MON || closing)
         return false;
@@ -211,7 +211,7 @@ bool COverview::openResultMenu(int index, const Vector2D& at, bool byKey) {
     S.nav.zone      = EOverviewNavZone::Result;
     const auto MONID = MON->m_id;
     return Hyprdrive::Dock::openOverlayMenu(
-        MON, at, std::move(ITEMS),
+        MON, anchor, std::move(ITEMS),
         [MONID, index, FACTS](const std::string& action) -> Hyprdrive::OverlayMenu::SReply {
             if (auto* OV = overviewOn(MONID))
                 OV->runResultAction(action, index, FACTS);
@@ -230,7 +230,9 @@ bool COverview::resultMenuPress(const Vector2D& point) {
         return false;
     // A press on a row with nothing to offer (a status row) is still the
     // pane's: it must not reach a tile under it.
-    openResultMenu(HIT->index, point, false);
+    // It hangs off the row, under the pointer: centred on the pointer's x,
+    // grown out of the row's edge (the row stays lit, uncovered).
+    openResultMenu(HIT->index, CBox{point.x, HIT->box.y, 1, HIT->box.height}, false);
     return true;
 }
 
@@ -244,14 +246,11 @@ bool COverview::openMenuFromKey() {
     if (S.nav.zone == EOverviewNavZone::Result && S.nav.selection >= 0) {
         for (const auto& H : S.layoutOn(searchMonitorId()).hits)
             if (H.index == S.nav.selection && !H.box.empty())
-                return openResultMenu(S.nav.selection, Vector2D{H.box.x + std::round(24.0 * MON->m_scale), H.box.y + H.box.height}, true);
+                return openResultMenu(S.nav.selection, H.box, true); // centred under the row
         return false;
     }
     if (S.nav.zone == EOverviewNavZone::Desktop && viewportCurrentWorkspace < images.size()) {
-        const CBox CELL = stripCellBox(viewportCurrentWorkspace, MON, scale->value());
-        if (CELL.empty())
-            return false;
-        return openStripMenu(viewportCurrentWorkspace, Vector2D{CELL.x + std::round(8.0 * MON->m_scale), CELL.y + CELL.height}, true);
+        return openStripMenu(viewportCurrentWorkspace, true);
     }
     return false;
 }
