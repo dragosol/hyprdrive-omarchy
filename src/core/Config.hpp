@@ -322,6 +322,11 @@ int           getStripHeight();
 int           getStripMaxScreenPct();
 bool          getSearchDictionary();
 bool          getSearchBrowseOnClick();
+// search:learn -- learn from picks (SearchPrefs.hpp).
+bool          getSearchLearn();
+// search:show_apps / show_menu / show_files / show_tools, by the column's name:
+// "apps", "menu", "files", "tools" (anything else: true).
+bool          getSearchShows(std::string_view group);
 bool          getSearchTranslate();
 std::string   getSearchTranslateEndpoint();
 std::string   getSearchTranslateTarget();
