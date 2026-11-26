@@ -343,6 +343,23 @@ void COverview::onMouseButton(IPointer::SButtonEvent event, Event::SCallbackInfo
                                    : event.button == MAIN_BUTTON   ? Hyprdrive::DockInput::EButton::Main
                                                                    : Hyprdrive::DockInput::EButton::Other;
 
+            // THE OVERVIEW'S MENUS (OverviewStripMenu.cpp, OverviewResultMenu.cpp):
+            // a right press on a search result, or on a desktop of the strip the drag does not
+            // pick up, opens its menu -- one already up somewhere else closes
+            // first, as a desktop's do, and the new one opens where this press
+            // is. Ahead of handleMenu, whose miss would only close it; behind
+            // the dock's pill, which keeps its own right-click.
+            if (ROLE == Hyprdrive::DockInput::EButton::Menu && PRESSED && !drag.activeWindow && !resize.activeWindow && !Hyprdrive::Dock::pillContains(DOCKMONITOR, DOCKPOINT)) {
+                if (Hyprdrive::Dock::overlayMenuOpen() && !Hyprdrive::Dock::menuContains(DOCKMONITOR, DOCKPOINT))
+                    Hyprdrive::Dock::closeMenu();
+                if (!Hyprdrive::Dock::menuOpen() && (resultMenuPress(DOCKPOINT) || stripMenuPress(DOCKPOINT))) {
+                    lastMousePosLocal = DOCKPOINT;
+                    damage();
+                    requestInputFrame();
+                    return;
+                }
+            }
+
             if (Hyprdrive::DockInput::handleMenu(DOCKMONITOR, DOCKPOINT, ROLE, PRESSED, static_cast<bool>(drag.activeWindow), false).claimed) {
                 lastMousePosLocal = DOCKPOINT;
                 return;

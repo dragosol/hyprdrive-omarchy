@@ -247,3 +247,6 @@ void overviewSuperChanged();
 // Super+Shift+Left/Right in an open overview: the desktop shown moves a place.
 // True when an overview is open on the focused monitor (the key is its).
 bool overviewMoveShownDesktop(int dir);
+// The Menu key / Shift+F10 in an open overview: the context menu of the
+// selected result or desktop (OverviewResultMenu.cpp). True when one opened.
+bool overviewOpenMenuFromKey();
