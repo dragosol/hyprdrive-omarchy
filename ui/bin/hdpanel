@@ -193,6 +193,7 @@ KEY_META = [
     _k(PLUGIN + "search:dictionary", "bool", "overview", False),
     _k(PLUGIN + "search:translate", "bool", "overview", False),
     _k(PLUGIN + "search:browse_on_click", "bool", "overview", False),
+    _k(PLUGIN + "search:power_actions", "bool", "overview", True),
     _k(PLUGIN + "search:easter_egg", "bool", "overview", False),
     _k(PLUGIN + "focus_follows_pick", "bool", "overview", False),
     _k(PLUGIN + "hot_corner:enabled", "bool", "overview", False),

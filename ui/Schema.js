@@ -114,6 +114,8 @@ var sections = [
           desc: "100% is the default size." },
         { type: "toggle", key: P + "search:browse_on_click", label: "Browse on click",
           desc: "Clicking the search bar opens the results before you type: the menu, your folders and the AI tools." },
+        { type: "toggle", key: P + "search:power_actions", label: "Power and session actions",
+          desc: "Type lock, log out, restart, shut down or hibernate to get that action; all but Lock ask you to press Enter twice." },
         { type: "toggle", key: P + "search:dictionary", label: "Dictionary",
           desc: "Type “define” and a word to look it up on Wiktionary." },
         { type: "toggle", key: P + "search:translate", label: "Translate",

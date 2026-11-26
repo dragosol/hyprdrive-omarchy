@@ -117,6 +117,12 @@
 #   grid_reflow_test  GridReflowModel.hpp: the overview grid's reflow ease and its
 #                     size filter; a box query between frames never moves a tile
 #                     (the old gridReflowBox is kept verbatim as the control).
+#   power_actions_test  PowerActions.hpp / PowerRun.cpp: the search's Lock,
+#                     Log Out, Restart, Shut Down and Hibernate rows -- which
+#                     query offers which, the command per environment (Omarchy
+#                     4 / 3, plain, no systemctl, nothing) on stub PATHs, the
+#                     "Press Enter again" state machine, and each stub's own
+#                     record of the argv it was run with (nothing real runs).
 #   grid_solve_test   GridSolve.hpp: the grid's creation order and one solve per
 #                     drawn frame (a mid-draw re-solve is kept as the control).
 #
@@ -243,6 +249,8 @@ run builtin_icons_test tests/unit/builtin_icons_test.cpp src/apps/BuiltinIcons.c
 # shellcheck disable=SC2046
 run stack_reader_test tests/unit/stack_reader_test.cpp src/stacks/StackReader.cpp src/stacks/StackModel.cpp src/core/Workers.cpp $(pkg-config --cflags --libs gio-2.0)
 run search_backend_test tests/unit/search_backend_test.cpp src/search/SearchBackend.cpp src/core/Workers.cpp $(pkg-config --cflags --libs hyprutils libsystemd glib-2.0)
+# shellcheck disable=SC2046
+run power_actions_test tests/unit/power_actions_test.cpp src/search/PowerRun.cpp src/core/Workers.cpp $(pkg-config --cflags --libs hyprutils libsystemd)
 # shellcheck disable=SC2046
 run icon_size_test tests/unit/icon_size_test.cpp $(pkg-config --cflags --libs cairo)
 run image_guard_test tests/unit/image_guard_test.cpp

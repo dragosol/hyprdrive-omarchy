@@ -41,6 +41,8 @@
 
 #include "SearchNav.hpp"
 
+#include "PowerActions.hpp"
+
 #include "SearchField.hpp"
 
 #include "SearchLayout.hpp"
@@ -123,6 +125,10 @@ struct CSession {
         // Set by activateSearchResult when Enter should switch to a live window
         // rather than spawn. close() reads it the same way a tile click does.
         PHLWINDOWREF     pendingFocus;
+        // A power row asking "Press Enter again to shut down" (PowerActions.hpp).
+        // Part of the navigation: a reset of it (the overview closing, the
+        // session locking) drops the question with it.
+        Hyprdrive::Power::CConfirm power;
     } nav;
 
     // ---- what the pointer is in the middle of ---------------------------

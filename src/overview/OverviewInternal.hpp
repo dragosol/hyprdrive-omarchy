@@ -23,6 +23,7 @@
 
 #include "AppSearch.hpp"
 #include "SearchBackend.hpp"
+#include "PowerRun.hpp"
 #include "ToolSearch.hpp"
 #include "SearchSession.hpp"
 #include "TileChrome.hpp"

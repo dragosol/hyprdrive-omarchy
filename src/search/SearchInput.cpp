@@ -130,6 +130,45 @@ static void armLetterTick(Search::CSession& S) {
     wl_event_source_timer_update(g_letterTickTimer, LETTER_TICK_MS);
 }
 
+// THE POWER ROW'S QUESTION TIMES OUT with nothing else happening: no key, no
+// pointer, no frame asked for. This timer is what notices, once, at the
+// moment it expires; the fade back then gets its frames from the hover gate
+// (searchHoverEasing). Armed off the render pass, by the press.
+namespace PluginDetail {
+wl_event_source* g_powerAskTimer = nullptr;
+}
+
+static int powerAskCb(void*) {
+    auto&      S   = g_overviewRegistry.search;
+    const auto NOW = std::chrono::steady_clock::now();
+    const auto AT  = S.nav.power.expiresAt();
+    if (AT != std::chrono::steady_clock::time_point{} && AT > NOW) {
+        // Re-armed since: wait for the new deadline.
+        if (g_powerAskTimer)
+            wl_event_source_timer_update(g_powerAskTimer, std::max<int>(1, sc<int>(std::chrono::ceil<std::chrono::milliseconds>(AT - NOW).count())));
+        return 0;
+    }
+    S.nav.power.reconcile(S.nav.zone == EOverviewNavZone::Result ? S.nav.selection : -1, S.query.text, NOW);
+    for (const auto& overview : scrollOverviews()) {
+        if (!overview)
+            continue;
+        overview->damage();
+        overview->requestInputFrame();
+    }
+    return 0;
+}
+
+namespace OvInternal {
+void armPowerAskTimer() {
+    if (!g_pCompositor)
+        return;
+    if (!g_powerAskTimer)
+        g_powerAskTimer = wl_event_loop_add_timer(g_pCompositor->m_wlEventLoop, powerAskCb, nullptr);
+    if (g_powerAskTimer)
+        wl_event_source_timer_update(g_powerAskTimer, sc<int>(Hyprdrive::Power::CONFIRM_MS.count()) + 5);
+}
+}
+
 namespace PluginDetail {
 // The trailing work every edit to the query owes, whatever made the edit.
 void afterQueryEdit(Search::CSession& S) {
@@ -197,7 +236,18 @@ bool handleSearchPress(Search::CSession& S, uint32_t keycode) {
             return true;
         }
         resetCompose();
-        // If in Result zone and in a subroute, ESC goes back up to parent
+        // A power row asking "Press Enter again to ..." (PowerActions.hpp):
+        // this Escape takes the question back, and nothing else.
+        if (S.nav.power.cancel(std::chrono::steady_clock::now())) {
+            for (const auto& overview : scrollOverviews()) {
+                if (!overview)
+                    continue;
+                overview->damage();
+                overview->requestInputFrame();
+            }
+            return true;
+        }
+        // In a submenu ESC goes back up to its parent.
         if (S.nav.zone == EOverviewNavZone::Result && SearchBackend::canNavigateMenuBack()) {
             SearchBackend::navigateMenuBack();
             S.nav.selection = 0;

@@ -1,0 +1,11 @@
+--- a/src/search/PowerActions.hpp
++++ b/src/search/PowerActions.hpp
+@@ -102,7 +102,7 @@
+ 
+     inline bool needsConfirm(EAction a) {
+         const auto* D = def(a);
+-        return D && !D->confirm.empty();
++        return false && D; // CONTROL power_confirm_off: return D && !D->confirm.empty();
+     }
+ 
+     // ---- the query -------------------------------------------------------------
