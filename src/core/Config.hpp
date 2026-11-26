@@ -239,6 +239,10 @@ CHyprColor    dockBackgroundColor();
 int           dockCornerRadius();
 bool          isLightTheme();
 CHyprColor    themeForeground();
+// The light text a bar with no background gets over a dark backdrop: the
+// lighter of the theme's background and foreground (what Omarchy's own bar
+// picks over a dark wallpaper), or near-white when neither is light.
+CHyprColor    lightBarText();
 CHyprColor    themeMutedText();
 CHyprColor    themeAccent();
 CHyprColor    themeHeading();

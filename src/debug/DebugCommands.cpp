@@ -185,6 +185,10 @@ SDispatchResult onDebugDispatcher(std::string arg) {
         return {.success = false, .error = std::format("hyprdrive glass: tint #{:02x}{:02x}{:02x} alpha {:.3f}", sc<int>(std::round(C.r * 255)), sc<int>(std::round(C.g * 255)),
                                                        sc<int>(std::round(C.b * 255)), C.a)};
     }
+    // `bartint`: the light-bar decision per monitor -- the bar's measured
+    // coverage and text colour, eligible or not, the progress it was drawn at.
+    if (TOPIC == "bartint")
+        return {.success = false, .error = Hyprdrive::BarTint::debugReport()};
     if (TOPIC == "windows")
         return {.success = false, .error = Hyprdrive::SizeAck::report()};
     // `desktop`: the desktop strip -- moving or idle, its row, where it is.

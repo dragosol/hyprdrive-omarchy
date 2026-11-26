@@ -7,6 +7,7 @@
 #include "StripLayout.hpp"
 #include "MotionTimings.hpp"
 #include "MotionTween.hpp"
+#include "BarTint.hpp"
 #include "globals.hpp"
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/helpers/AnimatedVariable.hpp>
@@ -144,6 +145,9 @@ struct COverviewFrostCache {
 
     SP<Render::IFramebuffer> backdropFB;
     SP<Render::IFramebuffer> cardWallpaperFB;
+    // The bar alone, for the light-bar recolour (BarTint.hpp). Its own, never
+    // stashed: it holds one frame's bar, redrawn every frame it is used.
+    SP<Render::IFramebuffer> barFB;
 
     void releaseGL() {
         // Y17: cardWallpaperFB was dropped without release() while backdropFB
@@ -156,6 +160,9 @@ struct COverviewFrostCache {
         if (cardWallpaperFB)
             cardWallpaperFB->release();
         cardWallpaperFB.reset();
+        if (barFB)
+            barFB->release();
+        barFB.reset();
         backdropDirty        = true;
         cardWallpaperDirty   = true;
         lastBackdropSig      = 0;
@@ -312,6 +319,10 @@ class COverview : public IOverview {
     void   updateBackdropBlurCache(PHLMONITOR monitor, int wallpaperMode, const Time::steady_tp& now);
     void   updateCardWallpaperFB(PHLMONITOR monitor, const Time::steady_tp& now);
     bool   renderBackdropBlurCache(PHLMONITOR monitor, float alpha = 1.F);
+    // The bar with light text while the overview is up (BarTint.hpp). True when
+    // it drew `ls`; false = draw it the usual way. May flush the pass (and
+    // then sets firstLayerElement to 0).
+    bool   renderLightBar(PHLMONITOR monitor, const PHLLS& ls, const Time::steady_tp& now, float progress, int wallpaperMode, size_t& firstLayerElement);
     void   adoptWallpaperStash();
     void   stashWallpaperCaches();
     void   renderWorkspaceBackground(PHLMONITOR monitor, size_t workspaceIdx, size_t activeIdx, float workspacePitch, float renderScale, int wallpaperMode, const Time::steady_tp& now);
@@ -666,6 +677,13 @@ class COverview : public IOverview {
     std::string lastBuiltQuery;
 
     COverviewFrostCache frost;
+    // The light-bar decision, (a) and (b), taken once per bar as this overview
+    // first draws it, so it cannot flip while the overview is up.
+    struct SBarTintSeen {
+        PHLLSREF                   ls;
+        Hyprdrive::BarTint::SMeasure m;
+    };
+    std::vector<SBarTintSeen> barTintSeen;
 
     struct SWorkspaceImage {
         PHLWORKSPACE              pWorkspace;

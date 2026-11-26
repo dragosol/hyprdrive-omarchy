@@ -204,6 +204,14 @@ CHyprColor themeForeground() {
     return isLightTheme() ? CHyprColor{0.08F, 0.08F, 0.08F, 1.F} : CHyprColor{1.F, 1.F, 1.F, 1.F};
 }
 
+CHyprColor lightBarText() {
+    const auto& T  = omarchyTheme();
+    const auto  BG = T.valid ? colorFromArgb(T.background, 1.F) : dockBackgroundColor();
+    const auto  FG = themeForeground();
+    const auto  L  = relLuma(BG) >= relLuma(FG) ? CHyprColor{BG.r, BG.g, BG.b, 1.F} : FG;
+    return relLuma(L) >= 0.6F ? L : CHyprColor{0.94F, 0.94F, 0.94F, 1.F};
+}
+
 CHyprColor themeMutedText() {
     const auto& T = omarchyTheme();
     const auto BG = T.valid ? colorFromArgb(T.background, 1.F) : dockBackgroundColor();

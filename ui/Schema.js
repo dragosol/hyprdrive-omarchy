@@ -103,7 +103,9 @@ var sections = [
       ]},
       { title: "Backdrop", rows: [
         { type: "choice", key: P + "backdrop", label: "Behind the cards",
-          desc: "What is blurred and darkened behind the desktop cards. Snapshot freezes a live wallpaper as the overview opens; Live keeps blurring it as it moves (more GPU); Auto is Live while it changes rarely, Snapshot while it animates. The cards always show the live desktop." }
+          desc: "What is blurred and darkened behind the desktop cards. Snapshot freezes a live wallpaper as the overview opens; Live keeps blurring it as it moves (more GPU); Auto is Live while it changes rarely, Snapshot while it animates. The cards always show the live desktop." },
+        { type: "toggle", key: P + "light_bar_text", label: "Light bar text in the overview",
+          desc: "When the top bar has no background and dark text, its text and icons turn light while the dark backdrop is behind it, and back as the overview closes." }
       ]},
       { title: "Search", rows: [
         { type: "choice", key: P + "search:results_text_size", label: "Search results text size",
