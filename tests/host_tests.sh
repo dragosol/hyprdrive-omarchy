@@ -40,6 +40,10 @@
 #                     it would put two desktops on one number or one below 1
 #                     (shift(0, -1)); heal pulls apart desktops sharing one;
 #                     compactMoves numbers the desktops with windows 1..N.
+#   overview_menu_model_test  OverviewMenuModel.hpp + OverlayMenu.hpp: the strip's
+#                     desktop menu and a search result's menu for each set of
+#                     facts, every strip action against a stub, Close All's
+#                     confirm, Move Windows to's list, and the keyboard's walk.
 #   strip_cleanup_test  StripCleanupModel.hpp: the strip's Clean Up button --
 #                     when it shows, its place and glide, the bump under it,
 #                     and what a click removes through compactMoves.
@@ -221,6 +225,7 @@ run desktop_step_test tests/unit/desktop_step_test.cpp
 run row_test tests/unit/row_test.cpp
 run desktop_plan_test tests/unit/desktop_plan_test.cpp
 run strip_cleanup_test tests/unit/strip_cleanup_test.cpp
+run overview_menu_model_test tests/unit/overview_menu_model_test.cpp
 run desktop_rows_test tests/unit/desktop_rows_test.cpp
 run placement_model_test tests/unit/placement_model_test.cpp
 run fullscreen_book_test tests/unit/fullscreen_book_test.cpp
