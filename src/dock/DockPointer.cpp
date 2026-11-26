@@ -1081,6 +1081,7 @@ void closeMenu() {
     if (g_menu && !g_menu->box.empty() && menuAnimOn() && !g_menu->editing) {
         const float P = menuOpenP(*g_menu);
         g_menuGhost   = SMenuGhost{.menu = std::move(*g_menu), .closedAt = Time::steadyNow(), .from = std::min(P, 1.F)};
+        g_menuGhost->menu.closedAt = g_menuGhost->closedAt;
     }
     g_menu.reset();
 }

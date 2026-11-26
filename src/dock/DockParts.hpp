@@ -1249,6 +1249,8 @@ struct SMenu {
     }
     // When it opened: the plate grows out of its icon from here (menuOpenP).
     Time::steady_tp openedAt{};
+    // Its ghost's: when it closed (closeMenu), for `debug menutrace` alone.
+    Time::steady_tp closedAt{};
 
     // THE WINDOW'S OWN MENU (user, 2026-11-11), opened by a right-click on a
     // preview in the hover pane: the same plate, rows and motion, its rows for

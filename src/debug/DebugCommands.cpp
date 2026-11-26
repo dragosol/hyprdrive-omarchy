@@ -177,6 +177,9 @@ SDispatchResult onDebugDispatcher(std::string arg) {
         return {.success = false, .error = overviewStripCleanupReport(nullptr)};
     if (TOPIC == "dockmenu")
         return {.success = false, .error = Hyprdrive::Dock::debugMenuReport(Desktop::focusState()->monitor())};
+    // `menutrace [clear]`: the context menus' last frames (Dock::menuTraceReport).
+    if (TOPIC == "menutrace")
+        return {.success = false, .error = Hyprdrive::Dock::menuTraceReport(data.size() > 1 && data[1] == "clear")};
     // `searchprefs`: the search's pins, hidden results and lessons (SearchPrefs.hpp):
     // the file, the counts, what is still owed to it.
     if (TOPIC == "searchprefs")

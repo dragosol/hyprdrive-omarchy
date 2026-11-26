@@ -106,10 +106,10 @@ SDispatcher* findDispatcher(const std::string_view name) {
             // one that is not here cannot be called at all (user, 2026-09-19:
             // "attempt to call a nil value (field 'debug')").
             .name            = "debug",
-            .argPattern      = std::regex{"^(frames|mem|motion|windows|glass|bartint|scratchpad|lockstate|exclusive|gesture state|desktop|mosaicstack|rows|dockmenu|stripclean|search|searchprefs|type|type \\S+|activate \\S+|movehere \\S+|attention (0x)?[0-9a-f]+|tile \\S+|drawn \\S+|probe_draw (on|self|off)|xgeom|hooks|identity|press [0-9]+|ripple|ripple -?[0-9.]+ -?[0-9.]+)$"},
+            .argPattern      = std::regex{"^(frames|mem|motion|windows|glass|bartint|scratchpad|lockstate|exclusive|gesture state|desktop|mosaicstack|rows|dockmenu|menutrace|menutrace clear|stripclean|search|searchprefs|type|type \\S+|activate \\S+|movehere \\S+|attention (0x)?[0-9a-f]+|tile \\S+|drawn \\S+|probe_draw (on|self|off)|xgeom|hooks|identity|press [0-9]+|ripple|ripple -?[0-9.]+ -?[0-9.]+)$"},
             .defaultArg      = "frames",
             .typeArgError    = "expected a string argument",
-            .invalidArgError = "expected: frames | mem | motion | bartint | scratchpad | lockstate | exclusive | gesture state | desktop | mosaicstack | rows | dockmenu | stripclean | identity | search | searchprefs | type [text] | activate <class> | movehere <class> | attention <address> | tile <class> | drawn <class> | probe_draw on|self|off | xgeom | press <keycode> | ripple [x y]",
+            .invalidArgError = "expected: frames | mem | motion | bartint | scratchpad | lockstate | exclusive | gesture state | desktop | mosaicstack | rows | dockmenu | menutrace [clear] | stripclean | identity | search | searchprefs | type [text] | activate <class> | movehere <class> | attention <address> | tile <class> | drawn <class> | probe_draw on|self|off | xgeom | press <keycode> | ripple [x y]",
             .luaFunction     = [](lua_State* L) { return dispatcherFactoryLua(L, "debug"); },
             .luaLegacy       = [](lua_State* L) {
                 Hyprdrive::Compat::noteLegacyUse(Hyprdrive::Compat::ELegacy::LUA, "hl.plugin.scrolloverview.debug");
