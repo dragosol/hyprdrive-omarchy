@@ -228,6 +228,8 @@ int main() {
         CHECK(calls.empty() && reply.stay && reply.swap);
         CHECK(byAction(reply.rows, A_CLOSE_SURE) && byAction(reply.rows, A_CLOSE_SURE)->label == "Click again to close 3 windows");
         CHECK(byAction(reply.rows, A_CLOSE_SURE)->danger);
+        // The plate is measured for the confirm from the start (it must not widen under the click).
+        CHECK(byAction(stripItems(D), A_CLOSE_ALL)->widest == "Click again to close 3 windows");
         CHECK(!byAction(reply.rows, A_CLOSE_ALL));
         CHECK(reply.rows.size() == stripItems(D).size()); // the same rows, the same places
         auto one    = middle();

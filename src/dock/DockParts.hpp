@@ -239,6 +239,10 @@ constexpr float  MENU_EDGE_MARGIN = 8.F; // logical px the menu keeps from every
 constexpr float  MENU_GAP       = 8.F;
 constexpr float  MENU_SEP_H     = 9.F;
 constexpr float  MENU_MIN_W     = 170.F;
+// A hovered menu row's label lifts: this far to the right (logical px) and
+// this much larger (DockMenu.cpp; an overlay menu's plate leaves room for it).
+constexpr float  MENU_LIFT_X    = 4.F;
+constexpr float  MENU_LIFT_GROW = 0.035F;
 constexpr float  MENU_HOVER_MS  = 140.F; // a row easing into (and out of) its hover
 constexpr size_t MENU_LABEL_MAX = 44; // bytes; window titles are arbitrarily long
 
@@ -1145,6 +1149,9 @@ struct SRow {
     bool         sub    = false; // belongs to the row above: indented one glyph column
     bool         disabled = false; // greyed out and not clickable (Empty Trash on an empty Trash)
     bool         inert    = false; // an overlay menu's title row: drawn at full ink, never lit or clicked
+    // An overlay menu's row: a label it may show later in place (OverlayMenu::SItem::widest),
+    // measured with the label so the plate is wide enough from the start.
+    std::string  widest;
     // A window row's own moves, as small buttons at its right end (user,
     // 2026-11-03: an app with seven windows ran the menu off the screen at
     // four rows a window). Each acts as the row it replaced would have.

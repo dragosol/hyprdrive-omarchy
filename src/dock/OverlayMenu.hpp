@@ -32,6 +32,10 @@ namespace Hyprdrive::OverlayMenu {
         bool        danger   = false; // drawn in the warning colour (Close All Windows)
         bool        disabled = false; // greyed, not clickable, skipped by the keyboard
         bool        on       = false; // a segment that is the current choice (the desktop's layout)
+        // A label this row may show later in its place (Close All Windows'
+        // "Click again to close 3 windows"): the plate is measured for it too
+        // when the menu is built, so it does not widen under the click.
+        std::string widest;
         // EKind::Segments: the row's own caption ("Layout"; empty: the row is
         // split into equal segments) and its segments (EKind::Row items).
         std::vector<SItem> segments;

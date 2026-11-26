@@ -783,7 +783,22 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
             }
         }
         const float SUBW  = ROW.sub ? GLYPHCOLW : 0.F;
-        width             = std::max(width, 2.F * MENU_PAD_X * SCALE + SUBW + GLYPHCOLW + sc<float>(t.label->m_size.x) + HINTW + BTNSW);
+        float       LABELW = sc<float>(t.label->m_size.x);
+        if (M.overlay) {
+            // AN OVERLAY MENU'S ROW NEVER RUNS PAST ITS PLATE (owner, 2026-11-26:
+            // "Click again to close 1 window" ran over the right edge). The
+            // plate is measured, when the menu is built, for the widest label
+            // the row may show in place (its confirm), and for the hover lift
+            // (below: MENU_LIFT_X to the right, MENU_LIFT_GROW larger), so the
+            // right padding holds while it is hovered and the plate does not
+            // widen under the click. The dock's own menus are left as they were.
+            if (!ROW.widest.empty())
+                if (const auto W = OverviewRender::text(ROW.widest, LABEL_COLOR, FONTPX, false, "", 0, 500); W && W->ok())
+                    LABELW = std::max(LABELW, sc<float>(W->m_size.x));
+            if (!ROW.inert)
+                LABELW = std::ceil(LABELW * (1.F + MENU_LIFT_GROW) + MENU_LIFT_X * SCALE);
+        }
+        width             = std::max(width, 2.F * MENU_PAD_X * SCALE + SUBW + GLYPHCOLW + LABELW + HINTW + BTNSW);
         fullH.push_back(sc<float>(t.label->m_size.y) + 2.F * MENU_ROW_PAD_Y * SCALE);
         textures.emplace_back(std::move(t));
     }
@@ -1446,8 +1461,8 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
         // A sub-row starts where its parent's label does. A hovered row's glyph
         // and label lift: a few px to the right, and a touch larger.
         const float LIFT  = rowLift(sc<int>(i));
-        const float GROW  = 1.F + 0.035F * LIFT;
-        const float TEXTX = std::round(plate.x + MENU_PAD_X * SCALE + (row.sub ? GLYPHCOLW : 0.F) + 4.F * SCALE * LIFT);
+        const float GROW  = 1.F + MENU_LIFT_GROW * LIFT;
+        const float TEXTX = std::round(plate.x + MENU_PAD_X * SCALE + (row.sub ? GLYPHCOLW : 0.F) + MENU_LIFT_X * SCALE * LIFT);
         const float TEXTY = std::round(y + MENU_ROW_PAD_Y * SCALE);
         const float LH    = sc<float>(TEX.label->m_size.y);
 
