@@ -104,6 +104,7 @@ check: hyprdrive.so
 	python3 tests/keybind_editor_test.py
 	python3 tests/agent_run_test.py
 	python3 tests/tool_scripts_test.py
+	python3 tests/tray_setting_test.py
 
 # The host tests again, every one built with AddressSanitizer + UBSan (leaks
 # included) and any report a failure (tests/host_tests.sh, HOST_TEST_SANITIZE).

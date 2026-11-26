@@ -175,6 +175,11 @@ KEY_META = [
     _k(PLUGIN + "general:fullscreen_desktop", "enum", "general", "next", options=FULLSCREEN_DESKTOPS),
     _k(PLUGIN + "general:open_tiled", "bool", "general", False),
     _k(PLUGIN + "general:scratchpad_bar_exit", "bool", "general", True),
+    # The bar button (ui/Panel.qml), the tray icon on Omarchy. `reload`: the
+    # button re-reads the setting on a config reload (every monitor's bar at
+    # once); a live hl.config is no event. Not part of a power profile: the
+    # charger is no reason for the button to come or go.
+    _k(PLUGIN + "general:tray_icon", "bool", "general", True, reload=True, noprofile=True),
     _k(PLUGIN + "general:text_size", "enum", "general", "default", options=TEXT_SIZES),
     _k(PLUGIN + "general:text_scale", "float", "general", 1.0, min=0.7, max=1.15),
     # Overview
@@ -298,6 +303,8 @@ KEY_META = [
 # can change the default layout; plugging in the charger must not do either.
 # The Keybinds section's switches all rebind keys.
 PROFILE_SKIP = {"mosaic", "keybinds"}
+# Keys a config reload must follow (their readers act on configreloaded).
+RELOAD_KEYS = {m["key"] for m in KEY_META if m.get("reload")}
 
 SCROLL_ON = PLUGIN + "binds:scroll_desktops"
 SCROLL_MODS_KEY = PLUGIN + "binds:scroll_desktops_mods"
@@ -1393,16 +1400,20 @@ def mosaic_after_write(store, before):
         eval_lua("hl.config({ general = { layout = %s } })" % lua_lit(prev))
 
 
-def commit_store(store, before, binds_before=None):
+def commit_store(store, before, binds_before=None, reload=False):
     """Save the store and 40-panel.lua, with Mosaic's side effects around it,
-    and a reload when a bind changed (binds are parse-time)."""
+    and a reload when a bind changed (binds are parse-time) or `reload` (a
+    RELOAD_KEYS key changed) -- one reload at most."""
     if binds_before is None:
         binds_before = keybinds_state(store)
     mosaic_before_write(store, before)
     save_store(store)
     write_panel_fragment(store)
     mosaic_after_write(store, before)
-    keybinds_after_write(store, binds_before, reloaded=mosaic_state(store) != before)
+    reloaded = mosaic_state(store) != before
+    keybinds_after_write(store, binds_before, reloaded=reloaded)
+    if reload and not reloaded and keybinds_state(store) == binds_before:
+        hyprctl("reload")
 
 
 def lua_direction(direction):
@@ -1924,7 +1935,7 @@ def set_keys(pairs, preview=False):
         store["keys"][key] = value
         if key == PLUGIN + "dock:corner_radius" and int(value) > 0:
             store["roundedRadius"] = int(value)
-    commit_store(store, before, binds_before)
+    commit_store(store, before, binds_before, reload=any(key in RELOAD_KEYS for key, _ in coerced))
     return coerced
 
 
@@ -1968,7 +1979,7 @@ def reset_keys(store, group):
     owned = store.setdefault("keys", {})
     for key, _ in pairs:
         owned.pop(key, None)
-    commit_store(store, before, binds_before)
+    commit_store(store, before, binds_before, reload=any(key in RELOAD_KEYS for key, _ in pairs))
 
 
 def cmd_reset(args):
@@ -2009,7 +2020,7 @@ def cmd_reset(args):
     if group == "keybinds":
         store.pop("binds", None)
         store.pop("bindChords", None)
-    commit_store(store, before, binds_before)
+    commit_store(store, before, binds_before, reload=any(key in RELOAD_KEYS for key, _ in pairs))
     print(json.dumps({"ok": True, "group": group, "keys": {k: v for k, v in pairs}}))
     return 0
 
@@ -2103,7 +2114,7 @@ def cmd_gestures_set(args):
 
 def profile_key(key):
     meta = next((m for m in KEY_META if m["key"] == key), None)
-    return meta is not None and meta.get("group") not in PROFILE_SKIP
+    return meta is not None and meta.get("group") not in PROFILE_SKIP and not meta.get("noprofile")
 
 
 def snapshot_keys():
@@ -2132,7 +2143,7 @@ def apply_profile(name):
     pairs = []
     for k, v in prof.items():
         meta = next((m for m in KEY_META if m["key"] == k), None)
-        if meta is None or meta.get("group") in PROFILE_SKIP:
+        if meta is None or meta.get("group") in PROFILE_SKIP or meta.get("noprofile"):
             continue
         v = coerce(meta, v)
         pairs.append((k, v))

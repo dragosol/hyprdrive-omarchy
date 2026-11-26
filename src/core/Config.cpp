@@ -127,6 +127,12 @@ static void registerConfigValuesFor() {
     // outside the scratchpad.
     addKey(makeShared<CBoolValue>(KEY("general:scratchpad_bar_exit"),
                                   "while a scratchpad is shown, stripe the bar with 'hover to exit scratchpad' and hide the scratchpad on a dwell there", true));
+    // THE TRAY ICON (owner, 2026-11-26: "a tray icon for hyprdrive so users
+    // can easily access their settings"). On Omarchy it is the bar button
+    // (ui/Panel.qml), which shows or hides with this; on by default.
+    // hdpanel reloads when it changes.
+    addKey(makeShared<CBoolValue>(KEY("general:tray_icon"),
+                                  "show Hyprdrive's button in the bar: click it for the settings, right-click for the overview, updates and About", true));
     // TEXT SIZE (TextScale.hpp; #8). Hyprdrive's own sizes unless the user
     // asks for another (owner, 2026-11-14: following Omarchy's size by default
     // made his text "too small ... keep the text size the way it was before
