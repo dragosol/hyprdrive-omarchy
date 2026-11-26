@@ -209,6 +209,12 @@ performance and AC/battery profiles. "Send feedback" at the bottom opens a short
 GitHub form with your version filled in. The same keys are plain Lua fragments
 in `~/.config/hypr/hyprdrive/` if you would rather edit files.
 
+**The bar button** is Hyprdrive's tray icon: click it to open and close the
+settings; right-click it for Settings..., Open Overview, Check for Updates...,
+About Hyprdrive (the version) and Quit Tray Icon. Quit hides the button until
+you turn **Settings > General > Show tray icon** back on (on by default); with
+it hidden, `omarchy shell dragos.hyprdrive open` opens the settings.
+
 **Search tools** (opt-in, see below):
 
 - `define <word>` turns the results panel into a dictionary (Wiktionary).

@@ -13,6 +13,6 @@ The bar button and settings panel for the Hyprdrive compositor plugin.
 
 Every section has **Restore defaults**. Type anywhere to search settings; Alt+1..7 jumps between sections.
 
-`Panel.qml` is only the bar button: the panel itself (`HyprdrivePanel.qml`, laid out by `Schema.js`) is loaded when it opens and destroyed when it closes, so it holds no memory while closed.
+`Panel.qml` is only the bar button: the panel itself (`HyprdrivePanel.qml`, laid out by `Schema.js`) is loaded when it opens and destroyed when it closes, so it holds no memory while closed. The bar button is also Hyprdrive's tray icon: right-click it for its menu (Settings..., Open Overview, Check for Updates..., About Hyprdrive, Quit Tray Icon); it hides when Settings > General > Show tray icon is off.
 
 The panel talks to `bin/hdpanel`, which applies values live and persists them into `~/.config/hypr/hyprdrive/40-panel.lua` and `35-gestures.lua`. While Mosaic is on, 40-panel.lua also rebinds Super+L to `bin/hd-layout-cycle`, which keeps Omarchy's per-workspace layout files in `~/.local/state/omarchy/workspace-layouts/`.
