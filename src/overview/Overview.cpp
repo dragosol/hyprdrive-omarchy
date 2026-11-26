@@ -795,16 +795,21 @@ void COverview::render() {
 
     // TOP layers (the bar) here, under the dock. OVERLAY waits until after the
     // dock and the captions -- see the end of this function.
-    const size_t FIRSTLAYERELEMENT = g_pHyprRenderer->m_renderPass.m_passElements.size();
+    // The bar with no background and dark text turns light over the dark
+    // backdrop (renderLightBar, BarTint.hpp); it may flush the pass, which
+    // moves where this level's elements start.
+    size_t firstLayerElement = g_pHyprRenderer->m_renderPass.m_passElements.size();
 
     for (auto const& ls : MONITOR->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_TOP]) {
         if (!Desktop::View::validMapped(ls.lock()))
             continue;
 
+        if (renderLightBar(MONITOR, ls.lock(), NOW, OPENPROGRESS, WALLPAPERMODE, firstLayerElement))
+            continue;
         g_pHyprRenderer->renderLayer(ls.lock(), MONITOR, NOW);
     }
 
-    blockOverviewLayerBlurOptimization(FIRSTLAYERELEMENT);
+    blockOverviewLayerBlurOptimization(firstLayerElement);
 
     // OVERVIEW_CPP_SPEC §10 clause 6, the pinned-in-overview half X27 left open:
     // the dock stays on screen with the overview over it. Its RENDER_POST_WINDOWS

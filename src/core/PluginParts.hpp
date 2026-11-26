@@ -117,6 +117,7 @@ using namespace Hyprutils::String;
 #include "SpringLoad.hpp"
 #include "HotCorner.hpp"
 #include "Ripple.hpp"
+#include "BarTint.hpp"
 #include "BorderFade.hpp"
 
 typedef void (*origSendWindowSize)(void*, bool);

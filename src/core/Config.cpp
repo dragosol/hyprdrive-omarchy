@@ -226,6 +226,12 @@ static void registerConfigValuesFor() {
                                     "wallpaper), snapshot (a live wallpaper, frozen as the overview opens), live (re-blurred as it moves), auto (live "
                                     "while it changes rarely, snapshot while it animates)",
                                     Hyprlang::STRING{"snapshot"}));
+    // Omarchy's bar with its background off and dark text: light text while the
+    // overview's dark backdrop is behind it (BarTint.hpp). On, since it only
+    // acts when all three hold -- other bars look exactly as before.
+    addKey(makeShared<CBoolValue>(KEY("light_bar_text"),
+                                  "while the overview is up, a top bar with no background and dark text gets light text when the backdrop behind it is dark",
+                                  true));
 
     // OVERVIEW_CPP_SPEC §13.9. Defaults are the user's dumped Dash to Dock
     // config, not upstream defaults. Real keys from day one so hyprsettings

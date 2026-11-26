@@ -33,6 +33,10 @@ your Omarchy theme instead of shipping one of its own.
   pointer. Click it and the desktops with windows close ranks on that monitor
   (`strip_cleanup_button`, on by default).
 
+- With Omarchy's bar set to no background and dark text, the bar's text and
+  icons turn light while the overview's dark backdrop is behind it, fading with
+  the overview (`light_bar_text`, on by default; other bars are left as they are).
+
 - Scroll-wheel workspace stepping, trackpad follow, keyboard navigation.
 - Several monitors act as one: the overview opens and closes on all of them,
   and Tab walks search -> each monitor's grid (or strip -> grid on each

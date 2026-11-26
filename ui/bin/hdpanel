@@ -187,6 +187,7 @@ KEY_META = [
     _k(PLUGIN + "ui_scale", "enum", "overview", "1", options=UI_SCALES),
     _k(PLUGIN + "overview_tile_order", "enum", "overview", "recent", options=TILE_ORDERS),
     _k(PLUGIN + "backdrop", "enum", "overview", "snapshot", options=BACKDROPS),
+    _k(PLUGIN + "light_bar_text", "bool", "overview", True),
     _k(PLUGIN + "search:results_text_size", "enum", "overview", "default", options=RESULTS_TEXT_SIZES),
     _k(PLUGIN + "search:results_text_scale", "float", "overview", 1.0, min=0.8, max=1.5),
     _k(PLUGIN + "search:dictionary", "bool", "overview", False),
