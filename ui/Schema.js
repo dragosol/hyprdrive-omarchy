@@ -160,7 +160,9 @@ var sections = [
       ]},
       { title: "Clicking", rows: [
         { type: "toggle", key: P + "dock:pointer_to_window", label: "Pointer follows to the window",
-          desc: "Clicking a window preview, or Ctrl+clicking an app, moves the pointer to the middle of the window it brings up. A plain click on an app leaves the pointer on the dock, so a second click can minimize it again." }
+          desc: "Clicking a window preview, or Ctrl+clicking an app, moves the pointer to the middle of the window it brings up. A plain click on an app leaves the pointer on the dock, so a second click can minimize it again." },
+        { type: "toggle", key: P + "dock:menu_filter", label: "Type to filter menus",
+          desc: "With a right-click menu open, typing narrows its windows and options; arrows and Return pick, Esc clears." }
       ]},
       { title: "Drag and drop", rows: [
         { type: "toggle", key: P + "drag:spring_dock", label: "Spring-loaded apps",

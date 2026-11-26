@@ -231,6 +231,7 @@ KEY_META = [
     _k(PLUGIN + "dock:hover_tilt", "bool", "dock", True),
     _k(PLUGIN + "dock:press_tilt", "bool", "dock", True),
     _k(PLUGIN + "dock:menu_animation", "bool", "dock", True),
+    _k(PLUGIN + "dock:menu_filter", "bool", "dock", True),
     _k(PLUGIN + "dock:menu_anim_ms", "int", "dock", 180, min=0, max=800),
     _k(PLUGIN + "dock:blur_size", "int", "dock", -1, min=-1, max=32),
     _k(PLUGIN + "dock:blur_passes", "int", "dock", -1, min=-1, max=8),

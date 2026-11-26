@@ -82,6 +82,10 @@ your Omarchy theme instead of shipping one of its own.
 - **Open maximized or fullscreen:** an app's right-click menu can open it
   maximized, fullscreen, or always in fullscreen. Window previews have their
   own right-click menu and a close button.
+- **Type to filter a right-click menu:** with it open, typing narrows its
+  windows and options; arrows and Return pick, Esc clears the filter, then
+  closes (`dock:menu_filter`, on by default). With several windows open, each
+  window row has its own Maximize and Fullscreen buttons.
 - Stacks, macOS style: a pinned folder shows its 4 newest files as a pile;
   click it and they fan out, or it opens as a searchable pane when the fan
   would not fit. Space previews the hovered item (GNOME Sushi), arrows and

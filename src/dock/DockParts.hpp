@@ -63,6 +63,7 @@
 #include "IconOverrides.hpp"
 #include "DockDrop.hpp"
 #include "DockMenuModel.hpp"
+#include "SearchLetters.hpp"
 #include "DockStacks.hpp"
 #include "DockTilt.hpp"
 #include "Locations.hpp"
@@ -715,6 +716,10 @@ struct SDockVisualState {
     // (DockPointer's menuClick) without the menu closing or a box moving, and
     // a click with the pointer still has nothing else to repaint them.
     size_t menuRows = 0;
+    // TYPE TO FILTER: a key typed, erased or moving the selection repaints
+    // with the pointer still.
+    std::string menuQuery;
+    int         menuSel = -1;
 
     bool operator==(const SDockVisualState&) const = default;
 };
@@ -1104,6 +1109,7 @@ namespace MenuGlyph {
     inline constexpr const char* DOWN     = "\uf078"; // chevron-down
     inline constexpr const char* EXPAND   = "\uf065"; // expand: fullscreen
     inline constexpr const char* COMPRESS = "\uf066"; // compress: exit fullscreen
+    inline constexpr const char* SEARCH   = "\uf002"; // magnifying glass: the filter's pill
 }
 
 struct SRow {
@@ -1128,6 +1134,10 @@ struct SRow {
         bool        on = false; // a segmented row's segment: lit (maximized, fullscreen, the chip set)
     };
     std::vector<SInline> inlines;
+    // Where a second group of buttons starts, after a small gap (0: one
+    // group): a window row's Maximize | Fullscreen when its app has more
+    // than one window (owner, 2026-11-26).
+    size_t groupAt = 0;
     // SEGMENTED (ERow::WindowSize, ERow::AlwaysOpenIn): `inlines` are wide
     // segments drawn with their glyph and label. Without a label of its own the
     // row is split into equal halves; with one, the segments are chips at its
@@ -1245,6 +1255,28 @@ struct SMenu {
     bool        editing = false;
     std::string editText;
     bool        editFresh = false; // the name is "selected": the first key replaces it
+
+    // TYPE TO FILTER (owner, 2026-11-26: "a filter on dock context menus that
+    // filters windows and options"; `dock:menu_filter`). `query` is what was
+    // typed, drawn in a search pill at the top of the plate by `letters` (the
+    // overview field's letters); every row folds away (`fold`, parallel to
+    // `rows`) when it stops matching and back when it matches again; `field`
+    // and `noMatch` fold the pill and the "No matches" line in and out.
+    // menuFiltered() resets all of it whenever the rows are swapped for others.
+    std::string                     query;
+    SearchLetters::SAnimator        letters;
+    std::vector<MenuModel::SFold>   fold;
+    MenuModel::SFold                field   = MenuModel::SFold::at(0.F);
+    MenuModel::SFold                noMatch = MenuModel::SFold::at(0.F);
+    // The keys' selection (Up/Down/Left/Right, Return). Drawn as the hover is
+    // while `keyNav` holds, which a pointer moving off `keyNavAt` ends.
+    MenuModel::SSel sel;
+    bool            keyNav = false;
+    Vector2D        keyNavAt;
+    // The app's name, which every window row also answers to.
+    std::string appName;
+    // Window rows the plate showed last frame when the list scrolls (0: all).
+    int scrollRows = 0;
 };
 
 // The menu's hover eases (SMenu::lit / lift): smoothstep over MENU_HOVER_MS on
@@ -1255,6 +1287,18 @@ inline float menuHoverEased(const Hyprdrive::Motion::STween<Time::steady_tp>& fa
 inline bool menuHoverRunning(const SMenu& menu) {
     const auto RUNNING = [](const Hyprdrive::Motion::STween<Time::steady_tp>& fade) { return elapsedMs(fade.start) < MENU_HOVER_MS + 20.F; };
     return menu.lit.anyRunning(RUNNING) || menu.lift.anyRunning(RUNNING);
+}
+// Frames while a row folds, the filter's pill folds, or its letters move.
+extern bool  menuAnimOn();
+extern float menuAnimMs();
+inline bool menuFilterAnimating(SMenu& menu) {
+    const float MS  = menuAnimOn() ? std::max(0.F, menuAnimMs()) : 0.F;
+    const double NOW = elapsedMs(menu.openedAt);
+    if (menu.field.running(NOW, MS + 20.F) || menu.noMatch.running(NOW, MS + 20.F))
+        return true;
+    if (std::ranges::any_of(menu.fold, [&](const MenuModel::SFold& f) { return f.running(NOW, MS + 20.F); }))
+        return true;
+    return menu.letters.busy(Time::steadyNow());
 }
 // Frames while the row preview is on screen at all (it is live, and moves).
 inline bool menuPeekShowing(const SMenu& menu) {
@@ -1288,7 +1332,16 @@ extern std::vector<SRow> buildWindowRows(const SItem& item, const PHLWINDOW& win
 // (DockPreview.cpp). Never hit-tested: nothing records where it is.
 extern void renderRowPeek(PHLMONITOR monitor, SMenu& menu, const CBox& plate, bool live, const Time::steady_tp& now);
 extern std::vector<SRow> infoRows(const SItem& item);
+// TYPE TO FILTER: whether `dock:menu_filter` is on; which rows the query keeps
+// (and the "No matches" state) for a menu; and the reset when its rows change.
+extern bool menuFilterOn();
+extern MenuModel::SFilterResult menuFilterResult(const SMenu& M);
+extern void menuRowsReplaced(SMenu& M);
 extern void activateRow(PHLMONITOR monitor, const SItem& item, const SRow& row);
+// A press on row `row` (button `inl`, -1 the row itself) of the live menu, at
+// `point`: what menuClick does once it knows the target. The menu's keys call it
+// for Return on the selection.
+extern bool menuActivate(PHLMONITOR monitor, size_t row, int inl, const Vector2D& point);
 extern void renderMenu(PHLMONITOR monitor, const SLayout& layout);
 
 // ------------------------------------------------ X32 reorder, G12 drop --
