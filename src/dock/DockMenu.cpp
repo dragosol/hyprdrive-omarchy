@@ -4,6 +4,8 @@
 #include "MotionCurves.hpp"
 #include "SearchField.hpp" // the pill's metrics (OVERVIEW_PILL_*)
 
+#include <deque>
+
 namespace Hyprdrive::Dock {
 using namespace DockDetail;
 namespace DockDetail {
@@ -48,6 +50,21 @@ float menuGhostP(const SMenuGhost& G) {
     const float DUR = menuAnimMs() * 0.75F * std::max(0.05F, G.from); // the exit ~25% shorter, and only what is left of it
     const float T   = std::clamp(elapsedMs(G.closedAt) / std::max(1.F, DUR), 0.F, 1.F);
     return G.from * (1.F - Motion::ease(Motion::ERole::ACCEL, T));
+}
+
+// THE MOTION TRACE (`debug menutrace`): a menu's frames, the last few hundred,
+// as drawn -- render px, converted when reported. Costs a copy per drawn menu
+// frame; nothing else reads it.
+namespace {
+    struct STraceFrame {
+        bool            overlay = false, window = false, closing = false;
+        Time::steady_tp at{}, since{};
+        float           animMs = 0.F, p = 0.F, plateA = 0.F, rowA = 0.F;
+        CBox            vis, plate, anchor;
+        Vector2D        monPos;
+        float           scale = 1.F;
+    };
+    std::deque<STraceFrame> g_menuTrace;
 }
 
 // Back off to a lead byte so a truncated title cannot end mid-codepoint and
@@ -1018,6 +1035,22 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
             g_pHyprRenderer->context().m_pass.add(makeUnique<CRectPassElement>(d));
     };
 
+    {
+        STraceFrame F{.overlay = M.overlay, .window = M.windowScope, .closing = !LIVE, .at = Time::steadyNow(), .since = LIVE ? M.openedAt : M.closedAt};
+        F.animMs = elapsedMs(F.since);
+        F.p      = OP;
+        F.plateA = PLATEA;
+        F.rowA   = ROWA;
+        F.vis    = VIS;
+        F.plate  = plate;
+        F.anchor = M.overlay ? M.anchor : CBox{M.anchor.x, plate.y + plate.height, M.anchor.width, 0}; // the dock's: the icon's column, at the plate's foot
+        F.monPos = monitor->m_position;
+        F.scale  = SCALE;
+        g_menuTrace.push_back(F);
+        while (g_menuTrace.size() > 1200)
+            g_menuTrace.pop_front();
+    }
+
     // X13/X29/X86: menu frost -- shared chrome sample in overview, live on desktop.
     frostedPlate(monitor, VIS, sc<int>(std::round(std::min<double>(MENU_RADIUS * SCALE * S, VISH / 2.0))), PLATEA);
 
@@ -1617,5 +1650,26 @@ bool overlayMenuAnimating(PHLMONITOR monitor) {
     if (g_menuGhost && g_menuGhost->menu.overlay && g_menuGhost->menu.monitor == monitor->m_id)
         return true;
     return g_menu && g_menu->overlay && g_menu->monitor == monitor->m_id && (menuHoverRunning(*g_menu) || menuOpening(*g_menu));
+}
+
+std::string menuTraceReport(bool clear) {
+    if (clear) {
+        g_menuTrace.clear();
+        return "menutrace: cleared";
+    }
+    std::string out = std::format("menutrace: {} frames", g_menuTrace.size());
+    if (g_menuTrace.empty())
+        return out;
+    const auto T0 = g_menuTrace.front().at;
+    for (const auto& F : g_menuTrace) {
+        const auto BOX = [&](const CBox& b) {
+            const double S = std::max(F.scale, 0.01F);
+            return std::format("{:.1f},{:.1f} {:.1f}x{:.1f}", b.x / S + F.monPos.x, b.y / S + F.monPos.y, b.width / S, b.height / S);
+        };
+        out += std::format("\n f {} {} real={:.1f} ms={:.1f} p={:.4f} pa={:.4f} ra={:.4f} vis={} plate={} anchor={}", F.overlay ? "overlay" : F.window ? "window" : "app",
+                           F.closing ? "close" : "open", Config::realElapsedMs(T0) - Config::realElapsedMs(F.at), F.animMs, F.p, F.plateA, F.rowA, BOX(F.vis), BOX(F.plate),
+                           BOX(F.anchor));
+    }
+    return out;
 }
 }

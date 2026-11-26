@@ -439,6 +439,11 @@ bool debugActivate(PHLMONITOR monitor, const std::string& wmClass);
 bool debugMoveHere(PHLMONITOR monitor, const std::string& wmClass);
 // `hyprdrive:debug dockmenu`: the hover pane's cells and the menu's rows.
 std::string debugMenuReport(PHLMONITOR monitor);
+// `debug menutrace [clear]`: every frame a context menu (the dock's or an
+// overlay menu) drew lately -- opening or closing, its progress, its plate's
+// fade and its drawn box against its full one and its anchor -- so a gate can
+// compare two menus' motion frame by frame. `clear` empties it.
+std::string menuTraceReport(bool clear);
 // DockRoom.hpp: the pill tiled windows make room for, in global logical px --
 // its RESTING box (no hover magnification), and empty whenever they should not
 // (autohide on, dock off, dock:windows_make_room off).
