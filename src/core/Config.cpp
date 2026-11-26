@@ -339,6 +339,9 @@ static void registerConfigValuesFor() {
     // two halves the panel switches separately. Both off leaves the flat squish.
     addKey(makeShared<CBoolValue>(KEY("dock:hover_tilt"), "dock icons lean toward the pointer in 3D while hovered, and spring flat on leave", true));
     addKey(makeShared<CBoolValue>(KEY("dock:menu_animation"), "the dock's context menu grows out of its icon and collapses back, like the search results", true));
+    // TYPE TO FILTER (owner, 2026-11-26): typing while a dock menu is open
+    // filters its windows and options; off, the menu takes only Escape.
+    addKey(makeShared<CBoolValue>(KEY("dock:menu_filter"), "typing while a dock context menu is open filters its windows and options; arrows and Return pick, Escape clears then closes", true));
     addKey(makeShared<CIntValue>(KEY("dock:menu_anim_ms"), "the dock context menu's expand time in ms (its collapse is ~25% shorter); scaled by anim_scale", 180,
                                  SIntValueOptions{.min = 0, .max = 2000}));
     addKey(makeShared<CBoolValue>(KEY("dock:press_tilt"), "a pressed dock icon leans further in toward the press point, with a glare where it is pressed", true));

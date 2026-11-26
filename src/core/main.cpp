@@ -133,6 +133,7 @@ static CHyprSignalListener g_pMembLateHook;
 static CHyprSignalListener g_pMembCloseHook;
 static CHyprSignalListener g_pMembKillHook;
 static CHyprSignalListener g_pDockFocusHook; // Dock::noteFocus
+static CHyprSignalListener g_pDockUrgentHook; // Dock::onWindowUrgent (per-app attention)
 static CHyprSignalListener g_pMembGoneHook;
 static CHyprSignalListener g_pMembPinHook;
 static CHyprSignalListener g_pMembFloatHook;
@@ -321,6 +322,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         Hyprdrive::Dock::noteFocus(w, reason);
         Hyprdrive::Dock::noteFullscreenCover();
     });
+    // Every attention request (CWindow::activate, X11 DEMANDS_ATTENTION,
+    // Placement's unasked floats) passes here: the per-app Get Info choice.
+    g_pDockUrgentHook = Event::bus()->m_events.window.urgent.listen([](PHLWINDOW w) { Hyprdrive::Dock::onWindowUrgent(w); });
     g_pMembGoneHook  = Event::bus()->m_events.window.destroy.listen([](PHLWINDOWREF) { Membership::bump("window.destroy"); });
     g_pMembPinHook   = Event::bus()->m_events.window.pin.listen([](PHLWINDOW) { Membership::bump("window.pin"); });
     g_pMembFloatHook = Event::bus()->m_events.window.floating.listen([](PHLWINDOW) { Membership::bump("window.floating"); });
@@ -905,6 +909,8 @@ APICALL EXPORT void PLUGIN_EXIT() {
     g_pMembCloseHook.reset();
     g_pMembKillHook.reset();
     g_pDockFocusHook.reset();
+    g_pDockUrgentHook.reset();
+    Hyprdrive::Dock::shutdownAttention();
     g_pMembGoneHook.reset();
     g_pMembPinHook.reset();
     g_pMembFloatHook.reset();

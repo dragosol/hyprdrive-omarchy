@@ -866,6 +866,8 @@ void activateRow(PHLMONITOR monitor, const SItem& item, const SRow& row) {
             return;
 
         case ERow::InfoHideDockFs: toggleHideDockInFullscreen(row.exec); return;
+        case ERow::InfoAttnFocus: toggleAttention(row.exec, false); return;
+        case ERow::InfoAttnNever: toggleAttention(row.exec, true); return;
 
         case ERow::InfoReveal:
             // In the user's file manager (Locations::reveal).
@@ -895,8 +897,15 @@ void activateRow(PHLMONITOR monitor, const SItem& item, const SRow& row) {
                 OVERVIEW->selectAndClose(WINDOW);
             else
                 activateWindow(WINDOW);
-            const auto MODE = row.kind == ERow::Maximize ? ::Fullscreen::FSMODE_MAXIMIZED : ::Fullscreen::FSMODE_FULLSCREEN;
-            (void)::Config::Actions::fullscreenWindow(::Fullscreen::controller()->isFullscreen(WINDOW, MODE) ? ::Fullscreen::FSMODE_NONE : MODE, true, WINDOW);
+            // The toggle, as MenuModel::sizeRequest decides it (the host test's
+            // stub dispatcher asks the same function).
+            const auto& FS  = ::Fullscreen::controller();
+            const auto  REQ = MenuModel::sizeRequest(row.kind == ERow::Maximize, FS->isFullscreen(WINDOW, ::Fullscreen::FSMODE_MAXIMIZED),
+                                                     FS->isFullscreen(WINDOW, ::Fullscreen::FSMODE_FULLSCREEN));
+            const auto  MODE = REQ == MenuModel::ESizeMode::Maximized ? ::Fullscreen::FSMODE_MAXIMIZED :
+                REQ == MenuModel::ESizeMode::Fullscreen                ? ::Fullscreen::FSMODE_FULLSCREEN :
+                                                                         ::Fullscreen::FSMODE_NONE;
+            (void)::Config::Actions::fullscreenWindow(MODE, true, WINDOW);
             return;
         }
 

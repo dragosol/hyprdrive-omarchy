@@ -187,6 +187,35 @@ void toggleHideDockInFullscreen(const std::string& id) {
     noteFullscreenCover(); // a fullscreen window of this app may be up right now
 }
 
+// ATTENTION, per app (owner, 2026-11-26), from Get Info: two more id lists
+// beside the others, `attention-focus-apps` ("Focus When It Needs
+// Attention") and `attention-never-apps` ("Never Ask for Attention"), one
+// desktop id per line, matched by the same identity rules. Exclusive: ticking
+// one takes the app off the other (AttentionModel::toggled), so both are never
+// shown ticked; a hand-edited pair reads as Never (AttentionModel::decide).
+static SEmptyDesktopStore g_attnFocusStore, g_attnNeverStore;
+
+bool focusesOnAttention(const std::string& id) {
+    return !id.empty() && Hyprdrive::AppIdentity::StoreIds::contains(idList(g_attnFocusStore, "attention-focus-apps"), id, canonId);
+}
+
+bool neverAsksAttention(const std::string& id) {
+    return !id.empty() && Hyprdrive::AppIdentity::StoreIds::contains(idList(g_attnNeverStore, "attention-never-apps"), id, canonId);
+}
+
+void toggleAttention(const std::string& id, bool never) {
+    if (id.empty())
+        return;
+    const Attention::SAppFlags WAS{.focus = focusesOnAttention(id), .never = neverAsksAttention(id)};
+    const auto                 NOW = Attention::toggled(WAS, never);
+    if (NOW.focus != WAS.focus)
+        toggleIdList(g_attnFocusStore, "attention-focus-apps", id);
+    if (NOW.never != WAS.never)
+        toggleIdList(g_attnNeverStore, "attention-never-apps", id);
+    if (WAS.never && !NOW.never)
+        attentionNeverCleared(id); // its windows may take focus on a request again
+}
+
 void toggleFavorite(const std::string& id) {
     if (id.empty())
         return;
