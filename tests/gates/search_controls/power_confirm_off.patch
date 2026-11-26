@@ -1,6 +1,6 @@
 --- a/src/search/PowerActions.hpp
 +++ b/src/search/PowerActions.hpp
-@@ -100,7 +100,7 @@
+@@ -102,7 +102,7 @@
  
      inline bool needsConfirm(EAction a) {
          const auto* D = def(a);

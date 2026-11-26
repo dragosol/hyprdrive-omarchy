@@ -17,14 +17,15 @@
 #
 # Asserts:
 #   1. "shutdown": a power row "Shut Down" in column 0, its program a stub; the
-#      menu's own Shut Down row is not also there
+#      menu's own Shut Down row is not also there. "lock" and "rebo" (step 5, 9)
+#      put the power row ahead of apps that only contain the word (Clocks)
 #   2. Enter: the row asks (ask=shutdown@I), the overview stays up, NOTHING ran
 #   3. Enter again: the overview closes and the systemctl stub got exactly
 #      "systemctl poweroff" (no word of the query in it)
 #   4. Escape while asking: the question goes (ask=none), the overview and the
 #      query stay; the next Enter asks again, nothing ran
 #   5. typing while asking cancels it; nothing ran
-#   6. moving the selection (Down) cancels it; nothing ran
+#   6. moving the selection off the row (Tab, to the tiles) cancels it; nothing ran
 #   7. the timeout (4 s) cancels it by itself; the next Enter asks again
 #   8. a click asks, a second click runs ("reboot" -> systemctl reboot)
 #   9. "lock", Enter: runs at once (hyprlock, or loginctl lock-session with an idle daemon)
@@ -35,7 +36,8 @@
 #  13. search:power_actions = false: no power rows (the menu's rows are back)
 # Control: a build with tests/gates/search_controls/power_confirm_off.patch
 # (the question never asked). Its checks that FAIL: 2 (the first Enter runs and
-# closes the overview), and with it 3, 4, 5, 6, 7, 8, 10.
+# closes the overview), then "the row is up before the next press" -- where the
+# gate stops, pressing nothing more (recorded 2026-11-26, both lines).
 #   git apply tests/gates/search_controls/power_confirm_off.patch && make hyprdrive.so \
 #     && cp hyprdrive.so /tmp/ctl-power_confirm_off.so && git apply -R tests/gates/search_controls/power_confirm_off.patch
 #   tests/gates/run.sh --control --control-so /tmp/ctl-power_confirm_off.so search_power
@@ -45,7 +47,7 @@ control_build "a build from tests/gates/search_controls/power_confirm_off.patch"
 source "$(dirname "$0")/search.lib"
 
 # ---- the scratch home and its stubs (hyprtest's own, so the rig can use it)
-FH=/tmp/hdg-power-home-$HL_NAME
+FH=${GATE_POWER_HOME:-/tmp/hdg-power-home-$HL_NAME}
 SU rm -rf "$FH"
 SU mkdir -p "$FH/.local/bin" "$FH/canary" "$FH/.config"
 STUBS=(omarchy-system omarchy-system-lock omarchy-system-logout omarchy-system-reboot omarchy-system-shutdown loginctl systemctl uwsm hyprlock)
@@ -86,6 +88,9 @@ guard() {
     local b; b=$(rowbin "$1")
     case $b in
         "$STUB_DIR"/*) return 0 ;;
+        # No row up to press (the overview closed early: a control build that
+        # ran on the first Enter): nothing is pressed, the gate ends here.
+        "") check "the \"$1\" row is up before the next press" 0 "$(line)"; gate_end ;;
         *) echo "SAFETY: row \"$1\" would run '${b:-nothing}', not a stub in $STUB_DIR -- nothing pressed"
            echo "RESULT FAIL safety guard: the power row does not resolve to a stub"; exit 1 ;;
     esac
@@ -141,8 +146,10 @@ close_all
 # 6. moving the selection cancels
 open_with "shut down"; guard "Shut Down"; N0=$(nran)
 $R tap Return >/dev/null; until_s 2 '[ "$(sk ask)" != none ]'
-$R tap Down >/dev/null; sleep 0.4; snap
-check "6: Down moves the selection and cancels; nothing ran" "$(is "$(sk ask) $(nran)" "none $N0")" "$(line) runs=$(nran)"
+# Tab: the keyboard leaves the results for the tiles (Down would stay put:
+# Shut Down is the only row of its column here).
+$R tap Tab >/dev/null; sleep 0.4; snap
+check "6: Tab moves the selection off the row and cancels; nothing ran" "$(is "$(sk ask) $(sk zone) $(nran)" "none tile $N0")" "$(line) runs=$(nran)"
 close_all
 
 # 7. the timeout

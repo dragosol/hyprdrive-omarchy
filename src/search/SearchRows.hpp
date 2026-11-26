@@ -259,6 +259,30 @@ inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S) {
         std::erase_if(menuRows, [&](const SSearchRow& r) { return r.omarchy && std::ranges::find(replaced, std::string_view{r.omarchy->id}) != replaced.end(); });
     }
 
+    // A query that NAMES a power action ("lock", "rebo") is a request for
+    // it, not for an app that merely contains it ("Clocks") or lists it as a
+    // keyword: the power row goes ahead of every app whose name does not START
+    // with the query, so Enter on "lock" locks (gate search_power, 11-26). An
+    // app whose name starts with the query still leads, running ones first.
+    if (!powerRows.empty()) {
+        std::string lq;
+        for (const char C : Q)
+            lq += sc<char>(std::tolower(sc<unsigned char>(C)));
+        const auto NAMED = [&](const SSearchRow& r) {
+            std::string ln;
+            for (const char C : r.name)
+                ln += sc<char>(std::tolower(sc<unsigned char>(C)));
+            return ln.starts_with(lq);
+        };
+        std::vector<SSearchRow> after;
+        for (auto* list : {&runningApps, &otherApps}) {
+            const auto TAIL = std::stable_partition(list->begin(), list->end(), NAMED);
+            after.insert(after.end(), std::make_move_iterator(TAIL), std::make_move_iterator(list->end()));
+            list->erase(TAIL, list->end());
+        }
+        powerRows.insert(powerRows.end(), std::make_move_iterator(after.begin()), std::make_move_iterator(after.end()));
+    }
+
     rows.insert(rows.end(), std::make_move_iterator(runningApps.begin()), std::make_move_iterator(runningApps.end()));
     rows.insert(rows.end(), std::make_move_iterator(otherApps.begin()), std::make_move_iterator(otherApps.end()));
     rows.insert(rows.end(), std::make_move_iterator(powerRows.begin()), std::make_move_iterator(powerRows.end()));

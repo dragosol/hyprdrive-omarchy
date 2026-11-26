@@ -175,7 +175,10 @@ int main() {
         // No idle daemon to answer lock-session: hyprlock itself.
         f.lockHandler = false;
         CHECK(argvFor(EAction::Lock, f) == V{B + "hyprlock"});
-        CHECK(describe(argvFor(EAction::Logout, f)) == "hyprctl dispatch exit");
+        CHECK(describe(argvFor(EAction::Logout, f)) == "hyprctl exit");
+        f.luaConfig = true;
+        CHECK(describe(argvFor(EAction::Logout, f)) == "hyprctl exit");
+        f.luaConfig = false;
     }
     {
         // Omarchy 3: one command per action.
@@ -322,6 +325,28 @@ int main() {
         CHECK(MID > 0.2F && MID < 0.8F);
         CHECK(r.press(EAction::ShutDown, 0, "s", at(1090)) == EStep::Arm);
         CHECK(std::abs(r.level(0, at(1090)) - MID) < 0.05F);
+    }
+
+    // ---- the fade follows the motion speed setting -------------------------------
+    {
+        using C = CConfirm::Clock;
+        const C::time_point T0{std::chrono::seconds(2000)};
+        const auto          at = [&](int ms) { return T0 + std::chrono::milliseconds(ms); };
+        static float        speed = 2.F;
+        Hyprdrive::Motion::Clock::g_scaleSource = [] { return speed; };
+        CConfirm s;
+        CHECK(s.press(EAction::ShutDown, 0, "s", at(0)) == EStep::Arm);
+        CHECK(s.level(0, at(180)) > 0.3F && s.level(0, at(180)) < 0.7F); // twice as slow: half way
+        CHECK(s.level(0, at(400)) == 1.F && s.easing(at(300)) && !s.easing(at(420)));
+        CHECK(s.cancel(at(1000)) && s.level(0, at(1180)) > 0.3F && s.level(0, at(1400)) == 0.F);
+        speed = 0.F; // animations off: a snap both ways
+        CConfirm z;
+        CHECK(z.press(EAction::ShutDown, 0, "s", at(0)) == EStep::Arm);
+        CHECK(z.level(0, at(1)) == 1.F && !z.easing(at(1)));
+        CHECK(z.cancel(at(10)) && z.level(0, at(11)) == 0.F);
+        CHECK(z.armed(at(11)) == false && z.press(EAction::ShutDown, 0, "s", at(20)) == EStep::Arm); // the timeout and steps are unchanged
+        CHECK(z.press(EAction::ShutDown, 0, "s", at(3000)) == EStep::Run);
+        Hyprdrive::Motion::Clock::g_scaleSource = nullptr;
     }
 
     // ---- rows and the run, end to end with stub programs ------------------------

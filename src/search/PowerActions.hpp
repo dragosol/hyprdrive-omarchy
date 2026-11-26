@@ -34,6 +34,8 @@
 // This header has no state of the compositor's and no I/O except access():
 // tests/unit/power_actions_test.cpp checks all of it on the host.
 
+#include "MotionClock.hpp"
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -279,6 +281,10 @@ namespace Hyprdrive::Power {
         std::string out;
         const auto  SLASH = argv[0].rfind('/');
         out               = SLASH == std::string::npos ? argv[0] : argv[0].substr(SLASH + 1);
+        // Hyprland's exit, either form ("dispatch exit", or the Lua eval line
+        // that read as code in the row): "hyprctl exit".
+        if (out == "hyprctl" && argv.size() == 3 && (argv[2] == "exit" || argv[2].find("hl.dsp.exit()") != std::string::npos))
+            return out + " exit";
         for (size_t i = 1; i < argv.size(); ++i) {
             const auto& W = argv[i];
             out += ' ';
@@ -321,7 +327,10 @@ namespace Hyprdrive::Power {
             m_query          = query;
             m_armedAt        = now;
             // Back-dated by the level the row already had (a re-arm mid fade-out).
-            m_easeFrom       = now - std::chrono::microseconds(sc_us(FROM * CONFIRM_EASE_MS * 1000.F));
+            // (through the speed setting: so many ms of fade, in real time).
+            const float PER_MS = Hyprdrive::Motion::scaleMs<float>(1000.F, Hyprdrive::Motion::Clock::scale()) / 1000.F;
+            const float REALMS = PER_MS > 0.F ? FROM * CONFIRM_EASE_MS / PER_MS : 0.F;
+            m_easeFrom       = now - std::chrono::microseconds(sc_us(std::min(REALMS, 60'000.F) * 1000.F));
             m_last           = a;
             m_lastIndex      = index;
             return EStep::Arm;
@@ -376,10 +385,10 @@ namespace Hyprdrive::Power {
             if (index < 0 || index != m_lastIndex || m_last == EAction::None)
                 return 0.F;
             if (m_armed != EAction::None && now - m_armedAt < CONFIRM_MS)
-                return ease(ms(now - m_easeFrom) / CONFIRM_EASE_MS);
+                return ease(animMs(now, m_easeFrom) / CONFIRM_EASE_MS);
             if (m_armed != EAction::None) // timed out, not yet reconciled
-                return 1.F - ease(ms(now - (m_armedAt + CONFIRM_MS)) / CONFIRM_EASE_MS);
-            return m_endLevel * (1.F - ease(ms(now - m_endedAt) / CONFIRM_EASE_MS));
+                return 1.F - ease(animMs(now, m_armedAt + CONFIRM_MS) / CONFIRM_EASE_MS);
+            return m_endLevel * (1.F - ease(animMs(now, m_endedAt) / CONFIRM_EASE_MS));
         }
 
         // The action whose question row `index` shows (fading in or out).
@@ -393,10 +402,10 @@ namespace Hyprdrive::Power {
                 return false;
             if (m_armed != EAction::None) {
                 if (now - m_armedAt >= CONFIRM_MS)
-                    return ms(now - (m_armedAt + CONFIRM_MS)) < CONFIRM_EASE_MS + 20.F;
-                return ms(now - m_easeFrom) < CONFIRM_EASE_MS + 20.F;
+                    return animMs(now, m_armedAt + CONFIRM_MS) < CONFIRM_EASE_MS + 20.F;
+                return animMs(now, m_easeFrom) < CONFIRM_EASE_MS + 20.F;
             }
-            return m_endLevel > 0.F && ms(now - m_endedAt) < CONFIRM_EASE_MS + 20.F;
+            return m_endLevel > 0.F && animMs(now, m_endedAt) < CONFIRM_EASE_MS + 20.F;
         }
 
         // When it times out, for a timer that repaints the fade back (nothing
@@ -406,8 +415,11 @@ namespace Hyprdrive::Power {
         }
 
       private:
-        static float ms(Clock::duration d) {
-            return std::chrono::duration<float, std::milli>(d).count();
+        // The fade runs through the motion speed setting (MotionClock.hpp), as
+        // every hand-timed animation does: slower with a larger scale, a snap
+        // with animations off. The 4 s deadline is wall-clock: it is a timeout.
+        static float animMs(Clock::time_point now, Clock::time_point then) {
+            return Hyprdrive::Motion::Clock::animMsBetween<float>(now, then);
         }
         static float ease(float t) {
             t = std::clamp(t, 0.F, 1.F);
