@@ -35,8 +35,9 @@
 #       overview; Shift+F10 opens it too
 #   C. LEARNING (search:learn on)
 #   13. with no pins or hidden left (the settings' hdpanel search-prefs), a
-#       query whose first row is A, Down to row B, Enter -- twice, the overview
-#       reopened between: the third time B is row 0, " learned"
+#       query whose first row is A, Down to B (the Gslaunch fixture, its window
+#       closed before each round), Enter -- twice, the overview reopened
+#       between: the third time B is row 0, " learned"
 # Control (--control): search:learn off and a build whose Dock::openOverlayMenu
 #   returns false (tests/gates/search_controls/overview_menus.patch, see
 #   search.lib for how a control build is made) -- 1, 3-6, 8, 9, 11-13 fail;
@@ -44,6 +45,7 @@
 source "$(dirname "$0")/lib.sh"
 gate_begin ovm
 source "$GATES_DIR/search.lib"
+SN= # snap's dump: overviews() snaps in a subshell, so a check's detail reads a fresh one
 search_start
 [ "$CONTROL" = 1 ] && cfg '{plugin={hyprdrive={search={learn=false}}}}'
 STORE_HOME=$(getent passwd hyprtest | cut -d: -f6)
@@ -81,12 +83,12 @@ for r in "New Desktop After This" "Move Windows to" "Clear Empty Desktops" "Clos
     check "1: ... with $r" "$([ -n "$(row_of "$r")" ] && echo 1)" "$M"
 done
 check "1: ... Move Left | Move Right" "$([ -n "$(seg_of 'Move Left')" ] && [ -n "$(seg_of 'Move Right')" ] && echo 1)" "$M"
-check "1: the overview is still open" "$(is "$(overviews)" 1)" "$(sk overviews)"
+check "1: the overview is still open" "$(is "$(overviews)" 1)" "$(overviews)"
 shot "$GOUT/strip-menu.png"
 
 $R tap Escape >/dev/null; sleep 0.5
 check "2: Escape: the menu goes" "$(menu_up || echo 1)" "$(menu)"
-check "2: ... the overview stays" "$(is "$(overviews)" 1)" "$(sk overviews)"
+check "2: ... the overview stays" "$(is "$(overviews)" 1)" "$(overviews)"
 
 $R ptr move "$X" "$Y" >/dev/null; $R ptr click right >/dev/null; sleep 0.6
 click_seg "Move Right"
@@ -126,7 +128,7 @@ check "7: ... and opens no menu" "$(menu_up || echo 1)" "$(menu)"
 $R overview >/dev/null; sleep 1
 
 # --------------------------------------------------------- B. a result
-$R win kitty --class gsalpha >/dev/null; wait_for 'win gsalpha' 5
+$R win kitty --class gsalpha >/dev/null; wait_for 5 '[ -n "$(win gsalpha)" ]'
 $R overview >/dev/null; until_s 4 '[ "$(sk overviews)" = 1 ]'
 $R type gs >/dev/null; until_s 3 '[ "$(sq)" = gs ] && [ "$(hasrow "Gslaunch Fixture" 0)" = 1 ]'
 HB=$(echo "$SN" | grep -A99 '^  mon HEADLESS-1 ' | grep '^    hit ' | while read -r _ idx _ _ _ _ _ b; do
@@ -179,22 +181,35 @@ $R tap Escape >/dev/null; $R tap Escape >/dev/null; $R tap Escape >/dev/null; sl
 
 # ------------------------------------------------------------ C. learning
 hdp() { SU env XDG_STATE_HOME="$STORE_HOME/.local/state" "$ROOT/ui/bin/hdpanel" search-prefs "$@" >/dev/null 2>&1; }
-hdp unpin gs app:gslaunch.desktop; hdp unhide app:gsalpha.desktop; hdp unpin gs "$(SU grep -oP '^pin\t[0-9]+\tgs\t\K[^\t]+' "$STORE" 2>/dev/null)"
-SU sed -i '/^hide\tapp:gsalpha/d; /^pin\t/d' "$STORE" 2>/dev/null; sleep 0.8
-learn_round() { # one round: open, type, Down to row 1, Enter
+hdp unpin gs app:gslaunch; hdp unhide app:gsalpha; hdp unpin gs "$(SU grep -oP '^pin\t[0-9]+\tgs\t\K[^\t]+' "$STORE" 2>/dev/null)"
+SU sed -i '/^hide\t[0-9]*\tapp:gsalpha\t/d; /^pin\t/d' "$STORE" 2>/dev/null; sleep 0.8
+# B is the Gslaunch fixture, run from its row: Enter launches it, and a running
+# app sorts ahead (most recent first) -- so "Down to row 1" would be a different
+# result the second time (gate fix 2026-11-26: the second pick took the other
+# fixture and the lesson cancelled itself). Each round closes B's window first and
+# walks Down to B by name, so B is never the row Enter would have run anyway.
+LB="Gslaunch Fixture"
+close_b() { local a; for a in $(J clients | jq -r '.[] | select(.class == "gslaunch") | .address'); do close_win "$a"; done; wait_for 3 '[ -z "$(win gslaunch)" ]'; }
+learn_round() { # one round: open, type, Down to B, Enter
+    close_b
     $R overview >/dev/null; until_s 4 '[ "$(sk overviews)" = 1 ]'
     $R type gsl >/dev/null; until_s 3 '[ "$(sq)" = gsl ] && [ "$(sk zone)" = result ]'
     FIRST=$(echo "$SN" | sed -n 's/^  row 0 c[0-9] [a-z-]* "\(.*\)".*/\1/p')
-    $R tap Down >/dev/null; until_s 2 '[ "$(sk sel)" != 0 ]'
+    local i s0
+    for i in 1 2 3 4 5 6; do
+        [ "$(selrow)" = "$LB" ] && break
+        s0=$(sk sel); $R tap Down >/dev/null; until_s 2 "[ \"\$(sk sel)\" != '$s0' ]"
+    done
     PICK=$(selrow)
     $R tap Return >/dev/null; until_s 3 '[ "$(sk overviews)" = 0 ]'; sleep 0.8
 }
 learn_round; P1=$PICK; F1=$FIRST
 learn_round
+close_b
 $R overview >/dev/null; until_s 4 '[ "$(sk overviews)" = 1 ]'
 $R type gsl >/dev/null; until_s 3 '[ "$(sq)" = gsl ]'; sleep 0.4; snap
 check "13: picked twice instead of the first (\"$P1\" over \"$F1\"): now row 0, learned" \
-    "$([ -n "$P1" ] && [ "$P1" != "$F1" ] && echo "$SN" | grep -q "^  row 0 c[0-9] [a-z-]* \"$P1\" learned$" && echo 1)" "$(echo "$SN" | grep '^  row' | head -4)"
+    "$([ "$P1" = "$LB" ] && [ "$P1" != "$F1" ] && echo "$SN" | grep -q "^  row 0 c[0-9] [a-z-]* \"$P1\" learned$" && echo 1)" "$(echo "$SN" | grep '^  row' | head -4)"
 shot "$GOUT/learned.png"
 $R tap Escape >/dev/null; $R tap Escape >/dev/null
 
