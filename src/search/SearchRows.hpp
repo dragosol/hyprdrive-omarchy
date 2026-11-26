@@ -86,6 +86,7 @@ inline std::vector<SSearchRow> overviewSearchRows(Search::CSession& S) {
         uint64_t    inputs  = 0;
         uint64_t    members = 0;
         uint64_t    apps    = 0;
+        uint64_t    power   = 0;
         bool        filled  = false;
 
         std::chrono::steady_clock::time_point builtAt{};
@@ -101,8 +102,9 @@ inline std::vector<SSearchRow> overviewSearchRows(Search::CSession& S) {
     const uint64_t INPUTS  = SearchBackend::searchInputsGeneration();
     const uint64_t MEMBERS = Membership::generation();
     const uint64_t APPS    = AppSearch::inventoryGeneration();
+    const uint64_t POWER   = Hyprdrive::Power::generation();
 
-    if (MEMO.filled && FRESH && MEMO.query == Q && MEMO.browse == MENU_BROWSE && MEMO.route == ROUTE && MEMO.inputs == INPUTS && MEMO.members == MEMBERS && MEMO.apps == APPS)
+    if (MEMO.filled && FRESH && MEMO.query == Q && MEMO.browse == MENU_BROWSE && MEMO.route == ROUTE && MEMO.inputs == INPUTS && MEMO.members == MEMBERS && MEMO.apps == APPS && MEMO.power == POWER)
         return MEMO.rows;
 
     MEMO.query   = Q;
@@ -111,6 +113,7 @@ inline std::vector<SSearchRow> overviewSearchRows(Search::CSession& S) {
     MEMO.inputs  = INPUTS;
     MEMO.members = MEMBERS;
     MEMO.apps    = APPS;
+    MEMO.power   = POWER;
     MEMO.rows    = overviewSearchRowsLive(S);
     MEMO.builtAt = NOW;
     MEMO.filled  = true;
@@ -228,8 +231,37 @@ inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S) {
     for (const auto& item : SearchBackend::searchMenu(Q, MENU_LIMIT))
         menuRows.push_back({item.name, item.description, item.icon, item.iconFont, nullptr, {}, item, 0});
 
+
+    // POWER AND SESSION ACTIONS (PowerActions.hpp, search:power_actions): for
+    // a typed query only, never in a browse of the menu. Each takes the place
+    // of the menu's own row for the same thing (Omarchy's Lock / Logout /
+    // Reboot / Shutdown / Hibernate, the System column's Restart / Shut Down),
+    // so one query never offers two Shut Downs, one of them without asking.
+    std::vector<SSearchRow> powerRows;
+    if (!Q.empty() && !MENU_BROWSE) {
+        std::vector<std::string_view> replaced;
+        for (auto item : Hyprdrive::Power::rows(Q)) {
+            const auto* DEF = Hyprdrive::Power::def(static_cast<Hyprdrive::Power::EAction>(item.power));
+            if (!DEF)
+                continue;
+            // The first of the action's icons the theme has (Hibernate:
+            // system-hibernate, then system-suspend-hibernate, then
+            // system-shutdown); the first name while the index is not ready.
+            for (const auto ICON : DEF->icons) {
+                if (!ICON.empty() && AppSearch::iconExists(std::string{ICON})) {
+                    item.icon = std::string{ICON};
+                    break;
+                }
+            }
+            replaced.insert(replaced.end(), DEF->menuIds.begin(), DEF->menuIds.end());
+            powerRows.push_back({item.name, item.description, item.icon, "", nullptr, {}, item, 0});
+        }
+        std::erase_if(menuRows, [&](const SSearchRow& r) { return r.omarchy && std::ranges::find(replaced, std::string_view{r.omarchy->id}) != replaced.end(); });
+    }
+
     rows.insert(rows.end(), std::make_move_iterator(runningApps.begin()), std::make_move_iterator(runningApps.end()));
     rows.insert(rows.end(), std::make_move_iterator(otherApps.begin()), std::make_move_iterator(otherApps.end()));
+    rows.insert(rows.end(), std::make_move_iterator(powerRows.begin()), std::make_move_iterator(powerRows.end()));
     rows.insert(rows.end(), std::make_move_iterator(menuRows.begin()), std::make_move_iterator(menuRows.end()));
 
     // ------------------------------------------------------------------------

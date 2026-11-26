@@ -84,6 +84,7 @@ using namespace Hyprutils::String;
 #include "Compat.hpp"
 #include "AppSearch.hpp"
 #include "SearchBackend.hpp"
+#include "PowerRun.hpp"
 #include "Config.hpp"
 #include "DockTilt.hpp"
 #include "Dock.hpp"
@@ -162,6 +163,7 @@ namespace PluginDetail {
     extern CFunctionHook* g_pTargetPlaceHook;
     extern std::unordered_set<uint32_t> g_heldGuardKeys;
     extern wl_event_source* g_letterTickTimer;
+    extern wl_event_source* g_powerAskTimer;
     extern std::unordered_set<uint32_t> g_consumedPresses;
     extern wl_event_source* g_searchRepeatTimer;
     extern uint32_t g_searchRepeatKey;

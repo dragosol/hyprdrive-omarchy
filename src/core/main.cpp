@@ -795,6 +795,13 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
                 }
             });
             // The dictionary/translator answers off-thread too; same wake.
+            // The hibernate probe answers off-thread too; same wake.
+            Hyprdrive::Power::setReadyCallback([]() {
+                if (g_fileWakeFd >= 0) {
+                    uint64_t one = 1;
+                    ::write(g_fileWakeFd, &one, sizeof(one));
+                }
+            });
             ToolSearch::setReadyCallback([]() {
                 if (g_fileWakeFd >= 0) {
                     uint64_t one = 1;
@@ -810,6 +817,14 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     // Y13. ASYNC. Building this inline cost 4237ms of PARSE TIME, which is
     // time the compositor spends before exec-once and therefore before the
     // wallpaper can even be asked for.
+    // The power and session rows (PowerRun.hpp): read at query and run time,
+    // never here -- the config keys are registered by now, but nothing is asked.
+    Hyprdrive::Power::setHost({
+        .enabled   = [] { return Hyprdrive::Config::getSearchPowerActions(); },
+        .omarchy   = [] { return true; },
+        .luaConfig = [] { return ::Config::mgr() && ::Config::mgr()->type() == ::Config::CONFIG_LUA; },
+        .log       = [](const std::string& line) { Log::logger->log(Log::INFO, "[hyprdrive] {}", line); },
+    });
     AppSearch::warmIconIndexAsync();
     // Decode icons ahead of the first open / first keystroke (OverviewRender.hpp).
     OverviewRender::startIconWarmer();
@@ -854,7 +869,12 @@ APICALL EXPORT void PLUGIN_EXIT() {
         wl_event_source_remove(g_letterTickTimer);
         g_letterTickTimer = nullptr;
     }
+    if (g_powerAskTimer) {
+        wl_event_source_remove(g_powerAskTimer);
+        g_powerAskTimer = nullptr;
+    }
     SearchBackend::setResultsCallback(nullptr);
+    Hyprdrive::Power::shutdown(); // its hibernate probe joined before the wake fd closes
     ToolSearch::shutdown();
     // BEFORE the wake fd below is closed: the reader's worker writes to it when
     // a job lands, and a job landing after the close would write to a reused fd

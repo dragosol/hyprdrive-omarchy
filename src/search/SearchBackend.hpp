@@ -35,6 +35,9 @@ struct SSearchItem {
     std::string fileModifiedStr;
     std::string fileTypeStr;  // e.g. "PDF Document", "C++ Source", "PNG Image"
     bool        canQuickLook = false;
+    // A power or session action (Hyprdrive::Power::EAction, PowerRun.hpp); 0 =
+    // not one. Its command is chosen when it runs, never kept in the row.
+    uint8_t     power = 0;
 };
 
 // Lifecycle

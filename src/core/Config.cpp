@@ -188,6 +188,11 @@ static void registerConfigValuesFor() {
                                     Hyprlang::STRING{"hover"}));
     addKey(makeShared<CBoolValue>(KEY("search:browse_on_click"),
                                   "clicking the overview's search pill with nothing typed opens the results: the menu, folder shortcuts and AI & Tools rows", false));
+    // Typed "lock", "log out", "restart", "shut down", "hibernate" (and their
+    // other names) offer that action in the results (search/PowerActions.hpp).
+    addKey(makeShared<CBoolValue>(KEY("search:power_actions"),
+                                  "typing lock, log out, restart, shut down or hibernate in the overview search offers that action, with this system's command; all but Lock ask for a second Enter",
+                                  true));
     addKey(makeShared<CBoolValue>(KEY("search:easter_egg"), "overview search: type a letter and backspace five times in four seconds and the pill plays search:easter_egg_video (off unless you turn it on)", false));
     addKey(makeShared<CStringValue>(KEY("search:easter_egg_video"), "the video the overview's easter egg plays, with its sound (needs ffmpeg); a missing file turns the egg off",
                                     Hyprlang::STRING{"~/.local/share/hyprdrive/easter-egg.mp4"}));
@@ -693,6 +698,11 @@ bool getSearchDictionary() {
 
 bool getSearchBrowseOnClick() {
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:browse_on_click");
+    return *VAL != 0;
+}
+
+bool getSearchPowerActions() {
+    static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:power_actions");
     return *VAL != 0;
 }
 

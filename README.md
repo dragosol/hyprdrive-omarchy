@@ -23,6 +23,12 @@ your Omarchy theme instead of shipping one of its own.
 
   ![Just start typing: apps, windows and files in one search](https://hyprdrive.shastasia.com/readme/search.gif)
 
+- **Power and session actions** (`search:power_actions`, on by default): type
+  lock, log out, restart, shut down or hibernate and that action comes up, run
+  with Omarchy's own command (`omarchy-system-lock`, `omarchy-system logout`,
+  `reboot`, `shutdown`) or systemctl / loginctl where there is none. All but
+  Lock ask for a second Enter first.
+
 - Workspace strip. Drag a tile onto a strip cell and the window teleports there,
   including an empty desktop, to give it one of its own.
 
