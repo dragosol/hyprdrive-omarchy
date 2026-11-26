@@ -225,6 +225,9 @@ class COverview : public IOverview {
     bool                                  resultMenuPress(const Vector2D& point);
     bool                                  openMenuFromKey();
     bool                                  runResultAction(const std::string& action, int index, const Hyprdrive::OverviewMenu::SResultFacts& facts);
+    // The button whose press one of these menus took: its release is the
+    // menu's too, never the grid's click (0: none).
+    uint32_t                              overlayMenuPress = 0;
     void superChanged();
     struct SDeskDrag {
         bool                                   pressed = false, live = false;
