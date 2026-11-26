@@ -71,12 +71,12 @@ inline bool qtSpringStep(float& value, float& velocity, float target, float spri
 }
 
 // THE TYPE-TO-FILTER PILL (the stack fan's field beside the fan, the dock
-// menu's at the top of its plate): nothing while there is no query; with one,
-// the pill springs out to the query's width (`contentL`, the letters as last
-// drawn) plus its padding (`padL` each end) and breathing room (`endRoomL`),
-// capped at `maxL`, and the text past the cap slides left on the slide spring;
-// cleared, it springs back to nothing. All logical px. Returns whether either
-// spring is still moving.
+// menu's at the bottom of its plate, centred): nothing while there is no
+// query; with one, the pill springs out to the query's width (`contentL`, the
+// letters as last drawn) plus its padding (`padL` each end) and breathing room
+// (`endRoomL`), capped at `maxL`, and the text past the cap slides left on
+// the slide spring; cleared, it springs back to nothing. All logical px.
+// Returns whether either spring is still moving.
 inline bool stepFilterPill(float& widthL, float& widthV, float& scrollL, float& scrollV, bool queried, float contentL, float maxL, float padL, float endRoomL, float dtMs) {
     using M          = SFieldSprings;
     const float FULL = std::ceil(2.F * padL + contentL + endRoomL);

@@ -18,6 +18,9 @@
 #   5. mid-collapse (menu_anim_ms 800, read 200 ms after a key): the plate is
 #      between its full and its filtered height -- an eased collapse, not a jump
 #   4b. no pill before the first key (debug's "pill 0"), one after it
+#   4c. the pill comes out of the BOTTOM of the plate (the edge over the
+#      icon), centred: its box (debug's "field") centred on the plate's within
+#      +-1 px, its top at or below the last kept row's bottom, inside the plate
 #   6. Backspace x3 widens again: no row hidden, the pill gone, the plate back
 #      at its height; with a query the first Escape clears it (the pill leaves,
 #      the menu stays), the next closes
@@ -30,7 +33,10 @@
 # PNGs for the owner in /tmp/hdg-dockmenu/sheets/: 1-window.png, 3-window.png,
 # filtered.png, filtered-nomatch.png, mid-collapse.png (kept whatever the verdict).
 # Control (--control --control-so <a build of rel/1.9.69, c99784d>): 2, 4 and
-# 7 fail -- no per-row buttons, no filter line.
+# 7 fail -- no per-row buttons, no filter line. 4c's control is the build
+# before it (1.9.70 0dfc902, run with --so on it): its pill sat at the top
+# left of the plate, and its report has no "field" -- 4c fails there; its
+# filtered.png against this build's shows the move. Recorded 2026-11-26.
 source "$(dirname "$0")/lib.sh"
 gate_begin dmf
 control_build "a build of rel/1.9.69 (c99784d), before the filter and the per-row buttons"
@@ -101,6 +107,14 @@ check "4: the selection is on gamma" "$(dm | grep -q "^ filter \"GAM\" sel $GROW
 FILTH=$(menuh)
 $R shot "$SHEETS/filtered.png" >/dev/null 2>&1
 check "4: the plate shrank" "$( [ "${FILTH:-0}" -lt "${FULLH:-0}" ] && echo 1)" "full $FULLH filtered $FILTH"
+# 4c. the field at the bottom, centred (owner, 2026-11-26: "make it come out of
+# the bottom instead of the top, centered, for the dock context menu")
+read -r MX MY MW MH <<<"$(dm | sed -n 's/^ menu [a-z]* \([-0-9]*\),\([-0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p')"
+read -r FX FY FW FH <<<"$(dm | sed -n 's/^ filter .* field \([-0-9]*\),\([-0-9]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p')"
+read -r GY GH <<<"$(rows | grep '"gamma"' | sed -n 's/.* [-0-9]*,\([-0-9]*\) [0-9]*x\([0-9]*\).*/\1 \2/p' | head -1)"
+FIELD="plate $MX,$MY ${MW}x$MH field $FX,$FY ${FW}x$FH gamma y $GY h $GH"
+check "4c: the field is centred in the plate (+-1 px)" "$(awk -v a="${MX:-0}" -v w="${MW:-0}" -v f="${FX:-x}" -v fw="${FW:-0}" 'BEGIN { d = (f + fw / 2) - (a + w / 2); print (f != "x" && fw > 0 && d >= -1 && d <= 1) ? 1 : 0 }')" "$FIELD"
+check "4c: ... below the last row, inside the plate's bottom" "$( [ -n "${FY:-}" ] && [ -n "${GY:-}" ] && [ $(( FY )) -ge $(( GY + GH - 1 )) ] && [ $(( FY + FH )) -le $(( MY + MH )) ] && echo 1)" "$FIELD"
 
 # 5. mid-collapse
 cfg '{plugin={hyprdrive={dock={menu_anim_ms=800}}}}'; sleep 0.3
