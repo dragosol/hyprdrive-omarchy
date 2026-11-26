@@ -111,4 +111,18 @@ namespace Hyprdrive::Mosaic {
     // A title mid-fade: Dock::needsFramesReason asks for its frames, through
     // FramePump.cpp's source table ("super-labels").
     bool labelsAnimating();
+
+    // STACKS IN COLUMNS (MosaicStackHold.cpp, mosaic:stack_columns): a window
+    // Super+dragged and held above or below another stacks with it when let
+    // go. stackInit/stackShutdown at load/exit (registerLayout / shutdown);
+    // stackPointer on every pointer motion (onMove) -- the hold is also counted
+    // on its own timer, for a hand at rest.
+    void        stackInit();
+    void        stackShutdown();
+    void        stackPointer();
+    // The group's light mid-fade on `monitor` (FramePump.cpp, "mosaic-stack").
+    bool        stackAnimating(const PHLMONITOR& monitor);
+    // `hyprdrive:debug mosaicstack`: the drag, the window held over, the zone, the
+    // hold, the light.
+    std::string stackReport();
 }

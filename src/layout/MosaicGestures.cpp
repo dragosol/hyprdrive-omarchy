@@ -1079,6 +1079,8 @@ namespace Hyprdrive::Mosaic {
         for (auto* A : g_instances)
             if (A->holdingFor() && !A->dragHoldLive())
                 A->releaseDragHold();
+        // A Super+drag held above or below a window (mosaic:stack_columns).
+        stackPointer();
         const bool DRAGGING = g_layoutManager && g_layoutManager->dragController()->target();
         Layout::eRectCorner corner = Layout::CORNER_NONE;
         if (const auto* Z = liveZoomed(); Z && Z->zoomed()) {

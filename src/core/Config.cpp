@@ -164,6 +164,14 @@ static void registerConfigValuesFor() {
                                   true));
     addKey(makeShared<CBoolValue>(KEY("mosaic:spawn_at_cursor"),
                                   "mosaic: a new window opens where the pointer is, the others packed around it, on the mosaic and the infinite canvas", true));
+    // STACKS IN COLUMNS (MosaicStackModel.hpp, MosaicStackHold.cpp; owner,
+    // 2026-11-26). Off by default: nothing changes for anyone until it is on.
+    addKey(makeShared<CBoolValue>(KEY("mosaic:stack_columns"),
+                                  "mosaic: a window Super+dragged and held above or below another for stack_hold_ms highlights the two as a group; let go "
+                                  "there and they stack in one column, which the mosaic places as one; drag a window out to unstack it",
+                                  false));
+    addKey(makeShared<CIntValue>(KEY("mosaic:stack_hold_ms"), "mosaic: how long a dragged window is held above or below another before letting go stacks them",
+                                 2000, SIntValueOptions{.min = 500, .max = 5000}));
     // PUSH THROUGH THE EDGE (Mosaic.cpp pushThrough; user, 2026-11-09).
     addKey(makeShared<CBoolValue>(KEY("mosaic:edge_push"),
                                   "mosaic: on the infinite canvas, pushing the pointer firmly against a screen edge slides the canvas to show the windows hidden past it",
