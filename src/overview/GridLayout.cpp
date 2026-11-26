@@ -851,8 +851,9 @@ namespace OvInternal {
     }
 
     namespace {
-        Hyprdrive::GridReflow::SAsk gridAsk(const PHLMONITOR& monitor, const CBox& slot, const CBox* enterFrom, bool promoted, bool exiting, int duration) {
-            return Hyprdrive::GridReflow::SAsk{slot, enterFrom, promoted, exiting, overviewFrameOn(monitor), sc<float>(duration)};
+        Hyprdrive::GridReflow::SAsk gridAsk(const PHLMONITOR& monitor, const CBox& slot, const CBox* enterFrom, bool promoted, bool exiting, int duration,
+                                            const Vector2D& shift = {}, const Vector2D* enterShift = nullptr) {
+            return Hyprdrive::GridReflow::SAsk{slot, enterFrom, promoted, exiting, overviewFrameOn(monitor), sc<float>(duration), shift, enterShift};
         }
 
         const auto ANIM_ELAPSED = [](const Time::steady_tp& since) { return overviewAnimElapsedMs(since); };
@@ -865,7 +866,7 @@ namespace OvInternal {
         // and re-aiming it when its slot moved -- GridReflowModel.hpp step(),
         // which is the old body of this function.
         CBox gridReflowStep(const SGridOwnerScope&, const PHLMONITOR& monitor, const PHLWINDOW& window, const CBox& slot, const CBox* enterFrom, bool promoted, bool exiting,
-                            int duration) {
+                            int duration, const Vector2D& shift, const Vector2D* enterShift, Vector2D* shiftOut) {
             auto& G = grid();
             if (G.reflows.size() > 64)
                 std::erase_if(G.reflows, [](const auto& entry) { return !entry.second.window.lock(); });
@@ -873,11 +874,11 @@ namespace OvInternal {
             auto&      entry = G.reflows[window.get()];
             const bool KNOWN = entry.window.lock() == window;
             const auto WAS   = entry.ease.to;
-            const auto ASK   = gridAsk(monitor, slot, enterFrom, promoted, exiting, duration);
+            const auto ASK   = gridAsk(monitor, slot, enterFrom, promoted, exiting, duration, shift, enterShift);
 
             CBox       out;
             using Hyprdrive::GridReflow::EStep;
-            const auto RESULT = Hyprdrive::GridReflow::step(entry.ease, KNOWN, ASK, Time::steadyNow(), ANIM_ELAPSED, REFLOW_EASE, out);
+            const auto RESULT = Hyprdrive::GridReflow::step(entry.ease, KNOWN, ASK, Time::steadyNow(), ANIM_ELAPSED, REFLOW_EASE, out, shiftOut);
             entry.window      = window;
 
             if (RESULT == EStep::SEEDED ? gridBoxesDiffer(out, slot) : RESULT != EStep::SETTLED)
@@ -889,24 +890,29 @@ namespace OvInternal {
             return out;
         }
 
-        CBox gridReflowPeek(const PHLMONITOR& monitor, const PHLWINDOW& window, const CBox& slot, const CBox* enterFrom, bool promoted, bool exiting, int duration) {
+        CBox gridReflowPeek(const PHLMONITOR& monitor, const PHLWINDOW& window, const CBox& slot, const CBox* enterFrom, bool promoted, bool exiting, int duration,
+                            const Vector2D& shift, const Vector2D* enterShift, Vector2D* shiftOut) {
             const auto& G     = gridView();
             const auto  IT    = G.reflows.find(window.get());
             const bool  FOUND = IT != G.reflows.end();
             const bool  KNOWN = FOUND && IT->second.window.lock() == window;
-            return Hyprdrive::GridReflow::peek(FOUND ? &IT->second.ease : nullptr, KNOWN, gridAsk(monitor, slot, enterFrom, promoted, exiting, duration), ANIM_ELAPSED,
-                                               REFLOW_EASE);
+            return Hyprdrive::GridReflow::peek(FOUND ? &IT->second.ease : nullptr, KNOWN, gridAsk(monitor, slot, enterFrom, promoted, exiting, duration, shift, enterShift),
+                                               ANIM_ELAPSED, REFLOW_EASE, shiftOut);
         }
     }
 
-    CBox gridReflowBox(const PHLMONITOR& monitor, const PHLWINDOW& window, const CBox& slot, const CBox* enterFrom, bool promoted, bool exiting) {
+    CBox gridReflowBox(const PHLMONITOR& monitor, const PHLWINDOW& window, const CBox& slot, const CBox* enterFrom, bool promoted, bool exiting, const Vector2D& shift,
+                       const Vector2D* enterShift, Vector2D* shiftOut) {
         const int DURATION = exiting ? gridReleaseMs() : overviewMissionControlReflowMs();
-        if (DURATION <= 0)
+        if (DURATION <= 0) {
+            if (shiftOut)
+                *shiftOut = shift;
             return slot;
+        }
 
         if (const auto* OWNER = SGridOwnerScope::current(monitor))
-            return gridReflowStep(*OWNER, monitor, window, slot, enterFrom, promoted, exiting, DURATION);
-        return gridReflowPeek(monitor, window, slot, enterFrom, promoted, exiting, DURATION);
+            return gridReflowStep(*OWNER, monitor, window, slot, enterFrom, promoted, exiting, DURATION, shift, enterShift, shiftOut);
+        return gridReflowPeek(monitor, window, slot, enterFrom, promoted, exiting, DURATION, shift, enterShift, shiftOut);
     }
 
     void gridReflowSeed(const PHLWINDOW& window, const PHLMONITOR& monitor, const CBox& from, const CBox& to) {
@@ -914,6 +920,31 @@ namespace OvInternal {
             return;
         grid().reflows[window.get()] = SGridReflow{window, {from, to, Time::steadyNow(), overviewFrameOn(monitor), false}};
         gridSetReflowActive(monitor);
+    }
+
+    void gridNoteHomeDrawn(const PHLWINDOW& window, const PHLMONITOR& monitor, const CBox& slot, const Vector2D& shift) {
+        if (!window || !monitor || !SGridOwnerScope::current(monitor))
+            return; // only the owner frame draws; a hit test or a tooltip is not a frame
+        auto& G = grid();
+        if (G.homeDrawn.size() > 64)
+            std::erase_if(G.homeDrawn, [](const auto& entry) { return !entry.second.window.lock(); });
+        G.homeDrawn[window.get()] = SGridHomeDrawn{window, monitor->m_id, slot, shift, overviewFrameOn(monitor)};
+    }
+
+    bool gridLastHomeDrawn(const PHLWINDOW& window, const PHLMONITOR& monitor, CBox& slot, Vector2D& shift) {
+        if (!window || !monitor)
+            return false;
+        const auto& G  = gridView();
+        const auto  IT = G.homeDrawn.find(window.get());
+        if (IT == G.homeDrawn.end() || IT->second.window.lock() != window || IT->second.monitor != monitor->m_id)
+            return false;
+        // This frame or the one before: anything older is not what is on screen.
+        const uint64_t NOW = overviewFrameOn(monitor);
+        if (NOW < IT->second.frame || NOW - IT->second.frame > 1)
+            return false;
+        slot  = IT->second.slot;
+        shift = IT->second.shift;
+        return true;
     }
 
     void gridTraceTile(const PHLMONITOR& monitor, const PHLWINDOW& window, char path, const CBox& box) {
