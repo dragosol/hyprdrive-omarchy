@@ -45,7 +45,9 @@ var sections = [
       ]},
       { title: "Scratchpad", rows: [
         { type: "toggle", key: P + "general:scratchpad_bar_exit", label: "Hover the bar to exit",
-          desc: "While a scratchpad is up, the top bar shows \u201chover to exit scratchpad\u201d. Rest the pointer there and the scratchpad hides. Off keeps the bar as it is: you close the scratchpad yourself." }
+          desc: "While a scratchpad is up, the top bar shows \u201chover to exit scratchpad\u201d. Rest the pointer there and the scratchpad hides. Off keeps the bar as it is: you close the scratchpad yourself." },
+        { type: "toggle", key: P + "general:scratchpad_fullscreen_desktop", label: "Fullscreen leaves the scratchpad",
+          desc: "A window you make fullscreen in a scratchpad that holds other windows goes fullscreen on the empty desktop nearest yours, or on a new one right after yours. Off, it goes fullscreen in the scratchpad. A window alone in a scratchpad goes fullscreen there either way." }
       ]},
       { title: "Text", rows: [
         { type: "choice", key: P + "general:text_size", label: "Text size",

@@ -16,6 +16,7 @@
 
 #include "Row.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <optional>
@@ -110,6 +111,40 @@ namespace Hyprdrive::FullscreenBook {
     template <class FREE>
     SStart beside(Id appDesk, FREE&& isFree) {
         return beside(Row{}, appDesk, isFree);
+    }
+
+    // FULLSCREEN IN A SCRATCHPAD WITH OTHERS (owner, 2026-11-28: "if I
+    // fullscreen it in scratchpad and there's something else, it goes back
+    // into the nearest empty desktop, or it makes one next to the desktop the
+    // user is in, outside of scratchpad"). `current`: the desktop the user is
+    // on; `last`: the highest desktop of the row that holds windows. The
+    // nearest free place counted from `current` -- itself first, then one away,
+    // the place after before the one before (a tie goes up, as the dock's
+    // nearest empty desktop does) -- that is an empty desktop the strip shows:
+    // up to `last`, not past it. None: the place right after `current`, made
+    // if it is taken (owed back, as a trip's). A `current` outside the row: it
+    // stays (settle).
+    template <class FREE>
+    SStart outOfScratchpad(const Row& row, Id current, Id last, FREE&& isFree) {
+        const Id CUR = row.slot(current);
+        if (!CUR)
+            return {.settle = true};
+        const Id LAST = std::max(CUR, last >= 1 ? row.slot(last) : Id{0});
+        const auto FREE_AT = [&](Id s) { const Id ID = s >= 1 && s <= LAST ? row.idOf(s) : 0; return ID > 0 && isFree(ID) ? ID : Id{0}; };
+        for (Id step = 0; step <= LAST; ++step) {
+            if (const Id UP = FREE_AT(CUR + step))
+                return {.at = UP};
+            if (const Id DOWN = step > 0 ? FREE_AT(CUR - step) : 0)
+                return {.at = DOWN};
+        }
+        const Id AT = nextPlace(row, current);
+        if (AT == NO_PLACE)
+            return {.settle = true};
+        return {.at = AT, .makeRoom = !isFree(AT)};
+    }
+    template <class FREE>
+    SStart outOfScratchpad(Id current, Id last, FREE&& isFree) {
+        return outOfScratchpad(Row{}, current, last, isFree);
     }
     // A BESIDE LINK (Placement.cpp, FullscreenDesktop::beside): windows that
     // opened over a fullscreen app were given the desktop after it. While the
