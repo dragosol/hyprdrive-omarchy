@@ -745,6 +745,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     Hyprdrive::WindowPlacement::init();
     // Super+F / Super+W on the hovered overview tile or dock preview (HoverActions.hpp).
     Hyprdrive::HoverActions::init();
+    // Get Info's "Never Move to Scratchpad": the move every path ends in.
+    Hyprdrive::Dock::initScratchpadGuard();
     // The animation:curve preset onto Hyprland's named house beziers -- only
     // now that the key exists (Config.hpp: an earlier read aborts Hyprland).
     Hyprdrive::Motion::sync();

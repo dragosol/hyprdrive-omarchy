@@ -1,6 +1,7 @@
 #include "HoverActions.hpp"
 #include "FunctionHooks.hpp"
 #include "HoverTarget.hpp"
+#include "Dock.hpp"
 #include "globals.hpp"
 
 #include <hyprland/src/config/shared/actions/ConfigActions.hpp>
@@ -71,6 +72,10 @@ namespace Hyprdrive::HoverActions {
         ActionResult hkMove(PHLWORKSPACE ws, bool silent, std::optional<PHLWINDOW> w) {
             bool swapped = false;
             w            = target(w, &swapped);
+            // Get Info's "Never Move to Scratchpad": refused before the action
+            // shows the scratchpad or moves the focus (DockScratchpad.cpp).
+            if (Dock::refusesScratchpad(w.has_value() ? *w : Desktop::focusState()->window(), ws))
+                return {};
             SOwnCall own;
             return rc<TMove>(g_moveHook->m_original)(ws, HoverTarget::moveSilently(swapped, silent), w);
         }

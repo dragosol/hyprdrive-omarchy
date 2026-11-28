@@ -216,6 +216,24 @@ void toggleAttention(const std::string& id, bool never) {
         attentionNeverCleared(id); // its windows may take focus on a request again
 }
 
+// NEVER MOVE TO SCRATCHPAD, per app (owner, 2026-11-28: "add a toggle in 'get
+// info' to never allow the window to go into scratchpad"): one more id list,
+// `scratchpad-never-apps`, beside the others and matched the same way. Ticked,
+// a move of the app's windows onto a scratchpad is refused (DockScratchpad.cpp).
+// Private to the user (0600), like the stores that are.
+static SEmptyDesktopStore g_scratchpadNeverStore;
+
+bool neverMovesToScratchpad(const std::string& id) {
+    return !id.empty() && Hyprdrive::AppIdentity::StoreIds::contains(idList(g_scratchpadNeverStore, "scratchpad-never-apps"), id, canonId);
+}
+
+void toggleNeverScratchpad(const std::string& id) {
+    toggleIdList(g_scratchpadNeverStore, "scratchpad-never-apps", id);
+    std::error_code ec;
+    if (const auto PATH = idListPath("scratchpad-never-apps"); !PATH.empty() && std::filesystem::exists(PATH, ec))
+        std::filesystem::permissions(PATH, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, ec);
+}
+
 void toggleFavorite(const std::string& id) {
     if (id.empty())
         return;

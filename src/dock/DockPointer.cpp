@@ -1443,6 +1443,11 @@ bool menuActivate(PHLMONITOR monitor, size_t rowIndex, int inl, const Vector2D& 
         ROW->glyph = hidesDockInFullscreen(ROW->exec) ? MenuGlyph::CHECK : "";
         return true;
     }
+    if (ROW->kind == ERow::InfoNeverScratchpad) {
+        toggleNeverScratchpad(ROW->exec);
+        ROW->glyph = neverMovesToScratchpad(ROW->exec) ? MenuGlyph::CHECK : "";
+        return true;
+    }
     // The attention pair: exclusive, so both rows are re-read.
     if (ROW->kind == ERow::InfoAttnFocus || ROW->kind == ERow::InfoAttnNever) {
         const auto ID = ROW->exec;

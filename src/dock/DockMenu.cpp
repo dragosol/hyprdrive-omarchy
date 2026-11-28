@@ -621,6 +621,13 @@ std::vector<SRow> infoRows(const SItem& item) {
                                .glyph = focusesOnAttention(ID) && !neverAsksAttention(ID) ? MenuGlyph::CHECK : ""});
         rows.emplace_back(SRow{.kind = ERow::InfoAttnNever, .label = "Never Ask for Attention", .exec = ID, .glyph = neverAsksAttention(ID) ? MenuGlyph::CHECK : ""});
     }
+    // NEVER MOVE TO SCRATCHPAD (owner, 2026-11-28: "a toggle in 'get info' to
+    // never allow the window to go into scratchpad"): checked, a move of this
+    // app's windows onto a scratchpad is refused and the window stays where it
+    // is (DockScratchpad.cpp). A check like the ones above.
+    if (const auto ID = itemDesktopId(item); !ID.empty())
+        rows.emplace_back(SRow{.kind = ERow::InfoNeverScratchpad, .label = "Never Move to Scratchpad", .exec = ID,
+                               .glyph = neverMovesToScratchpad(ID) ? MenuGlyph::CHECK : ""});
     // App Icon (user, 2026-10-13): change it right here rather than hunting
     // for the app in the settings panel. Only an app with a desktop id can
     // have an override -- that is what the store is keyed on.

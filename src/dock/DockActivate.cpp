@@ -871,6 +871,7 @@ void activateRow(PHLMONITOR monitor, const SItem& item, const SRow& row) {
         case ERow::InfoHideDockFs: toggleHideDockInFullscreen(row.exec); return;
         case ERow::InfoAttnFocus: toggleAttention(row.exec, false); return;
         case ERow::InfoAttnNever: toggleAttention(row.exec, true); return;
+        case ERow::InfoNeverScratchpad: toggleNeverScratchpad(row.exec); return;
 
         case ERow::InfoReveal:
             // In the user's file manager (Locations::reveal).
