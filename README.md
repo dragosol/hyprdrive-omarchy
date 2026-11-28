@@ -190,6 +190,11 @@ dragging to pan. The overview's desktop strip shows the whole canvas zoomed out.
   when it leaves fullscreen or closes. Moving a window onto a desktop with a
   fullscreen app takes that app out of fullscreen. A plugin reload keeps
   fullscreen windows fullscreen.
+- **Fullscreen and the scratchpad:** a fullscreen window put in a scratchpad
+  that holds other windows becomes a window there. Made fullscreen in such a
+  scratchpad, it leaves it for a desktop of its own: the empty desktop nearest
+  yours, or a new one right after yours (`general:scratchpad_fullscreen_desktop`,
+  on).
 - **No stray empty desktops:** when monitors, scale or layout change, the empty
   desktops in between are removed and the later ones move down.
 - **Wine, Proton and Steam** windows show their real name and icon.

@@ -127,6 +127,14 @@ static void registerConfigValuesFor() {
     // outside the scratchpad.
     addKey(makeShared<CBoolValue>(KEY("general:scratchpad_bar_exit"),
                                   "while a scratchpad is shown, stripe the bar with 'hover to exit scratchpad' and hide the scratchpad on a dwell there", true));
+    // FULLSCREEN IN A SCRATCHPAD WITH OTHERS (FullscreenDesktop.cpp; owner,
+    // 2026-11-28: "if I fullscreen it in scratchpad and there's something else,
+    // it goes back into the nearest empty desktop, or it makes one next to the
+    // desktop the user is in, outside of scratchpad"). On by default.
+    addKey(makeShared<CBoolValue>(KEY("general:scratchpad_fullscreen_desktop"),
+                                  "a window made fullscreen in a scratchpad that holds other windows leaves it for a desktop of its own: the empty desktop nearest "
+                                  "yours, else a new one right after yours. Off: it goes fullscreen in the scratchpad",
+                                  true));
     // THE TRAY ICON (owner, 2026-11-26: "a tray icon for hyprdrive so users
     // can easily access their settings"). On Omarchy it is the bar button
     // (ui/Panel.qml), which shows or hides with this; on by default.

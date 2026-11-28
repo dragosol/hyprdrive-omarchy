@@ -12,6 +12,7 @@
 #include "DebugPaths.hpp"
 #include "IOverview.hpp"
 #include "FullscreenGuard.hpp"
+#include "Scratchpad.hpp"
 
 #include <hyprland/src/desktop/Workspace.hpp>
 #include <hyprland/src/desktop/view/Window.hpp>
@@ -126,6 +127,9 @@ namespace Hyprdrive::FullscreenDesktop {
             std::vector<std::pair<PHLWINDOWREF, bool>> hosts;
         };
         std::vector<SMoved> g_moved;
+        // Windows on a scratchpad whose fullscreen changed since the last pass,
+        // not by us (scratchpadFullscreen).
+        std::vector<PHLWINDOWREF> g_madeFullscreen;
         // The desktop each window was last moved to (the move event names only
         // the new one).
         std::vector<std::pair<PHLWINDOWREF, PHLWORKSPACEREF>> g_lastSpace;
@@ -1100,12 +1104,52 @@ namespace Hyprdrive::FullscreenDesktop {
             }
         }
 
+        // A FULLSCREEN WINDOW PUT IN A SCRATCHPAD WITH OTHERS IS WINDOWED THERE
+        // (owner, 2026-11-28: "I accidentally super+alt+s it into scratchpad,
+        // and theres something in scratchpad, that window gets stuck in a loop
+        // of going between fullscreen and out of it ... stop that looping while
+        // in scratchpad, force it to windowed"). The desktops' rule above, for a
+        // scratchpad: after a move a scratchpad never holds a fullscreen window
+        // together with others. Moved in fullscreen (a dispatcher, Super+Alt+S,
+        // the overview's drop) it leaves fullscreen once; moved in beside a
+        // fullscreen window, that one does. Either is held out (SUPPRESS_FULLSCREEN)
+        // while it shares the scratchpad, so a game does not put itself back;
+        // the user's own fullscreen still works (scratchpadFullscreen: it takes
+        // the window out of the scratchpad). A trip's window has the same in the
+        // trips' "sent elsewhere". Alone there, a fullscreen window stays so.
+        void intoScratchpad(const PHLWINDOW& w, const std::vector<std::pair<PHLWINDOWREF, bool>>& hosts) {
+            const auto OUT = [&](const PHLWINDOW& x, const char* how) {
+                trace(std::format("{} {} scratchpad {}: out of fullscreen there", x->m_class, how, x->m_workspace->m_name));
+                std::erase_if(g_settled, [&](const PHLWINDOWREF& r) { return !r || r.lock() == x; });
+                if (fullscreen(x)) {
+                    ++g_busy;
+                    Fullscreen::controller()->setFullscreenMode(x, Fullscreen::FSMODE_NONE, Fullscreen::FSMODE_NONE);
+                    --g_busy;
+                }
+                holdOut(x);
+            };
+            if (fullscreen(w)) {
+                OUT(w, "moved into");
+                return;
+            }
+            for (const auto& [REF, WASFS] : hosts)
+                if (const auto X = REF.lock(); X && X != w && WASFS && X->m_isMapped && X->m_workspace == w->m_workspace)
+                    OUT(X, std::format("joined by {} in", w->m_class).c_str());
+        }
+
         void movedOntoOthers() {
             releaseHeld(false);
             reasserted();
             for (const auto& M : std::exchange(g_moved, {})) {
                 const auto W = M.win.lock();
-                if (!W || !W->m_isMapped || !DesktopOrder::ordinary(W->m_workspace) || othersOn(W->m_workspace, W) == 0)
+                if (!W || !W->m_isMapped)
+                    continue;
+                if (Scratchpad::isScratchpad(W->m_workspace)) {
+                    if (othersOn(W->m_workspace, W) > 0)
+                        intoScratchpad(W, M.hosts);
+                    continue;
+                }
+                if (!DesktopOrder::ordinary(W->m_workspace) || othersOn(W->m_workspace, W) == 0)
                     continue;
                 if (M.arrived && !maximized(W) && !fullscreen(W))
                     arrivedOnFullscreen(W, M.hosts);
@@ -1203,6 +1247,86 @@ namespace Hyprdrive::FullscreenDesktop {
             return watch;
         }
 
+        // FULLSCREEN IN A SCRATCHPAD WITH OTHERS (owner, 2026-11-28: "if I
+        // fullscreen it in scratchpad and there's something else, it goes back
+        // into the nearest empty desktop, or it makes one next to the desktop
+        // the user is in, outside of scratchpad"; general:scratchpad_fullscreen_desktop,
+        // on by default). A fullscreen app's own desktop, the trip's mechanic:
+        // the place is FullscreenBook::outOfScratchpad's -- the empty desktop
+        // nearest the one the user is on, else the place right after it, made
+        // there and owed back -- and the desktop the user is on is the trip's
+        // home: out of fullscreen it goes there, closed the view goes back
+        // there. The user's own desktop, empty, is the nearest: it simply goes
+        // fullscreen there (settled). The scratchpad goes down; the view goes to
+        // the window. A window alone in a scratchpad goes fullscreen there.
+        void outOfScratchpad(const PHLWINDOW& w) {
+            const auto SCRATCH = w->m_workspace;
+            const auto MON     = SCRATCH ? SCRATCH->m_monitor.lock() : nullptr;
+            const auto CUR     = MON ? MON->m_activeWorkspace : nullptr;
+            if (!MON || !DesktopOrder::ordinary(CUR))
+                return;
+            const Row   ROW  = Rows::of(MON);
+            WORKSPACEID last = 0;
+            for (const auto& REF : State::workspaceState()->workspaces())
+                if (const auto WS = REF.lock(); DesktopOrder::ordinary(WS) && WS->m_monitor.lock() == MON && ROW.contains(WS->m_id) && othersOn(WS, nullptr) > 0 &&
+                    (last == 0 || ROW.slot(WS->m_id) > ROW.slot(last)))
+                    last = WS->m_id;
+            const auto PLAN = FullscreenBook::outOfScratchpad(ROW, CUR->m_id, last, [&](WORKSPACEID id) { return freePlace(id, MON); });
+            if (PLAN.settle || !ROW.contains(PLAN.at)) {
+                trace(std::format("{} fullscreen in scratchpad {}: no place for it on the row, it stays", w->m_class, SCRATCH->m_name));
+                return;
+            }
+            const WORKSPACEID at   = PLAN.at;
+            bool              owes = false;
+            if (PLAN.makeRoom) {
+                DesktopStrip::finishNow();
+                if (!DesktopOrder::shift(ROW, at, +1))
+                    return; // refused (logged): it stays, as Hyprland has it
+                moved(ROW, at, +1);
+                owes = true;
+            }
+            if (mode() != "free")
+                if (const auto IT = std::ranges::find_if(g_debts, [&](const SDebt& d) { return placeOf(d) == at; }); IT != g_debts.end()) {
+                    owes = true;
+                    g_debts.erase(IT);
+                }
+            auto space = byId(at);
+            if (!space)
+                space = State::workspaceState()->create(at, MON->m_id);
+            if (!space) {
+                if (owes)
+                    g_debts.push_back({.at = at, .mon = MON, .home = CUR, .cls = w->m_class, .pid = w->getPID()});
+                return;
+            }
+            trace(std::format("{} fullscreen in scratchpad {} with others: to {}{}{}", w->m_class, SCRATCH->m_name, at, space == CUR ? " (the desktop shown)" : "",
+                              owes ? " (owed back)" : ""));
+            std::erase_if(g_settled, [&](const PHLWINDOWREF& r) { return !r || r.lock() == w; });
+            Scratchpad::hide(SCRATCH);
+            if (space == CUR)
+                g_settled.emplace_back(w); // alone on the desktop it is shown on: its own
+            else {
+                g_trips.push_back({.win = w, .home = CUR, .space = space, .mon = MON, .at = space->m_id, .homeAt = CUR->m_id, .owes = owes});
+                g_enteredSpace = space;
+                g_enteredAt    = std::chrono::steady_clock::now();
+                show(MON, space);
+            }
+            carry(w, space, true);
+            Desktop::focusState()->fullWindowFocus(w, Desktop::FOCUS_REASON_OTHER);
+        }
+        void scratchpadFullscreen() {
+            const bool ON = Config::getValue<bool>("plugin:hyprdrive:general:scratchpad_fullscreen_desktop");
+            for (const auto& REF : std::exchange(g_madeFullscreen, {})) {
+                const auto W = REF.lock();
+                if (!W || !W->m_isMapped || !fullscreen(W) || !Scratchpad::isScratchpad(W->m_workspace) || othersOn(W->m_workspace, W) == 0)
+                    continue;
+                if (!ON) {
+                    trace(std::format("{} fullscreen in scratchpad {} with others: stays (general:scratchpad_fullscreen_desktop off)", W->m_class, W->m_workspace->m_name));
+                    continue;
+                }
+                outOfScratchpad(W);
+            }
+        }
+
         int reconcile(void*) {
             if (!g_pCompositor || g_pCompositor->m_isShuttingDown)
                 return 0;
@@ -1269,11 +1393,19 @@ namespace Hyprdrive::FullscreenDesktop {
                     --g_busy;
                     if (fullscreen(W))
                         g_settled.emplace_back(W);
-                    if (const auto MON = T.mon.lock(); MON && SPACE && MON->m_activeWorkspace == SPACE && W->m_workspace->m_monitor.lock() == MON)
+                    // Into a scratchpad (Super+Alt+S) the view goes home, as when
+                    // the app closes: show() takes a desktop number, and the
+                    // scratchpad's (-98) read as "98 desktops back" -- desktop 1.
+                    if (const auto MON = T.mon.lock(); MON && SPACE && MON->m_activeWorkspace == SPACE && Scratchpad::isScratchpad(W->m_workspace)) {
+                        if (const auto BACK = backAfterClose(T.home.lock(), T.homeAt, MON, SPACE))
+                            show(MON, BACK);
+                    } else if (const auto MON = T.mon.lock(); MON && SPACE && MON->m_activeWorkspace == SPACE && W->m_workspace->m_monitor.lock() == MON)
                         show(MON, W->m_workspace);
                 }
                 endTrip(T, W);
             }
+            // Made fullscreen in a scratchpad with others: a desktop of its own.
+            scratchpadFullscreen();
             // New fullscreen windows.
             for (const auto& W : Desktop::windowState()->windows())
                 if (W && W->m_isMapped && fullscreen(W) && DesktopOrder::ordinary(W->m_workspace) && W->m_workspace->m_monitor.lock() && !tripOf(W) &&
@@ -1589,8 +1721,12 @@ namespace Hyprdrive::FullscreenDesktop {
         g_monLayoutHook = Event::bus()->m_events.monitor.layoutChanged.listen([DISPLAY]() { DISPLAY("the monitor layout changed", false); });
         // Every change is looked at once it has fully happened.
         g_fsHook    = Event::bus()->m_events.window.fullscreen.listen([](PHLWINDOW w) {
-            if (!g_busy)
-                arm(1);
+            if (g_busy)
+                return;
+            // (Made fullscreen in a scratchpad: looked at in the pass, scratchpadFullscreen.)
+            if (w && Scratchpad::isScratchpad(w->m_workspace) && std::ranges::none_of(g_madeFullscreen, [&](const PHLWINDOWREF& r) { return r.lock() == w; }))
+                g_madeFullscreen.emplace_back(w);
+            arm(1);
         });
         g_moveHook  = Event::bus()->m_events.window.moveToWorkspace.listen([](PHLWINDOW w, PHLWORKSPACE) {
             if (g_busy)
@@ -1681,6 +1817,7 @@ namespace Hyprdrive::FullscreenDesktop {
         g_asked.clear();
         g_links.clear();
         g_moved.clear();
+        g_madeFullscreen.clear();
         releaseHeld(true);
         g_origins.clear();
         g_travels.clear();

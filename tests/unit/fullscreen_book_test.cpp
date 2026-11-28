@@ -1030,6 +1030,35 @@ static void besideLinks() {
     CHECK(beside(Row{}, 3, [](Id) { return false; }).makeRoom);
 }
 
+// FULLSCREEN IN A SCRATCHPAD WITH OTHERS: the nearest empty desktop the strip
+// shows (the user's own first, a tie goes up), else the place right after the
+// user's, made if it is taken.
+static void outOfScratchpadPlaces() {
+    using Hyprdrive::Row;
+    const auto ONLY = [](std::vector<Id> free) { return [free = std::move(free)](Id id) { return std::find(free.begin(), free.end(), id) != free.end(); }; };
+    // 1 2 3 4 populated, on 2, 3 free -> 3; on 2, 1 and 3 free -> 3 (tie up); only 1 free -> 1
+    CHECK(outOfScratchpad(2, 4, ONLY({3})).at == 3 && !outOfScratchpad(2, 4, ONLY({3})).makeRoom);
+    CHECK(outOfScratchpad(2, 4, ONLY({1, 3})).at == 3);
+    CHECK(outOfScratchpad(2, 4, ONLY({1})).at == 1);
+    // the desktop the user is on, empty, is the nearest of all
+    CHECK(outOfScratchpad(2, 4, ONLY({2, 3})).at == 2);
+    // nearer wins over up: on 4, 3 free and 6 free (last 6) -> 3
+    CHECK(outOfScratchpad(4, 6, ONLY({3, 6})).at == 3);
+    // none empty up to the last populated: the place after the user's, room made
+    CHECK(outOfScratchpad(2, 4, ONLY({5, 6})).at == 3 && outOfScratchpad(2, 4, ONLY({5, 6})).makeRoom);
+    // the user on the last desktop: the next place is free (no desktop there) -> no room made
+    CHECK(outOfScratchpad(4, 4, ONLY({5})).at == 5 && !outOfScratchpad(4, 4, ONLY({5})).makeRoom);
+    // a place past the last populated desktop is no "empty desktop": not searched
+    CHECK(outOfScratchpad(1, 3, ONLY({9})).at == 2 && outOfScratchpad(1, 3, ONLY({9})).makeRoom);
+    // outside the row: it stays
+    CHECK(outOfScratchpad(-98, 4, ONLY({3})).settle);
+    // a block row: slots, never the next block; the 10th's next is the overflow
+    const Row B1 = Row::block(1, 10);
+    CHECK(outOfScratchpad(B1, 12, 14, ONLY({13})).at == 13);
+    CHECK(outOfScratchpad(B1, 20, 20, ONLY({})).at == B1.overflow + 1 && outOfScratchpad(B1, 20, 20, ONLY({})).makeRoom);
+    CHECK(outOfScratchpad(B1, 5, 14, ONLY({13})).settle);
+}
+
 static void savedBesides() {
     SSaved S;
     S.besides.push_back({.app = 0x10, .appSpace = 0x20, .space = 0x30, .mon = 0x40, .at = 3, .owes = true, .wanted = false, .pid = 77, .cls = "a b"});
@@ -1509,6 +1538,7 @@ int main() {
     places();
     besideLinks();
     savedBesides();
+    outOfScratchpadPlaces();
     wayBackInterleaved();
     decisions();
     fiftyCycles();
