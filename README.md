@@ -480,7 +480,7 @@ also runs `git fetch` on your checkout.
 
 All keys: **[docs/CONFIG.md](docs/CONFIG.md)** (generated from `Config.cpp`).
 For example, the overview's search and strip at one size on every monitor
-(`"auto"`, the default, fits each screen):
+(`1`, the default, is full size on every screen; `"auto"` fits each screen):
 
 ```lua
 hl.config({ plugin = { hyprdrive = { ui_scale = 0.8 } } })
