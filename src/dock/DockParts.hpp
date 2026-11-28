@@ -565,6 +565,10 @@ extern void toggleAttention(const std::string& id, bool never);
 // "Never" taken off an app: the windows it had held from focusing are let go
 // (DockAttention.cpp).
 extern void attentionNeverCleared(const std::string& id);
+// NEVER MOVE TO SCRATCHPAD, per app (Get Info; owner, 2026-11-28):
+// `scratchpad-never-apps` (DockStore.cpp); the refusal is DockScratchpad.cpp.
+extern bool neverMovesToScratchpad(const std::string& id);
+extern void toggleNeverScratchpad(const std::string& id);
 // A preview's click: the window on its desktop, the pointer with it.
 extern void goToPreviewWindow(PHLMONITOR monitor, PHLWINDOW window);
 // DockFullscreen.cpp: the monitor's desktop shows a fullscreen window the dock
@@ -1053,6 +1057,7 @@ enum class ERow : uint8_t {
     InfoHideDockFs, // Hide Dock in Fullscreen: a check, flips in place (exec = desktop id; owner, 2026-11-12)
     InfoAttnFocus,  // Focus When It Needs Attention: a check, flips in place (exec = desktop id; owner, 2026-11-26)
     InfoAttnNever,  // Never Ask for Attention: the same, exclusive with the one above
+    InfoNeverScratchpad, // Never Move to Scratchpad: a check, flips in place (exec = desktop id; owner, 2026-11-28)
     InfoCopyAll,
     InfoBack,
     // The overview, filtered on the app (user, 2026-09-24).

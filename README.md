@@ -114,6 +114,9 @@ your Omarchy theme instead of shipping one of its own.
   Attention" brings its window up as soon as it asks for attention; "Never Ask
   for Attention" ignores its requests (no jump, no "Needs attention", no focus).
   Ticking one clears the other; both are off by default.
+- **Never Move to Scratchpad:** right-click an app > Get Info > "Never Move to
+  Scratchpad" keeps its windows out of every scratchpad: a move there (Super+Alt+S,
+  a dispatcher, a drop) is refused and the window stays where it is. Off by default.
 - **Open maximized or fullscreen:** an app's right-click menu can open it
   maximized, fullscreen, or always in fullscreen. Window previews have their
   own right-click menu and a close button.

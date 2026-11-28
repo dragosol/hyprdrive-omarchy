@@ -520,6 +520,11 @@ void onWindowClose(const PHLWINDOW& window);
 void onWindowUrgent(const PHLWINDOW& window);
 // PLUGIN_EXIT: the pending focus and every focus hold we set, undone.
 void shutdownAttention();
+// Get Info's "Never Move to Scratchpad" (DockScratchpad.cpp): true when moving
+// `window` onto `workspace` is to be refused -- a scratchpad, and the window's
+// app is ticked. initScratchpadGuard hooks the move every path ends in.
+bool refusesScratchpad(const PHLWINDOW& window, const PHLWORKSPACE& workspace);
+void initScratchpadGuard();
 
 // Y5. Draw one flight frame: the REAL window, live, through the same path the
 // overview draws a tile with. `now` and `ownsPass` are this frame's render
