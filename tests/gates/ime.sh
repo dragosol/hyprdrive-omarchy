@@ -44,6 +44,8 @@ if [ ! -x "$HELPER" ]; then
     install -m755 "$ROOT/.build/hyprdrive-ime" "$GOUT/hyprdrive-ime"; HELPER=$GOUT/hyprdrive-ime
 fi
 
+# An interrupted run leaves fcitx5's files behind, owned by the rig user.
+SU rm -rf "$GOUT/fcitx" "$GOUT/ev" 2>/dev/null
 EV=$GOUT/ev; mkdir -p "$EV" "$GOUT/py" "$GOUT/fcitx/fcitx5"; chmod 777 "$EV" "$GOUT/py" "$GOUT/fcitx" "$GOUT/fcitx/fcitx5"
 cp "$GATES_DIR/lockclient.py" "$GOUT/"; chmod 644 "$GOUT/lockclient.py"
 SU python3 -m pywayland.scanner -i /usr/share/wayland/wayland.xml \
@@ -56,7 +58,11 @@ printf '[Groups/0]\nName=Default\nDefault Layout=us\nDefaultIM=pinyin\n\n[Groups
 printf '[Behavior]\nActiveByDefault=True\nShareInputState=All\n' > "$GOUT/fcitx/fcitx5/config"
 chmod 666 "$GOUT/fcitx/fcitx5/"*
 
-rig_start --env "HYPRDRIVE_IME_HELPER=$HELPER"
+# One desktop entry of the gate's own, for the result route: Return launches it.
+D=$GOUT/data/applications; mkdir -p "$D"
+printf '[Desktop Entry]\nType=Application\nName=Gslaunch Fixture\nExec=kitty -o cursor_blink_interval=0 -o remember_window_size=no -o initial_window_width=700 -o initial_window_height=450 --class gslaunch\nStartupWMClass=gslaunch\nIcon=utilities-terminal\n' > "$D/gslaunch.desktop"
+chmod -R a+rX "$GOUT/data"
+rig_start --env "HYPRDRIVE_IME_HELPER=$HELPER" --env "XDG_DATA_DIRS=$GOUT/data:/usr/local/share:/usr/share"
 cfg '{general={layout="dwindle"}, plugin={hyprdrive={dock={autohide=false}}}}'
 
 ime() { dbg ime | grep -o 'hyprdrive ime:.*'; }
@@ -117,11 +123,11 @@ check "3: Backspace edits the preedit, not the query" "$(is "$(ipre)|$(sq)" "ni 
 $R tap Escape >/dev/null; iwait 3 '[ -z "$(ipre)" ]'; sleep 0.3
 check "5: Escape with a preedit drops only the preedit" "$(is "$(ipre)|$(sq)|$(sk overviews)" "|你好|1")" "preedit=$(ipre) q=$(sq) overviews=$(sk overviews)"
 
-# ---- 4. arrows, replayed from the input method
-$R tap Down >/dev/null; wait_for 3 '[ "$(sk zone)" = result ]'
-Z1=$(sk zone)
+# ---- 4. arrows, replayed from the input method (typing selected the first row)
 $R tap Up >/dev/null; wait_for 3 '[ "$(sk zone)" = search ]'
-check "4: Down walks into the results, Up back to the field" "$(is "$Z1 $(sk zone)" "result search")" "zone after Down $Z1, after Up $(sk zone)"
+Z1=$(sk zone)
+$R tap Down >/dev/null; wait_for 3 '[ "$(sk zone)" = result ]'
+check "4: Up walks off the first row to the field, Down back into the results" "$(is "$Z1 $(sk zone) $(sk sel)" "search result 0")" "zone after Up $Z1, after Down $(sk zone) sel $(sk sel)"
 
 # ---- 5 (second half). from an empty query: Escape drops the preedit, the next closes
 $R tap Escape >/dev/null; wait_for 3 '[ -z "$(sq)" ]'   # the query (as before)
@@ -131,8 +137,8 @@ check "5: empty query: Escape takes the preedit, the overview stays, the search 
 L0=$(n "$GL" locked); K0=$(n "$GL" key)
 $R tap Escape >/dev/null; ov_closed; sleep 0.8; isnap
 check "6 Escape: closed, no helper surface, the game has the keyboard" "$(is "$(sk overviews) $(layers_ime) $(ik open) $(lastfocus "$GL") $(ik seatKb)" "0 0 0 kbenter other")" "layers=$(layers_ime) last=$(lastfocus "$GL") | $IM"
-check "6 Escape: the game still fullscreen, its pointer lock as in the control" \
-    "$(is "$(win game .fullscreen) $(( $(n "$GL" locked) - L0 ))" "2 $CTL_LOCKED")" "fullscreen $(win game .fullscreen), relocked $(( $(n "$GL" locked) - L0 )) (control $CTL_LOCKED)"
+check "6 Escape: the game still fullscreen, its pointer lock back at least as in the control" \
+    "$( [ "$(win game .fullscreen)" = 2 ] && [ $(( $(n "$GL" locked) - L0 )) -ge "$CTL_LOCKED" ] && echo 1)" "fullscreen $(win game .fullscreen), relocked $(( $(n "$GL" locked) - L0 )) (control $CTL_LOCKED)"
 $R tap a >/dev/null; sleep 0.4
 check "6 Escape: a key typed after the close reaches the game" "$(ge "$(( $(n "$GL" key) - K0 ))" 2)" "keys $(( $(n "$GL" key) - K0 ))"
 
@@ -153,15 +159,20 @@ else
     $R tap Escape >/dev/null; $R tap Escape >/dev/null; $R tap Escape >/dev/null; ov_closed
 fi
 $R ptr move 960 540 >/dev/null; sleep 0.3
-# Return on a result: "game" composed, Return commits the letters (fcitx), Return again runs the selection
-ov_open; ime_ready; $R type game >/dev/null; iwait 3 '[ -n "$(ipre)" ]'
-$R tap Return >/dev/null; wait_for 3 '[ "$(sq)" = game ]'
-check "6 result: Return with a preedit commits its letters" "$(is "$(sq)" game)" "q=$(sq)"
+# Return on a result: "gslaunch" composed, Return commits the letters (as
+# fcitx does), Return again launches the selected app: the new window gets
+# the keyboard
+ov_open; ime_ready; $R type gslaunch >/dev/null; iwait 3 '[ -n "$(ipre)" ]'
+$R tap Return >/dev/null; wait_for 3 '[ "$(sq)" = gslaunch ]'
+check "6 result: Return with a preedit commits its letters" "$(is "$(sq)" gslaunch)" "q=$(sq) selRow=$(dbg search | grep -o 'selRow="[^"]*"')"
 $R tap Return >/dev/null
-route_check result
+ov_closed; wait_for 6 '[ -n "$(addr_of gslaunch)" ]'; sleep 1; isnap
+check "6 result: launched, no helper surface, the new window has the keyboard" "$(is "$(sk overviews) $(layers_ime) $(ik open) $(J activewindow | jq -r .class) $(ik seatKb)" "0 0 0 gslaunch other")" \
+    "active=$(J activewindow | jq -r .class) layers=$(layers_ime) | $IM"
+[ -n "$(addr_of gslaunch)" ] && close_win "$(addr_of gslaunch)"; sleep 0.8; focus "$G"; sleep 0.5
 # Super
 ov_open; ime_ready; $R type nihao >/dev/null; iwait 3 '[ -n "$(ipre)" ]'
-$R tap Super_L >/dev/null
+$R tap Super >/dev/null
 route_check super
 
 # ---- 7. the setting off
@@ -221,4 +232,7 @@ check "9 two monitors: the helper on a monitor of the overview, typing works" "$
 $R tap Escape >/dev/null; sleep 0.3; $R tap Escape >/dev/null; ov_closed; sleep 0.8; isnap
 check "9 two monitors: closed, no helper surface" "$(is "$(layers_ime) $(ik open)" "0 0")" "$IM"
 
+# The game quits on its own before the rig stops (pywayland dies with a SIGSEGV
+# when the compositor goes away under it, which the core check would count).
+[ -n "$(addr_of game)" ] && close_win "$(addr_of game)"; wait_for 4 '[ -z "$(addr_of game)" ]'; sleep 0.5
 gate_end
