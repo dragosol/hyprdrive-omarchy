@@ -1229,6 +1229,18 @@ void OvInternal::releasePointerLocks() {
         Hyprdrive::Stacks::traceEvent(std::format("locks: release {} (overviews={} closing0={})", active, scrollOverviews().size(),
                                                        scrollOverviews().empty() || !scrollOverviews().front() ? -1 : (int)scrollOverviews().front()->isClosing()));
     g_pInputManager->unconstrainMouse();
+    // 0.57's unconstrainMouse releases only the lock its own controller turned
+    // on (CPointerConstraintController::release). One the overview handed back
+    // itself on its last close (handPointerTo: constraint()->activate()) is
+    // active outside it and stayed held under the next overview. Lift those
+    // too, as 0.56's unconstrainMouse did. Copied first: a one-shot lock's
+    // deactivate removes it from m_constraints.
+    std::vector<SP<CPointerConstraint>> stillActive;
+    for (const auto& c : g_pInputManager->m_constraints)
+        if (const auto C = c.lock(); C && C->isActive())
+            stillActive.push_back(C);
+    for (const auto& C : stillActive)
+        C->deactivate();
 }
 
 void overviewCenterCursorOnHandoff() {
