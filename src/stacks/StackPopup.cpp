@@ -2,6 +2,7 @@
 // partial-download timer, and its input (pointer, click, keys, drag). Split out of
 // DockStacks.cpp; the state is still there (StackParts.hpp).
 #include "StackParts.hpp"
+#include "Ime.hpp"
 
 using namespace StacksDetail;
 
@@ -697,6 +698,32 @@ namespace Hyprdrive::Stacks {
             return true;
         const auto POINTER = g_pInputManager->getMouseCoordsInternal();
         return MONITOR->logicalBox().containsPoint(POINTER) && contains(MONITOR, (POINTER - MONITOR->m_position) * MONITOR->m_scale);
+    }
+
+    // The pane always types; the fan while the pointer is on it.
+    bool typing() {
+        return g_popup && !g_popup->leaving && (g_popup->grid || fanFocused());
+    }
+
+    // The pane's and the fan's input method (Ime.hpp): a commit is typed text.
+    void registerIme() {
+        Ime::setField(Ime::EField::Stack,
+                      {.insert =
+                           [](const std::string& text) {
+                               if (!keyboardActive() || !typing())
+                                   return;
+                               g_popup->query += text;
+                               queryChanged(*g_popup);
+                           },
+                       .erase =
+                           [](size_t bytes) {
+                               if (!keyboardActive() || !typing() || g_popup->query.empty())
+                                   return;
+                               TextInput::eraseBytesBefore(g_popup->query, bytes);
+                               queryChanged(*g_popup);
+                           },
+                       .changed = [] { damagePopupMonitor(); },
+                       .text    = [] { return g_popup ? g_popup->query : std::string{}; }});
     }
 
     // Arrows move the selection, Enter opens, Esc closes the preview first and

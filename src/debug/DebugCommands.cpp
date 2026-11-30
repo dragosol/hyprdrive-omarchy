@@ -2,6 +2,7 @@
 #include "FunctionHooks.hpp"
 #include "IdentityDebug.hpp"
 #include "SearchPrefs.hpp"
+#include "Ime.hpp"
 using namespace PluginDetail;
 
 namespace PluginDetail {
@@ -175,6 +176,9 @@ SDispatchResult onDebugDispatcher(std::string arg) {
     // `stripclean`: the overview strip's Clean Up button (box, state, bump).
     if (TOPIC == "stripclean")
         return {.success = false, .error = overviewStripCleanupReport(nullptr)};
+    // `ime`: the input-method helper and the field it serves (Ime.hpp).
+    if (TOPIC == "ime")
+        return {.success = false, .error = Hyprdrive::Ime::report()};
     if (TOPIC == "dockmenu")
         return {.success = false, .error = Hyprdrive::Dock::debugMenuReport(Desktop::focusState()->monitor())};
     // `menutrace [clear]`: the context menus' last frames (Dock::menuTraceReport).

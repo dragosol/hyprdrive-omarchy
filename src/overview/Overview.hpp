@@ -849,6 +849,10 @@ class COverview : public IOverview {
     bool                             stripCleanupCellEmpty(size_t idx) const;
     CBox                             stripPlateBox(PHLMONITOR monitor, float renderScale) const;
   public:
+    // A key the input method passed on (Ime.hpp; overviewReplayKey).
+    void replayKeyboardKey(IKeyboard::SKeyEvent event, Event::SCallbackInfo& info) {
+        onKeyboardKey(event, info);
+    }
     std::string                      stripCleanupReport() const;
     // `hyprdrive:debug search`: what this overview's last search frame published.
     std::string                      searchReport() const;

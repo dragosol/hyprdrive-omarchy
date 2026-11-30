@@ -200,6 +200,10 @@ namespace PluginDetail {
     extern void resetCompose();
     extern void afterQueryEdit(Search::CSession& S);
     extern bool handleSearchPress(Search::CSession& S, uint32_t keycode);
+    extern void searchTypeText(Search::CSession& S, const std::string& text, bool starts);
+    extern void registerSearchIme();
+    // Input-method mode (Ime.hpp): the hook leaves this key to the input method.
+    extern bool imePassesKey(uint32_t keycode, bool pressed);
     extern void stopSearchRepeat();
     extern void startSearchRepeat(Search::CSession& S, uint32_t keycode);
     extern int onFileResultsReady(int fd, uint32_t mask, void* data);
@@ -217,3 +221,7 @@ namespace PluginDetail {
     extern SDispatchResult onHotkeyDispatcher(std::string arg);
     extern SDispatchResult onStackDispatcher(std::string arg);
 } // namespace PluginDetail
+
+// A key an input method passed on, to the overview's own keys (Ime.hpp;
+// OverviewInput.cpp).
+void overviewReplayKey(IKeyboard::SKeyEvent event, Event::SCallbackInfo& info);

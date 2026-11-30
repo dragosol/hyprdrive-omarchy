@@ -1,6 +1,8 @@
 // Dock stacks: drawing the open popup (render) and its scrollbar arc. Split out of
 // DockStacks.cpp; the state is still there (StackParts.hpp).
 #include "StackParts.hpp"
+#include "Ime.hpp"
+#include "TextInputUtf8.hpp"
 #include "MotionCurves.hpp"
 
 using namespace StacksDetail;
@@ -274,14 +276,30 @@ namespace Hyprdrive::Stacks {
 
             // THE FIELD: an inset plate (frosted above), the query or its
             // placeholder, a caret.
-            const bool        EMPTYQ = P.query.empty();
-            const std::string SHOWN  = EMPTYQ ? (sushiAvailable() ? std::string{"Search"} : std::string{"Search · install sushi for previews"}) : P.query;
+            // An input method's composition shows after the query, underlined;
+            // its caret is where the query ends (Ime.hpp).
+            const auto&       PRE    = Ime::preedit(Ime::EField::Stack);
+            const bool        EMPTYQ = P.query.empty() && PRE.empty();
+            const std::string SHOWN  = EMPTYQ ? (sushiAvailable() ? std::string{"Search"} : std::string{"Search · install sushi for previews"}) : P.query + PRE;
             float             caretX = sc<float>(P.fieldBox.x) + 10.F * SCALE;
-            if (const auto T = OverviewRender::text(SHOWN, EMPTYQ ? MUTED : FG, sc<int>(std::round(13.F * SCALE)), false, "", sc<int>(P.fieldBox.width - 20.F * SCALE), 500);
+            const int         FIELDPX = sc<int>(std::round(13.F * SCALE));
+            const float       TEXTX   = caretX;
+            float             textBottom = 0.F;
+            if (const auto T = OverviewRender::text(SHOWN, EMPTYQ ? MUTED : FG, FIELDPX, false, "", sc<int>(P.fieldBox.width - 20.F * SCALE), 500);
                 T && T->ok()) {
                 drawTex(T, CBox{caretX, P.fieldBox.y + (P.fieldBox.height - T->m_size.y) / 2.0, T->m_size.x, T->m_size.y}.round(), ALPHA);
+                textBottom = sc<float>(P.fieldBox.y + (P.fieldBox.height + T->m_size.y) / 2.0);
                 if (!EMPTYQ)
                     caretX += sc<float>(T->m_size.x) + 1.F;
+            }
+            {
+                float qx = TEXTX;
+                if (!P.query.empty())
+                    if (const auto T = OverviewRender::text(P.query, FG, FIELDPX, false, "", sc<int>(P.fieldBox.width - 20.F * SCALE), 500); T && T->ok())
+                        qx += sc<float>(T->m_size.x);
+                Ime::noteCaret(Ime::EField::Stack, monitor, CBox{qx, P.fieldBox.y + P.fieldBox.height * 0.25, 1.0, P.fieldBox.height * 0.5});
+                if (!PRE.empty() && textBottom > 0.F)
+                    Ime::drawUnderline(P.fieldBox, qx, caretX - 1.F, textBottom - std::round(2.F * SCALE), SCALE, FG, ALPHA);
             }
             CRectPassElement::SRectData caret;
             caret.box   = CBox{caretX, P.fieldBox.y + P.fieldBox.height * 0.25, std::max(1.0, 1.5 * SCALE), P.fieldBox.height * 0.5}.round();
@@ -620,7 +638,9 @@ namespace Hyprdrive::Stacks {
         {
             auto&       P   = *g_popup;
             const auto  NOW = Time::steadyNow();
-            P.letters.sync(P.query, NOW);
+            // An input method's composition, as letters after the query (Ime.hpp).
+            const auto& PRE = Ime::preedit(Ime::EField::Stack);
+            P.letters.sync(P.query + PRE, NOW);
             const float H      = OVERVIEW_PILL_HL * SCALE;
             const float PAD    = OVERVIEW_PILL_TAILL * SCALE;
             const float GAP    = 12.F * SCALE;
@@ -639,10 +659,10 @@ namespace Hyprdrive::Stacks {
             const float ROOMR = sc<float>(monitor->m_size.x) * SCALE - MARGIN - RIGHTX;
             const float ROOML = leftX - MARGIN;
 
-            if (P.query.empty() && P.filterW < 1.F)
+            if (P.query.empty() && PRE.empty() && P.filterW < 1.F)
                 P.filterPlaced = false;
             bool warp = false;
-            if (!P.query.empty() && !P.filterPlaced) {
+            if ((!P.query.empty() || !PRE.empty()) && !P.filterPlaced) {
                 P.filterLeft   = ROOMR < 220.F * SCALE && ROOML > ROOMR;
                 P.filterPlaced = true;
                 warp           = true;
@@ -707,7 +727,19 @@ namespace Hyprdrive::Stacks {
                     if (drawableBox(d.box))
                         Render::IHyprRenderer::addPassElement(g_pHyprRenderer->context(), makeUnique<CTexPassElement>(d));
                 }
-            }
+                const size_t COMMITTED = std::min(widths.size(), TextInput::codepointCount(P.query));
+                const float  PREX      = P.letters.liveEndX(std::vector<float>(widths.begin(), widths.begin() + COMMITTED), SPACING);
+                if (!P.grid)
+                    Ime::noteCaret(Ime::EField::Stack, monitor, CBox{sc<float>(FIELD.x) - SCROLLPX + PREX, pillBox.y, 1.0, pillBox.height});
+                if (!PRE.empty()) {
+                    const float GH = std::round(sc<float>(FONTPX) * 1.25F);
+                    Ime::drawUnderline(pillBox, sc<float>(FIELD.x) - SCROLLPX + PREX + (COMMITTED > 0 ? SPACING : 0.F),
+                                       sc<float>(FIELD.x) - SCROLLPX + P.letters.liveEndX(widths, SPACING),
+                                       sc<float>(pillBox.y) + std::round((sc<float>(pillBox.height) + GH) / 2.F) - std::round(2.F * SCALE), SCALE, FG, FA);
+                }
+            } else if (!P.grid)
+                // No pill yet: the caret where it grows from.
+                Ime::noteCaret(Ime::EField::Stack, monitor, CBox{P.filterLeft ? EDGEL * SCALE - PAD : EDGEL * SCALE + PAD, ROW0Y - H / 2.F, 1.0, H});
         }
 
         drawGhost();

@@ -3,6 +3,7 @@
 // Cut from OverviewSearchView.cpp by pure code motion; the layout, the draw and
 // the debug report it calls are in search/SearchView.cpp.
 #include "OverviewParts.hpp"
+#include "Ime.hpp"
 #include "Rows.hpp"
 #include "MotionCurves.hpp"
 #include "SearchView.hpp"
@@ -173,7 +174,7 @@ void COverview::renderSearch(PHLMONITOR monitor, float renderScale) {
         .colW        = {COL_TGT.col[0], COL_TGT.col[1], COL_TGT.col[2]},
         .inspectorW  = COL_TGT.inspector,
         .rowLCarry   = searchLayoutHere().rowL,
-        .query       = SESSION.query.text,
+        .query       = SESSION.query.text + Hyprdrive::Ime::preedit(Hyprdrive::Ime::EField::Search),
         .queried     = QUERIED,
         .emptyResult = EMPTYRESULT,
         .selection   = SESSION.nav.selection,
@@ -196,7 +197,8 @@ void COverview::renderSearch(PHLMONITOR monitor, float renderScale) {
 
     // ---- DRAW: out of the published object, so the painter, the pointer and
     // the keyboard are provably looking at the same boxes.
-    SearchLetters::g_searchLetters.sync(SESSION.query.text, Time::steadyNow());
+    // The input method's composition shows as letters after the query (Ime.hpp).
+    SearchLetters::g_searchLetters.sync(SESSION.query.text + Hyprdrive::Ime::preedit(Hyprdrive::Ime::EField::Search), Time::steadyNow());
     {
         const auto& SL   = searchLayoutHere();
         const bool  KEYS = activeScrollOverview().get() == this;

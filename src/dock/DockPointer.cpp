@@ -3,6 +3,7 @@
 #include "IdentityLive.hpp"
 #include "DockParts.hpp"
 #include "MotionCurves.hpp"
+#include "Ime.hpp"
 
 namespace Hyprdrive::Dock {
 using namespace DockDetail;
@@ -1096,6 +1097,8 @@ bool menuWantsKeyboard() {
     return g_menu && (g_menu->editing || menuFilterOn());
 }
 
+static void menuFilterSet(SMenu& M, std::string next);
+
 // TYPE TO FILTER (owner, 2026-11-26; `dock:menu_filter`, on by default):
 // while a menu is open, typed text filters its rows, Backspace widens again,
 // Up/Down step through the rows the query keeps (wrapping), Right/Left walk a
@@ -1220,22 +1223,104 @@ namespace {
             next += K.text;
         } else
             return false;
-        if (next == M.query)
-            return true;
-        if (M.appName.empty())
-            M.appName = menuAppName(M.item);
-        M.query = std::move(next);
-        // Typing selects the first match, so Return opens it; erasing keeps
-        // the selection while its row is still there.
-        M.sel = MenuModel::keepOrFirst(menuNavRows(M), M.keyNav ? M.sel : MenuModel::SSel{});
-        if (MenuModel::trimmedQuery(M.query).empty() && !M.keyNav)
-            M.sel = {};
-        else
-            markKeyNav(M, MON);
-        scrollToSelection(M);
-        DAMAGE();
+        menuFilterSet(M, std::move(next));
         return true;
     }
+}
+
+// The filter's query becomes `next` (a key, or an input method's commit).
+static void menuFilterSet(SMenu& M, std::string next) {
+    if (next == M.query)
+        return;
+    const auto MON = menuMonitor(M);
+    if (M.appName.empty())
+        M.appName = menuAppName(M.item);
+    M.query = std::move(next);
+    // Typing selects the first match, so Return opens it; erasing keeps
+    // the selection while its row is still there.
+    M.sel = MenuModel::keepOrFirst(menuNavRows(M), M.keyNav ? M.sel : MenuModel::SSel{});
+    if (MenuModel::trimmedQuery(M.query).empty() && !M.keyNav)
+        M.sel = {};
+    else
+        markKeyNav(M, MON);
+    scrollToSelection(M);
+    if (MON)
+        g_pHyprRenderer->damageMonitor(MON);
+}
+
+// The Rename field's text gets `text` (a key, or an input method's commit):
+// typing over the untouched name replaces it, as any rename field does.
+static void renameType(SMenu& M, const std::string& text) {
+    if (M.editFresh)
+        M.editText.clear();
+    M.editText += text;
+    M.editFresh          = false;
+    M.rows.front().label = M.editText + "\u2502";
+    for (const auto& MON : State::monitorState()->monitors())
+        if (MON && MON->m_id == M.monitor)
+            g_pHyprRenderer->damageMonitor(MON);
+}
+
+// 1: the open menu's filter takes typing, 2: its Rename field does, 0: neither
+// (no menu, an overlay menu, the filter off).
+int menuTextField() {
+    if (!g_menu || g_menu->overlay)
+        return 0;
+    if (g_menu->editing)
+        return 2;
+    return menuFilterOn() ? 1 : 0;
+}
+
+// The two fields' input method (Ime.hpp).
+void registerMenuIme() {
+    using Hyprdrive::Ime::EField;
+    const auto DAMAGE = [] {
+        if (!g_menu)
+            return;
+        for (const auto& MON : State::monitorState()->monitors())
+            if (MON && MON->m_id == g_menu->monitor)
+                g_pHyprRenderer->damageMonitor(MON);
+    };
+    Hyprdrive::Ime::setField(EField::DockFilter,
+                             {.insert =
+                                  [](const std::string& text) {
+                                      if (menuTextField() != 1)
+                                          return;
+                                      auto& M = *g_menu;
+                                      if (MenuModel::trimmedQuery(M.query + text).empty())
+                                          return; // whitespace never starts a query
+                                      menuFilterSet(M, M.query + text);
+                                  },
+                              .erase =
+                                  [](size_t bytes) {
+                                      if (menuTextField() != 1)
+                                          return;
+                                      std::string next = g_menu->query;
+                                      TextInput::eraseBytesBefore(next, bytes);
+                                      menuFilterSet(*g_menu, std::move(next));
+                                  },
+                              .changed = DAMAGE,
+                              .text    = [] { return g_menu ? g_menu->query : std::string{}; }});
+    Hyprdrive::Ime::setField(EField::DockRename,
+                             {.insert =
+                                  [](const std::string& text) {
+                                      if (menuTextField() == 2)
+                                          renameType(*g_menu, text);
+                                  },
+                              .erase =
+                                  [](size_t bytes) {
+                                      if (menuTextField() != 2)
+                                          return;
+                                      auto& M = *g_menu;
+                                      if (M.editFresh)
+                                          M.editText.clear();
+                                      else
+                                          TextInput::eraseBytesBefore(M.editText, bytes);
+                                      M.editFresh = false;
+                                      renameType(M, "");
+                                  },
+                              .changed = DAMAGE,
+                              .text    = [] { return g_menu ? g_menu->editText : std::string{}; }});
 }
 
 // The Rename field's keys. Enter saves (an unchanged or empty name restores the
@@ -1270,9 +1355,8 @@ bool menuHandleKey(uint32_t keycode) {
         else
             TextInput::popCodepoint(M.editText);
     } else if (const auto K = TextInput::keyFor(overviewActiveXkbState(), keycode); K.consume) {
-        if (M.editFresh)
-            M.editText.clear(); // typing over the selected name, as any rename field does
-        M.editText += K.text;
+        renameType(M, K.text);
+        return true;
     } else
         return true;
     M.editFresh = false;

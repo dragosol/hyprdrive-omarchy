@@ -5,6 +5,7 @@
 #include "DockParts.hpp"
 #include "IdentityLive.hpp"
 #include <hyprland/src/state/workspace/Resolver.hpp>
+#include "Ime.hpp"
 
 namespace Hyprdrive::Dock {
 using namespace DockDetail;
@@ -158,8 +159,11 @@ void stealDockSeat() {
     if (!g_pSeatManager)
         return;
     g_pSeatManager->setPointerFocus(nullptr, {});
-    g_pSeatManager->setKeyboardFocus(nullptr);
+    // Not from a dock field's input-method surface (Ime.hpp): it is the dock's own.
+    if (!Hyprdrive::Ime::holdsKeyboard())
+        g_pSeatManager->setKeyboardFocus(nullptr);
 }
+
 
 void restoreDockSeat() {
     if (!g_dockSeatHeld)
@@ -180,7 +184,9 @@ void restoreDockSeat() {
     SP<CWLSurfaceResource> surf;
     if (WINDOW->wlSurface())
         surf = WINDOW->wlSurface()->resource();
-    if (g_pSeatManager && surf)
+    // A dock field's input-method surface keeps the keys while it is up; it
+    // hands them back itself when it closes (Ime.hpp).
+    if (g_pSeatManager && surf && !Hyprdrive::Ime::holdsKeyboard())
         g_pSeatManager->setKeyboardFocus(surf);
 
     // A HELD pointer gets its pointer focus back too (issue #11; the native
@@ -1190,4 +1196,8 @@ bool debugActivate(PHLMONITOR monitor, const std::string& wmClass) {
     }
     return false;
 }
+}
+
+bool Hyprdrive::Dock::dockSeatHeld() {
+    return DockDetail::g_dockSeatHeld;
 }

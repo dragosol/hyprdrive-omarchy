@@ -135,6 +135,13 @@ static void registerConfigValuesFor() {
                                   "a window made fullscreen in a scratchpad that holds other windows leaves it for a desktop of its own: the empty desktop nearest "
                                   "yours, else a new one right after yours. Off: it goes fullscreen in the scratchpad",
                                   true));
+    // INPUT METHODS IN HYPRDRIVE'S FIELDS (Ime.hpp; hyprdrive-omarchy#20). On
+    // by default: with no input method running it changes nothing. Off: the
+    // fields read the keys themselves, as before.
+    addKey(makeShared<CBoolValue>(KEY("general:input_method"),
+                                  "type into Hyprdrive's own text fields (the overview's search, the dock menu's filter and Rename, the stack pane) through "
+                                  "your input method (fcitx5, ibus) when one is running: its composition and candidate window, as in any app",
+                                  true));
     // THE TRAY ICON (owner, 2026-11-26: "a tray icon for hyprdrive so users
     // can easily access their settings"). On Omarchy it is the bar button
     // (ui/Panel.qml), which shows or hides with this; on by default.

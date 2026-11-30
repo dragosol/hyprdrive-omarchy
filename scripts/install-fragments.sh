@@ -59,6 +59,22 @@ else
     echo "install-fragments: no hyprdrive.so -- run make all first, then re-run this" >&2
 fi
 
+# THE INPUT-METHOD HELPER (src/core/Ime.hpp), beside the .so too: the plugin
+# starts it while one of its text fields is up and an input method is running.
+# Renamed into place, as the plugin is: a running helper keeps its old file.
+if [ -f "$ROOT/.build/hyprdrive-ime" ]; then
+    mkdir -p "$LIBDIR"
+    TMP_IME=$LIBDIR/.hyprdrive-ime.$$
+    install -m755 "$ROOT/.build/hyprdrive-ime" "$TMP_IME"
+    if [ -z "${KEEP_DEBUG:-}" ] && command -v strip >/dev/null 2>&1; then
+        strip --strip-debug "$TMP_IME"
+    fi
+    mv -f "$TMP_IME" "$LIBDIR/hyprdrive-ime"
+    echo "input methods: $LIBDIR/hyprdrive-ime (Settings > General > Use your input method)"
+else
+    echo "install-fragments: no .build/hyprdrive-ime -- run make all first for input methods in Hyprdrive's fields" >&2
+fi
+
 if [ -f "$HYPRLAND_LUA" ]; then
     if grep -q 'require("hypr.hyprdrive")' "$HYPRLAND_LUA" || grep -q "require('hypr.hyprdrive')" "$HYPRLAND_LUA"; then
         echo "hyprland.lua already requires hypr.hyprdrive"

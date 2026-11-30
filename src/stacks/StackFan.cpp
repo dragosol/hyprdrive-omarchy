@@ -2,6 +2,7 @@
 // scroll spring and layout. Split out of DockStacks.cpp; the state is still there
 // (StackParts.hpp).
 #include "StackParts.hpp"
+#include "Ime.hpp"
 #include "MotionCurves.hpp"
 #include "MotionClock.hpp"
 
@@ -278,7 +279,7 @@ namespace StacksDetail {
         // The filter field: the overview pill's springs (SSearchFieldMotion's
         // PondFluid numbers), so the two fields move alike.
         if (!p.grid)
-            p.filterMoving = stepFilterPill(p.filterW, p.filterV, p.filterScroll, p.filterScrollV, !p.query.empty(), p.filterContentL, p.filterMaxL, OVERVIEW_PILL_TAILL,
+            p.filterMoving = stepFilterPill(p.filterW, p.filterV, p.filterScroll, p.filterScrollV, !p.query.empty() || !Hyprdrive::Ime::preedit(Hyprdrive::Ime::EField::Stack).empty(), p.filterContentL, p.filterMaxL, OVERVIEW_PILL_TAILL,
                                             OVERVIEW_PILL_ENDROOML, DT);
 
         const float SPAN = timelineSpan(p);

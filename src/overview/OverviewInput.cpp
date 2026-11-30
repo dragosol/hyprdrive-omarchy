@@ -1,3 +1,4 @@
+#include "Ime.hpp"
 #include "OverviewInternal.hpp"
 #include "SearchKeys.hpp"
 #include "SearchPointer.hpp"
@@ -839,6 +840,10 @@ void COverview::onWorkspaceLifecycle(PHLWORKSPACEREF) {
 
 void COverview::onKeyboardKey(IKeyboard::SKeyEvent event, Event::SCallbackInfo& info) {
         auto& S = m_search;
+        // The input method's key (Ime.hpp): what it passes on comes back
+        // through overviewReplayKey.
+        if (Hyprdrive::Ime::passes(event.keycode, event.state == WL_KEYBOARD_KEY_STATE_PRESSED))
+            return;
         if (closing || event.state != WL_KEYBOARD_KEY_STATE_PRESSED || activeScrollOverview().get() != this)
             return;
 
@@ -1042,4 +1047,16 @@ void COverview::onKeyboardKey(IKeyboard::SKeyEvent event, Event::SCallbackInfo& 
 bool overviewSearchHides(Search::CSession& S, const PHLWINDOW& window) {
     const auto SHOWN = getOverviewWindowToShow(window);
     return SHOWN && !shouldShowOverviewWindow(S, SHOWN);
+}
+
+// A key the input method passed on (Ime.hpp), to the overview's own keys, as
+// the event's listener would have run it.
+void overviewReplayKey(IKeyboard::SKeyEvent event, Event::SCallbackInfo& info) {
+    const auto OPEN = scrollOverviews(); // a key can close one
+    for (const auto& OV : OPEN) {
+        if (auto* O = dynamic_cast<COverview*>(OV.get()); O)
+            O->replayKeyboardKey(event, info);
+        if (info.cancelled)
+            return;
+    }
 }
