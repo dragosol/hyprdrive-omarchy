@@ -62,7 +62,10 @@ chmod 666 "$GOUT/fcitx/fcitx5/"*
 D=$GOUT/data/applications; mkdir -p "$D"
 printf '[Desktop Entry]\nType=Application\nName=Gslaunch Fixture\nExec=kitty -o cursor_blink_interval=0 -o remember_window_size=no -o initial_window_width=700 -o initial_window_height=450 --class gslaunch\nStartupWMClass=gslaunch\nIcon=utilities-terminal\n' > "$D/gslaunch.desktop"
 chmod -R a+rX "$GOUT/data"
-rig_start --env "HYPRDRIVE_IME_HELPER=$HELPER" --env "XDG_DATA_DIRS=$GOUT/data:/usr/local/share:/usr/share"
+# Its own state dir: launching the fixture teaches the search a lesson, which
+# must not reach the rig user's real one (search_activate reads it).
+mkdir -p "$EV/state"; chmod 777 "$EV/state"
+rig_start --env "HYPRDRIVE_IME_HELPER=$HELPER" --env "XDG_DATA_DIRS=$GOUT/data:/usr/local/share:/usr/share" --env "XDG_STATE_HOME=$EV/state"
 cfg '{general={layout="dwindle"}, plugin={hyprdrive={dock={autohide=false}}}}'
 
 ime() { dbg ime | grep -o 'hyprdrive ime:.*'; }
