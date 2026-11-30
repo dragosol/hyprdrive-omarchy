@@ -32,7 +32,7 @@
 #       its widest row (Suggest First for "gs", no hint), hovered, ends 14 px
 #       inside the plate's right edge
 #    9. Suggest First: gslaunch is row 0, " pinned", and selected; the
-#       store ~/.local/state/hyprdrive/search is 0600 with a pin line;
+#       store (the gate's own state dir)/hyprdrive/search is 0600 with a pin line;
 #       `hyprdrive:debug searchprefs` answers with the one pin
 #   10. retyped "gsl" (extends the pin's query) and "g s" -> no ("g" is one
 #       letter): the pin applies to "gsl", the row order is untouched for "g"
@@ -67,8 +67,9 @@ source "$GATES_DIR/search.lib"
 SN= # snap's dump: overviews() snaps in a subshell, so a check's detail reads a fresh one
 search_start
 [ "$CONTROL" = 1 ] && cfg '{plugin={hyprdrive={search={learn=false}}}}'
-STORE_HOME=$(getent passwd hyprtest | cut -d: -f6)
-STORE=$STORE_HOME/.local/state/hyprdrive/search
+# The search's store is in the gate's own state dir (search_start's XDG_STATE_HOME).
+STORE_STATE=$GOUT/state
+STORE=$STORE_STATE/hyprdrive/search
 SU rm -f "$STORE"
 
 menu() { dbg dockmenu | sed 's/^.*debug: //'; }
@@ -235,7 +236,7 @@ check "12: Shift+F10 opens it too" "$(menu_up && echo 1)" "$(menu)"
 $R tap Escape >/dev/null; $R tap Escape >/dev/null; $R tap Escape >/dev/null; sleep 0.8
 
 # ------------------------------------------------------------ C. learning
-hdp() { SU env XDG_STATE_HOME="$STORE_HOME/.local/state" "$ROOT/ui/bin/hdpanel" search-prefs "$@" >/dev/null 2>&1; }
+hdp() { SU env XDG_STATE_HOME="$STORE_STATE" "$ROOT/ui/bin/hdpanel" search-prefs "$@" >/dev/null 2>&1; }
 hdp unpin gs app:gslaunch; hdp unhide app:gsalpha; hdp unpin gs "$(SU grep -oP '^pin\t[0-9]+\tgs\t\K[^\t]+' "$STORE" 2>/dev/null)"
 SU sed -i '/^hide\t[0-9]*\tapp:gsalpha\t/d; /^pin\t/d' "$STORE" 2>/dev/null; sleep 0.8
 # B is the Gslaunch fixture, run from its row: Enter launches it, and a running
