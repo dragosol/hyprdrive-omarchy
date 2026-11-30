@@ -162,6 +162,9 @@ void COverview::renderSearch(PHLMONITOR monitor, float renderScale) {
     const auto& FIELDMOTION = SESSION.fieldOn(monitor->m_id);
 
     // ---- LAYOUT: the animated values are sampled once, right here.
+    // What the field shows: the query, then an input method's composition
+    // (Ime.hpp). Kept here: the layout's input is a view of it.
+    const std::string SHOWNQUERY = SESSION.query.text + Hyprdrive::Ime::preedit(Hyprdrive::Ime::EField::Search);
     const SSearchLayoutInputs IN{
         .monitor     = monitor,
         .renderScale = renderScale,
@@ -174,7 +177,7 @@ void COverview::renderSearch(PHLMONITOR monitor, float renderScale) {
         .colW        = {COL_TGT.col[0], COL_TGT.col[1], COL_TGT.col[2]},
         .inspectorW  = COL_TGT.inspector,
         .rowLCarry   = searchLayoutHere().rowL,
-        .query       = SESSION.query.text + Hyprdrive::Ime::preedit(Hyprdrive::Ime::EField::Search),
+        .query       = SHOWNQUERY,
         .queried     = QUERIED,
         .emptyResult = EMPTYRESULT,
         .selection   = SESSION.nav.selection,
