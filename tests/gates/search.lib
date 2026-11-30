@@ -37,7 +37,11 @@ search_start() {
             "${c^}" "kitty -o cursor_blink_interval=0 -o remember_window_size=no -o initial_window_width=700 -o initial_window_height=450" "$c" "$c" > "$D/$c.desktop"
     done
     chmod -R a+rX "$SEARCH_DATA"
-    rig_start --env "XDG_DATA_DIRS=$SEARCH_DATA:/usr/local/share:/usr/share" "$@"
+    # A state dir of the gate's own: the search LEARNS from every launch, so a gate
+    # that launches a fixture would teach the rig user's real history and fail its
+    # own next run (search_activate 3 did).
+    mkdir -p "$GOUT/state"; chmod 777 "$GOUT/state"
+    rig_start --env "XDG_DATA_DIRS=$SEARCH_DATA:/usr/local/share:/usr/share" --env "XDG_STATE_HOME=$GOUT/state" "$@"
     cfg '{general={layout="mosaic"}}'
 }
 
