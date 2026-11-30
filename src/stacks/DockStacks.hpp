@@ -170,6 +170,10 @@ namespace Hyprdrive::Stacks {
     // says whether it claimed it; Space is claimed only when previewHovered()
     // would preview something, so it never goes missing elsewhere.
     bool keyboardActive();
+    // Typed text goes to the pane, or to the fan while the pointer is on it;
+    // their input-method hooks (Ime.hpp), registered once.
+    bool typing();
+    void registerIme();
     bool handleKey(uint32_t keycode);
     bool sushiAvailable();
     // Frames this MONITOR needs for the stacks: the popup's entrance and exit,

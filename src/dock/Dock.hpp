@@ -373,6 +373,12 @@ void setFavorite(const std::string& desktopId, bool on);
 // Dock stacks A: while Rename in Dock's field is up the menu owns the keyboard.
 bool menuWantsKeyboard();
 bool menuHandleKey(uint32_t keycode); // a PRESS; true = claimed
+// Input methods (Ime.hpp): which text field the open menu has (1 the filter,
+// 2 Rename, 0 none), and the two fields' input-method hooks, registered once.
+int  menuTextField();
+// The dock holds the seat (the pointer on it): the keyboard is nobody's.
+bool dockSeatHeld();
+void registerMenuIme();
 // Get Info's lookup poll: armed when the info view opens; removed on unload.
 void armInfoPoll();
 void stopInfoPoll();

@@ -1,4 +1,7 @@
 #include "PluginParts.hpp"
+#include "Ime.hpp"
+
+#include <set>
 using namespace PluginDetail;
 
 // Double-tap SHIFT in the search field launches a NEW instance of the selected
@@ -46,8 +49,78 @@ namespace PluginDetail {
 // every step (each branch says why), and they are one listener because they
 // read one key stream and each has to decide whether the key survives to the
 // next -- two listeners could not.
+// INPUT-METHOD MODE (Ime.hpp). The keys the hook leaves to the input method:
+// plain ones -- no Super/Ctrl/Alt held, not one of those itself, not a desktop
+// key (Print, XF86). The input method composes with what it takes and passes
+// the rest on to the helper's surface, from where routeRawKey sees them again
+// (replayKey). A release whose press the hook consumed before this mode began
+// stays the hook's, so it is cancelled as its press was.
+static std::set<uint32_t> g_imeReplayPressed; // presses the replay consumed
+
+static bool imePlainKey(uint32_t keycode) {
+    return !isGuardModifierKeycode(keycode) && g_heldGuardKeys.empty() && !isGlobalPassthroughKeycode(keycode);
+}
+
+bool imePassesKey(uint32_t keycode, bool pressed) {
+    if (!imePlainKey(keycode))
+        return false;
+    if (!pressed && g_consumedPresses.contains(keycode) && !g_imeReplayPressed.contains(keycode))
+        return false;
+    return true;
+}
+
+static void routeRawKey(IKeyboard::SKeyEvent event, Event::SCallbackInfo& info);
+
+// A key the input method passed on, through the hook's logic and then the
+// overview's own keys, in the order Hyprland's event would have run them.
+static void imeReplayKey(uint32_t keycode, bool pressed, uint32_t timeMs) {
+    if (pressed ? !imePlainKey(keycode) : !g_imeReplayPressed.contains(keycode) && !imePlainKey(keycode))
+        return; // a chord or a desktop key: the hook took it from the physical key
+    IKeyboard::SKeyEvent event{.timeMs = timeMs, .keycode = keycode, .state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED};
+    Event::SCallbackInfo info;
+    routeRawKey(event, info);
+    if (!info.cancelled)
+        overviewReplayKey(event, info);
+    if (pressed && g_consumedPresses.contains(keycode))
+        g_imeReplayPressed.insert(keycode);
+    else if (!pressed)
+        g_imeReplayPressed.erase(keycode);
+}
+
+// Which of Hyprdrive's fields takes typed text now: the hook's own order.
+static Hyprdrive::Ime::EField imeField() {
+    using Hyprdrive::Ime::EField;
+    if (Hyprdrive::Dock::menuWantsKeyboard()) {
+        switch (Hyprdrive::Dock::menuTextField()) {
+            case 1: return EField::DockFilter;
+            case 2: return EField::DockRename;
+            default: break;
+        }
+    }
+    if (Hyprdrive::Stacks::keyboardActive() && Hyprdrive::Stacks::typing())
+        return EField::Stack;
+    if (overviewAcceptsSearch() && !Hyprdrive::KeyboardCat::active())
+        return EField::Search;
+    return EField::None;
+}
+
 void                registerRawKeyHooks() {
-    g_pRawKeyHook = Event::bus()->m_events.input.keyboard.key.listen([](IKeyboard::SKeyEvent event, Event::SCallbackInfo& info) {
+    Hyprdrive::Ime::setReplay(imeReplayKey);
+    Hyprdrive::Ime::setPassRule(imePassesKey);
+    Hyprdrive::Ime::setResolver(imeField);
+    registerSearchIme();
+    Hyprdrive::Dock::registerMenuIme();
+    Hyprdrive::Stacks::registerIme();
+    // Under an open overview, or the pointer on the dock, the seat's keyboard
+    // focus stays empty (stealOverviewKeyboard, stealDockSeat).
+    Hyprdrive::Ime::setOverviewHoldsKeyboard([] { return overviewAcceptsSearch() || Hyprdrive::Dock::dockSeatHeld(); });
+    g_pRawKeyHook = Event::bus()->m_events.input.keyboard.key.listen([](IKeyboard::SKeyEvent event, Event::SCallbackInfo& info) { routeRawKey(event, info); });
+
+    // SUPER+click/drag (move or resize a window) must not count as a tap.
+    g_pTapSuperButtonHook = Event::bus()->m_events.input.mouse.button.listen([](IPointer::SButtonEvent event, Event::SCallbackInfo& info) { g_tapSuperCandidate = false; });
+}
+
+static void routeRawKey(IKeyboard::SKeyEvent event, Event::SCallbackInfo& info) {
         auto& S = g_overviewRegistry.search;
         const bool PRESSED = event.state == WL_KEYBOARD_KEY_STATE_PRESSED;
         const bool ISSUPER = event.keycode == EVDEV_KEY_LEFTMETA || event.keycode == EVDEV_KEY_RIGHTMETA;
@@ -90,6 +163,15 @@ void                registerRawKeyHooks() {
             g_tapShiftLastTapMs = 0;
             g_tapCtrlCandidate  = false;
             g_tapCtrlLastTapMs  = 0;
+        }
+
+        // INPUT-METHOD MODE: a plain key is the input method's; what it does
+        // not take comes back through imeReplayKey (see there).
+        Hyprdrive::Ime::reconcile();
+        if (Hyprdrive::Ime::passes(event.keycode, PRESSED)) {
+            if (PRESSED)
+                Hyprdrive::Ime::notePassedKey();
+            return;
         }
 
         // The overview's strip lifts the desktop under the pointer while Super
@@ -306,9 +388,5 @@ void                registerRawKeyHooks() {
             return;
 
         onOverviewDispatcher("toggle all");
-    });
-
-    // SUPER+click/drag (move or resize a window) must not count as a tap.
-    g_pTapSuperButtonHook = Event::bus()->m_events.input.mouse.button.listen([](IPointer::SButtonEvent event, Event::SCallbackInfo& info) { g_tapSuperCandidate = false; });
 }
 } // namespace PluginDetail

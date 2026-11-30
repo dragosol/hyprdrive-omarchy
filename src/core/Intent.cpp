@@ -1,4 +1,5 @@
 #include "Intent.hpp"
+#include "Ime.hpp"
 #include "FunctionHooks.hpp"
 #include "Launch.hpp"
 #include "Mosaic.hpp"
@@ -264,7 +265,7 @@ namespace Hyprdrive::Intent {
             g_lastPress = clock::now();
             // Enter in a launcher (a layer surface with the keyboard) launched something.
             const auto KB = g_pSeatManager ? g_pSeatManager->m_state.keyboardFocus.lock() : SP<CWLSurfaceResource>{};
-            if (layerOf(KB))
+            if (layerOf(KB) && !Hyprdrive::Ime::isHelperSurface(KB)) // not Hyprdrive's own field (Ime.hpp)
                 granted("enter in a launcher");
         });
         g_button = Event::bus()->m_events.input.mouse.button.listen([](IPointer::SButtonEvent e, Event::SCallbackInfo&) {

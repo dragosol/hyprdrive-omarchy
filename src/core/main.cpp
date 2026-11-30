@@ -1,4 +1,5 @@
 #include "PluginParts.hpp"
+#include "Ime.hpp"
 #include "FunctionHooks.hpp"
 #include "WindowPlacement.hpp"
 #include "Workers.hpp"
@@ -721,6 +722,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     Hyprdrive::Config::registerConfig();
     // Its keys exist now: the overview's tile order (also on every reload).
     OvInternal::gridTileOrderReload();
+    Hyprdrive::Ime::init();
     // The "mosaic" layout (Mosaic.hpp). Registered whether or not the panel has
     // enabled it: a desktop whose saved layout is mosaic must find it at login.
     Hyprdrive::Mosaic::registerLayout(HYPRDRIVE_HANDLE);
@@ -854,6 +856,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
     Hyprdrive::ShowDesktop::shutdown();
     Hyprdrive::WindowPlacement::shutdown();
     Hyprdrive::OwnSizeTile::shutdown();
+    Hyprdrive::Ime::shutdown(); // its surface's focus handed back, its socket closed: it exits
     // FIRST: Hyprland hands every mosaic desktop back to its default layout and
     // destroys our algorithm objects -- while their code is still mapped.
     Hyprdrive::Intent::shutdown();

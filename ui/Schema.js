@@ -49,6 +49,10 @@ var sections = [
         { type: "toggle", key: P + "general:scratchpad_fullscreen_desktop", label: "Fullscreen leaves the scratchpad",
           desc: "A window you make fullscreen in a scratchpad that holds other windows goes fullscreen on the empty desktop nearest yours, or on a new one right after yours. Off, it goes fullscreen in the scratchpad. A window alone in a scratchpad goes fullscreen there either way." }
       ]},
+      { title: "Typing", rows: [
+        { type: "toggle", key: P + "general:input_method", label: "Use your input method",
+          desc: "Type into Hyprdrive\u2019s own fields (the overview\u2019s search, a dock menu\u2019s filter and Rename, the stack pane) through your input method, such as fcitx5 or ibus, when one is running: its composition shows underlined in the field and its candidate window under the caret, as in any app. Off, the fields read the keys themselves." }
+      ]},
       { title: "Text", rows: [
         { type: "choice", key: P + "general:text_size", label: "Text size",
           desc: "Default is Hyprdrive\u2019s own text size. Match the system follows Omarchy\u2019s text size (omarchy display text size). Custom is the size you set below." },

@@ -3,6 +3,8 @@
 #include "DockParts.hpp"
 #include "MotionCurves.hpp"
 #include "SearchField.hpp" // the pill's metrics (OVERVIEW_PILL_*)
+#include "Ime.hpp"
+#include "TextInputUtf8.hpp"
 
 #include <deque>
 
@@ -658,6 +660,10 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     }
 
     const bool LIVE = g_menu && &*g_menu == &M; // not the closing ghost
+    // An input method's composition (Ime.hpp), in the live menu's text field.
+    static const std::string NOPRE;
+    const std::string& FILTERPRE = LIVE && !M.editing ? Hyprdrive::Ime::preedit(Hyprdrive::Ime::EField::DockFilter) : NOPRE;
+    const std::string& RENAMEPRE = LIVE && M.editing ? Hyprdrive::Ime::preedit(Hyprdrive::Ime::EField::DockRename) : NOPRE;
 
     // A window of a row closed (onWindowClose): the rows again, without it.
     // The boxes carry over by index, so the hover is tested this frame against
@@ -779,7 +785,9 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
         }
 
         SRowTex t;
-        t.label = OverviewRender::text(ROW.label, ROW.disabled ? DIM_COLOR.modifyA(0.6F) : ROW.danger ? DANGER_COLOR : LABEL_COLOR, FONTPX, false, "", 0, 500);
+        // The Rename field shows an input method's composition after its text.
+        const std::string& LABEL = ROW.kind == ERow::StackRenameField && !RENAMEPRE.empty() ? M.editText + RENAMEPRE + "\u2502" : ROW.label;
+        t.label = OverviewRender::text(LABEL, ROW.disabled ? DIM_COLOR.modifyA(0.6F) : ROW.danger ? DANGER_COLOR : LABEL_COLOR, FONTPX, false, "", 0, 500);
         if (!t.label || !t.label->ok()) {
             textures.emplace_back();
             fullH.push_back(MENU_SEP_H * SCALE);
@@ -871,7 +879,7 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
     // it was before the filter.
     const auto  NOWTP   = Time::steadyNow();
     const auto  COLW    = GLYPHCOLW > 0.F ? GLYPHCOLW : std::round(sc<float>(FONTPX) * 1.9F);
-    M.letters.sync(M.query, NOWTP);
+    M.letters.sync(M.query + FILTERPRE, NOWTP);
     const auto        INKQ = FILTER.none ? Hyprdrive::Config::themeUrgent() : INK;
     const CHyprColor  QFG{INKQ.r, INKQ.g, INKQ.b, 0.95F};
     const float       QSPACING = std::max(1.F, SCALE);
@@ -889,7 +897,7 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
         M.pillTick   = NOWTP;
         M.pillTicked = true;
         const float CONTENTL = (QTEXTOFF + M.letters.liveEndX(qWidths, QSPACING)) / SCALE - OVERVIEW_PILL_TAILL;
-        M.pillMoving = stepFilterPill(M.pillW, M.pillV, M.pillScroll, M.pillScrollV, FILTER.active, CONTENTL, (width - 2.F * SEG_EDGE) / SCALE, OVERVIEW_PILL_TAILL,
+        M.pillMoving = stepFilterPill(M.pillW, M.pillV, M.pillScroll, M.pillScrollV, FILTER.active || !FILTERPRE.empty(), CONTENTL, (width - 2.F * SEG_EDGE) / SCALE, OVERVIEW_PILL_TAILL,
                                       OVERVIEW_PILL_ENDROOML, DT);
     }
     const float FIELDF = std::clamp(M.pillW / (2.F * OVERVIEW_PILL_TAILL + OVERVIEW_PILL_ENDROOML), 0.F, 1.F);
@@ -1205,8 +1213,13 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
         M.fieldBox = {};
     const auto renderFilterField = [&](float& y) {
         const float WPX = std::round(std::min(M.pillW * SCALE, sc<float>(plate.width) - 2.F * SEG_EDGE));
-        if (FIELDF <= 0.001F || WPX < 2.F)
+        if (FIELDF <= 0.001F || WPX < 2.F) {
+            // Nothing typed yet: the input method's caret where the pill will grow.
+            if (LIVE && !M.editing && !M.overlay)
+                Hyprdrive::Ime::noteCaret(Hyprdrive::Ime::EField::DockFilter, monitor,
+                                          CBox{plate.x + MENU_PAD_X * SCALE - SEG_EDGE + COLW, std::round(y), 1.0, std::round(PILLH)});
             return;
+        }
         const float TOP = y;
         const CBox  PILL{plate.x + std::round((sc<float>(plate.width) - WPX) / 2.F), std::round(FIELD_AT_BOTTOM ? TOP : TOP + SEG_EDGE * FIELDF), WPX,
                         std::round(PILLH * FIELDF)};
@@ -1275,6 +1288,19 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
             d.clipBox = CBox{FIELDX - 1.0, PILL.y, std::max(1.0, sc<double>(FIELDR - FIELDX) + 1.0), PILL.height};
             if (Stacks::drawableBox(d.box))
                 ADDTEX(d);
+        }
+        // The input method's caret where the query ends; its composition, the
+        // letters after that, underlined (Ime.hpp).
+        if (LIVE && !M.editing) {
+            const size_t COMMITTED = std::min(qWidths.size(), Hyprdrive::TextInput::codepointCount(M.query));
+            const float  PREX      = M.letters.liveEndX(std::vector<float>(qWidths.begin(), qWidths.begin() + COMMITTED), QSPACING);
+            Hyprdrive::Ime::noteCaret(Hyprdrive::Ime::EField::DockFilter, monitor, CBox{FIELDX - SCROLLPX + PREX, PILL.y, 1.0, PILL.height});
+            if (!FILTERPRE.empty()) {
+                const float GH = std::round(sc<float>(FONTPX) * 1.25F);
+                Hyprdrive::Ime::drawUnderline(CBox{FIELDX - 1.0, PILL.y, std::max(1.0, sc<double>(FIELDR - FIELDX) + 1.0), PILL.height},
+                                              FIELDX - SCROLLPX + PREX + (COMMITTED > 0 ? QSPACING : 0.F), FIELDX - SCROLLPX + M.letters.liveEndX(qWidths, QSPACING),
+                                              sc<float>(PILL.y) + std::round((sc<float>(PILL.height) + GH) / 2.F) - std::round(2.F * SCALE), SCALE, QFG, FA);
+            }
         }
         rowA = 1.F;
     };
@@ -1544,6 +1570,19 @@ void renderMenuOne(PHLMONITOR monitor, const SLayout& layout, SMenu& M, float OP
         text.box = CBox{TEXTX + GLYPHCOLW, TEXTY - (LH * GROW - LH) / 2.F, sc<float>(TEX.label->m_size.x) * GROW, LH * GROW};
         text.a   = 1.F;
         ADDTEX(text);
+
+        // The Rename field's input-method caret, after the name; a composition
+        // there is underlined (Ime.hpp).
+        if (LIVE && row.kind == ERow::StackRenameField) {
+            const auto  measure = [&](const std::string& str) {
+                const auto T = str.empty() ? SP<Render::ITexture>{} : OverviewRender::text(str, LABEL_COLOR, FONTPX, false, "", 0, 500);
+                return T && T->ok() ? sc<float>(T->m_size.x) * GROW : 0.F;
+            };
+            const float X0 = TEXTX + GLYPHCOLW + measure(M.editText);
+            Hyprdrive::Ime::noteCaret(Hyprdrive::Ime::EField::DockRename, monitor, CBox{X0, TEXTY, 1.0, LH});
+            if (!RENAMEPRE.empty())
+                Hyprdrive::Ime::drawUnderline({}, X0, TEXTX + GLYPHCOLW + measure(M.editText + RENAMEPRE), TEXTY + LH * GROW - std::round(2.F * SCALE), SCALE, LABEL_COLOR, 1.F);
+        }
 
         for (size_t b = 0; b < row.inlines.size(); ++b) {
             const auto& B = row.inlines[b];

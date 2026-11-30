@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Remove Hyprdrive: everything scripts/install-fragments.sh put in place.
 #
-#   - the plugin:        ~/.local/lib/hyprdrive/
+#   - the plugin:        ~/.local/lib/hyprdrive/, the input-method helper
+#                        (hyprdrive-ime) with it; a running one ends with the
+#                        session, like the loaded plugin
 #   - the fragments:     ~/.config/hypr/hyprdrive/  (moved aside, not deleted:
 #                        their raw-snippet blocks are the user's own edits)
 #   - the loader:        ~/.config/hypr/hyprdrive.lua

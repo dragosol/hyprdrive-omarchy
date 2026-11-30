@@ -12,6 +12,7 @@
 // when compile time starts to hurt.
 
 #include "FramePacing.hpp"
+#include "Ime.hpp"
 #include "IdentityLive.hpp"
 #include "MotionClock.hpp"
 #include "MotionMath.hpp"
@@ -341,7 +342,8 @@ inline void stealOverviewKeyboard() {
     // The lock screen holds the keyboard; nothing of ours takes it away.
     if (hyprdriveSessionLocked())
         return;
-    if (g_pSeatManager)
+    // The input method's surface keeps it while it has the field (Ime.hpp).
+    if (g_pSeatManager && !Hyprdrive::Ime::holdsKeyboard())
         g_pSeatManager->setKeyboardFocus(nullptr);
     releasePointerLocks();
 }
@@ -390,7 +392,8 @@ inline void restoreOverviewKeyboard(const PHLWINDOW& window, const char* who = "
 inline bool isTopLayerFocused(PHLMONITOR monitor) {
     const auto FOCUSEDSURFACE = g_pSeatManager->m_state.keyboardFocus.lock();
 
-    if (!FOCUSEDSURFACE)
+    // The input method's surface is the overview's own field (Ime.hpp).
+    if (!FOCUSEDSURFACE || Hyprdrive::Ime::isHelperSurface(FOCUSEDSURFACE))
         return false;
 
     const auto HLSURFACE = Desktop::View::CWLSurface::fromResource(FOCUSEDSURFACE);

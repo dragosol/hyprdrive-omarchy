@@ -6,6 +6,8 @@
 #include "Rows.hpp"
 #include "MotionCurves.hpp"
 #include "OverviewMenuModel.hpp"
+#include "Ime.hpp"
+#include "TextInputUtf8.hpp"
 
 using namespace OverviewDetail;
 
@@ -1030,6 +1032,16 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
         g_pHyprRenderer->addPassElement(makeUnique<CTexPassElement>(data));
     };
 
+    // THE INPUT METHOD'S CARET (Ime.hpp): where the committed text ends, on
+    // the monitor whose overview has the keyboard. The helper's surface, and
+    // with it the candidate popup, sits there.
+    const auto NOTECARET = [&](float x) {
+        const auto ACTIVE = activeScrollOverview();
+        const auto MON    = ACTIVE ? ACTIVE->pMonitor.lock() : PHLMONITOR{};
+        if (MON && MON->m_id == L.monitorId)
+            Hyprdrive::Ime::noteCaret(Hyprdrive::Ime::EField::Search, MON, CBox{x, PILL.y, 1.0, PILL.height});
+    };
+
     // Nothing measured is nothing to fit: the placeholder keeps the rest width.
     auto& FIELDMOTION = S.fieldOn(L.monitorId);
     FIELDMOTION.contentL = 0.F;
@@ -1076,6 +1088,7 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
             Prof::pillScale = SCALE;
             Prof::fieldWL   = FIELDMOTION.drawWidthL;
         }
+        float glyphBottom = 0.F;
         for (const auto& P : PLACED) {
             const auto TEX = OverviewRender::text(P.glyph, FG, FONTPX, false, "", 0, 600);
             if (!TEX || !TEX->ok())
@@ -1086,7 +1099,21 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
             const float CY = PILL.y + std::round((PILL.height - H) / 2.F) + H * 0.5F + P.y;
             const float DW = W * P.scale;
             const float DH = H * P.scale;
+            glyphBottom    = std::max(glyphBottom, sc<float>(PILL.y + std::round((PILL.height - H) / 2.F) + H));
             ADDLETTER(TEX, CBox{CX - DW * 0.5F, CY - DH * 0.5F, DW, DH}, P.opacity * EDGEALPHA(CX));
+        }
+
+        // The input method's composition is drawn as letters after the query
+        // (the letters were synced with both) and underlined; the caret is
+        // where the query ends.
+        {
+            const auto&  PRE       = Hyprdrive::Ime::preedit(Hyprdrive::Ime::EField::Search);
+            const size_t COMMITTED = std::min(widths.size(), Hyprdrive::TextInput::codepointCount(S.query.text));
+            const float  PREX      = SearchLetters::g_searchLetters.liveEndX(std::vector<float>(widths.begin(), widths.begin() + COMMITTED), SPACING);
+            NOTECARET(FIELDX - SCROLLPX + PREX);
+            if (!PRE.empty() && glyphBottom > 0.F)
+                Hyprdrive::Ime::drawUnderline(FIELD, FIELDX - SCROLLPX + PREX + (COMMITTED > 0 ? SPACING : 0.F), FIELDX - SCROLLPX + LIVEENDPX,
+                                              glyphBottom - std::round(2.F * SCALE), SCALE, FG, texFade);
         }
 
         if (SUFFIX) {
@@ -1106,6 +1133,7 @@ void drawSearch(Search::CSession& S, const SSearchLayout& L, bool pillLit, bool 
     // on leaving; pressed, it erases itself and types "Just type something!".
     // A pill opened at rest does not type itself in: those letters are set as
     // already arrived.
+    NOTECARET(FIELDX);
     if (L.placeholder) {
         static const std::string FULL = "Search, calculate or run", HINT = "Just type something!";
         const float              SPACING = std::max(1.F, SCALE);

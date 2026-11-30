@@ -1,4 +1,5 @@
 #include "PluginParts.hpp"
+#include "Ime.hpp"
 using namespace PluginDetail;
 
 static constexpr uint32_t EVDEV_KEY_ESC       = 1;
@@ -222,7 +223,8 @@ bool handleSearchPress(Search::CSession& S, uint32_t keycode) {
     if (!overviewAcceptsSearch())
         return false;
 
-    if (g_pSeatManager)
+    // Not while the input method's surface has the keys (Ime.hpp).
+    if (g_pSeatManager && !Hyprdrive::Ime::holdsKeyboard())
         g_pSeatManager->setKeyboardFocus(nullptr);
 
     // X5: ESC is always ours while the overview is open -- it either clears the
@@ -314,6 +316,14 @@ bool handleSearchPress(Search::CSession& S, uint32_t keycode) {
     if (!KEY.consume)
         return false;
 
+    searchTypeText(S, KEY.text, KEY.starts);
+    return true;
+}
+
+// Text typed into the query, from a key (handleSearchPress) or from an input
+// method's commit (Ime.hpp). Empty text with `starts` only wakes the field: a
+// compose sequence, or a composition, under way.
+void searchTypeText(Search::CSession& S, const std::string& text, bool starts) {
     if (SearchBackend::isSushiActive()) {
         SearchBackend::closeSushi();
         for (const auto& overview : scrollOverviews())
@@ -328,15 +338,72 @@ bool handleSearchPress(Search::CSession& S, uint32_t keycode) {
         S.nav.explicitSelection = false;
     }
 
-    if (KEY.starts)
+    if (starts)
         S.query.active = true;
 
     if (S.query.windowsOnly)
         S.query.text.clear();
-    S.query.text += KEY.text;
+    S.query.text += text;
     Hyprdrive::KeyboardCat::noteTyped();
     afterQueryEdit(S);
-    return true;
+}
+
+// THE SEARCH FIELD'S INPUT METHOD (Ime.hpp). A commit is typed text; a
+// composition wakes the field as a compose sequence does, and one dropped
+// with nothing committed and nothing typed puts it back to sleep -- so one
+// Escape takes the composition and the next closes, as with no input method.
+void registerSearchIme() {
+    static bool s_woke = false; // the field was woken by the composition alone
+    Hyprdrive::Ime::setField(Hyprdrive::Ime::EField::Search,
+                             {
+                                 .insert =
+                                     [](const std::string& text) {
+                                         if (!overviewAcceptsSearch())
+                                             return;
+                                         s_woke = false;
+                                         searchTypeText(g_overviewRegistry.search, text, true);
+                                     },
+                                 .erase =
+                                     [](size_t bytes) {
+                                         auto& S = g_overviewRegistry.search;
+                                         if (!overviewAcceptsSearch() || S.query.text.empty())
+                                             return;
+                                         Hyprdrive::TextInput::eraseBytesBefore(S.query.text, bytes);
+                                         if (S.query.text.empty())
+                                             S.query.active = false;
+                                         afterQueryEdit(S);
+                                     },
+                                 .changed =
+                                     [] {
+                                         auto&      S   = g_overviewRegistry.search;
+                                         const auto PRE = Hyprdrive::Ime::preedit(Hyprdrive::Ime::EField::Search);
+                                         if (!overviewAcceptsSearch()) {
+                                             s_woke = false;
+                                             return;
+                                         }
+                                         if (!PRE.empty() && !S.query.active) {
+                                             s_woke = true;
+                                             searchTypeText(S, "", true);
+                                             return;
+                                         }
+                                         if (PRE.empty() && s_woke) {
+                                             s_woke = false;
+                                             if (S.query.text.empty() && S.query.active) {
+                                                 S.query.active = false;
+                                                 afterQueryEdit(S);
+                                                 return;
+                                             }
+                                         }
+                                         armLetterTick(S); // the letters' frames
+                                         for (const auto& overview : scrollOverviews()) {
+                                             if (!overview)
+                                                 continue;
+                                             overview->damage();
+                                             overview->requestInputFrame();
+                                         }
+                                     },
+                                 .text = [] { return g_overviewRegistry.search.query.text; },
+                             });
 }
 
 void stopSearchRepeat() {

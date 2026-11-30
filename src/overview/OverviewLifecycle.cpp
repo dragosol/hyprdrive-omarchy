@@ -1,6 +1,7 @@
 // COverview: constructor/destructor, close, onPreRender, onWorkspaceChange, submap and passthrough binds, pointer handoff, desktop moves, DesktopTape.
 // Cut from Overview.cpp by pure code motion.
 #include "OverviewParts.hpp"
+#include "Ime.hpp"
 #include "Rows.hpp"
 #include "Ripple.hpp"
 
@@ -322,6 +323,9 @@ void COverview::close() {
         return;
     }
     closing = true;
+    // The input method's surface goes now, before this close picks where the
+    // keyboard goes (Ime.hpp): its focus is handed back first.
+    Hyprdrive::Ime::closeNow();
 
     // ONE STATE ACROSS MONITORS (user, 2026-09-27: "sometimes overview will
     // close on one monitor but stay open in the other"). Several close paths

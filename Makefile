@@ -51,10 +51,18 @@ endif
 CXXFLAGS := -fPIC $(OPT) -g -std=c++2b -Wno-narrowing -I.build $(SRC_INC) --embed-dir=. \
             $(shell pkg-config --cflags $(PKGS))
 LDLIBS   := $(shell pkg-config --libs libsystemd gio-2.0 gio-unix-2.0 xcb xcb-res)
+# The input-method helper (ui/ime/hyprdrive-ime.c): plain C on libwayland-client,
+# its two protocols generated from the XML vendored beside it.
+IME_FLAGS   := $(shell pkg-config --cflags --libs wayland-client)
+WL_SCANNER  := $(shell pkg-config --variable=wayland_scanner wayland-scanner 2>/dev/null || command -v wayland-scanner)
 
 ifeq ($(CXX),g++)
     CXXFLAGS += -fno-gnu-unique
 endif
+
+# The input-method helper (see its rule below).
+IME := .build/hyprdrive-ime
+IME_PROTOS := text-input-unstable-v3 wlr-layer-shell-unstable-v1 xdg-shell # layer-shell names xdg_popup
 
 VERSION_HEADER = .build/PluginVersion.hpp
 VERSION_SCRIPT = scripts/generate-plugin-version.sh
@@ -68,10 +76,21 @@ VERSION_SCRIPT = scripts/generate-plugin-version.sh
 # the host tests: they cost a second, they need no compositor, and a pure
 # function that is only ever checked by photographing a tile is checked three
 # minutes and one fixture at a time.
-all: hyprdrive.so check
+all: hyprdrive.so $(IME) check
 
 hyprdrive.so: $(OBJS)
 	$(CXX) -shared $(OBJS) -o $@ $(LDLIBS)
+
+# INPUT METHODS in Hyprdrive's own text fields (src/core/Ime.hpp): an invisible
+# layer surface with text-input-v3 on it, at the field's caret. The plugin
+# starts it from beside the .so; without it the fields type as they always did.
+$(IME): ui/ime/hyprdrive-ime.c $(addprefix ui/ime/,$(addsuffix .xml,$(IME_PROTOS)))
+	@mkdir -p .build/ime
+	@for p in $(IME_PROTOS); do \
+	    $(WL_SCANNER) client-header ui/ime/$$p.xml .build/ime/$$p-client-protocol.h && \
+	    $(WL_SCANNER) private-code ui/ime/$$p.xml .build/ime/$$p-protocol.c || exit 1; \
+	done
+	$(CC) -O2 -g -Wall -Wextra -std=gnu11 -I.build/ime $< $(addprefix .build/ime/,$(addsuffix -protocol.c,$(IME_PROTOS))) -o $@ $(IME_FLAGS)
 
 # dock stacks C: the icons are #embed-ded, so their object depends on them.
 .build/BuiltinIcons.o: $(wildcard assets/icons/*.svg)
@@ -87,7 +106,7 @@ $(VERSION_HEADER): FORCE $(VERSION_SCRIPT)
 
 FORCE:
 
-check: hyprdrive.so
+check: hyprdrive.so $(IME)
 	bash scripts/symcheck.sh
 	bash scripts/keycheck.sh
 	bash scripts/gen_keys_table.sh --check
