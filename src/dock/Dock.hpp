@@ -365,6 +365,18 @@ void closeMenu();
 bool openOverlayMenu(PHLMONITOR monitor, const CBox& anchor, std::vector<OverlayMenu::SItem> items, std::function<OverlayMenu::SReply(const std::string&)> act,
                      bool byKey);
 bool overlayMenuOpen();
+// THE OVERVIEW'S WINDOW TILE MENU (OverviewTileMenu.cpp): the dock window
+// menu's actions on one window -- the same rows, run through activateRow as
+// the dock's own are (Go to Window is its window row's click).
+enum class EWindowAction : uint8_t { Go, MoveEmptyWorkspace, MoveScratchpad, Fullscreen, Minimize, Show, Close };
+bool runWindowAction(PHLMONITOR monitor, const PHLWINDOW& window, EWindowAction action);
+// Get Info for the window's app, the dock menu's own view, hanging off
+// `anchor` (monitor-local render px). False: the app has no desktop id.
+bool openWindowInfo(PHLMONITOR monitor, const CBox& anchor, const PHLWINDOW& window);
+// The window's app has a desktop id (Get Info has something to show).
+bool windowHasInfo(const PHLWINDOW& window);
+// The window's app is on Get Info's "Never Move to Scratchpad" list.
+bool windowNeverScratchpad(const PHLWINDOW& window);
 // The open overlay menu's serial (each openOverlayMenu a new one), 0 when none
 // is up: what an opener keeps to know its own menu is still the one open.
 uint64_t overlayMenuSerial();

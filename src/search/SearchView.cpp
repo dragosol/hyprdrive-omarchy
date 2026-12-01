@@ -1419,6 +1419,13 @@ std::string COverview::searchReport() const {
         out += TIP.width > 0 ? std::format(" tip={:.0f},{:.0f},{:.0f},{:.0f}", TIP.x, TIP.y, TIP.width, TIP.height) : std::string{" tip=none"};
     }
     out += std::format(" rk={:.3f}", overviewResultsTextK());
+    // The tile the grid shows hovered (TileChrome), and the tile a menu is up
+    // on (OverviewTileMenu.cpp), by class -- "-" for none.
+    {
+        const auto HOV = TileChrome::hovered();
+        const auto MW  = tileMenuWindow();
+        out += std::format(" hoverTile={} menuTile={}", HOV ? HOV->metadata().appID() : std::string{"-"}, MW ? MW->metadata().appID() : std::string{"-"});
+    }
     if (const auto N = g_bodyNotes.find(searchMonitorId()); N != g_bodyNotes.end()) {
         for (const auto& T : N->second)
             out += std::format("\n    text {} box {:.0f},{:.0f},{:.0f},{:.0f} in {:.0f},{:.0f},{:.0f},{:.0f}", T.kind, T.box.x, T.box.y, T.box.width, T.box.height, T.in.x, T.in.y,

@@ -631,6 +631,14 @@ static void registerConfigValuesFor() {
                                     "the order of the overview grid's tiles, top left to bottom right: recent (the most recently used window first), created (the "
                                     "order the windows were opened) or position (as the windows sit on the desktop); taken as the overview opens",
                                     Hyprlang::STRING{"recent"}));
+    // THE WINDOW TILES' MENU (owner, 2026-12-01: "add context menus with
+    // useful options to the window tiles below the workspace strip in
+    // overview"). A right click on a tile that does not drag (a right drag
+    // still resizes it), or the Menu key / Shift+F10 on the selected tile.
+    addKey(makeShared<CBoolValue>(KEY("overview:tile_menu"),
+                                  "a right click on a window tile in the overview (one that does not drag: a right drag still resizes), or the Menu key / Shift+F10 on the "
+                                  "selected tile, opens its menu: Go to Window, Move to Desktop, Move to Scratchpad, Fullscreen, Float / Tile, Minimize, Get Info, Close Window",
+                                  true));
     addKey(makeShared<CBoolValue>(KEY("strip"), "workspace thumbnail strip across the top of the overview", true));
     addKey(makeShared<CIntValue>(KEY("strip_height"), "logical px the strip band reserves at the top of the workspace, at full size (ui_scale scales it)", 260,
                                  SIntValueOptions{.min = 0}));
@@ -756,6 +764,11 @@ bool getSearchPowerActions() {
 
 bool getSearchTranslate() {
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:translate");
+    return *VAL != 0;
+}
+
+bool getOverviewTileMenu() {
+    static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:overview:tile_menu");
     return *VAL != 0;
 }
 

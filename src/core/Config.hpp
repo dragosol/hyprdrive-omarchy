@@ -327,6 +327,8 @@ int           getStripMaxScreenPct();
 bool          getSearchDictionary();
 bool          getSearchBrowseOnClick();
 bool          getSearchPowerActions();
+// overview:tile_menu -- a window tile's context menu (OverviewTileMenu.cpp).
+bool          getOverviewTileMenu();
 // search:learn -- learn from picks (SearchPrefs.hpp).
 bool          getSearchLearn();
 // search:show_apps / show_menu / show_files / show_tools, by the column's name:

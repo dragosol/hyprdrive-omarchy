@@ -79,6 +79,11 @@ your Omarchy theme instead of shipping one of its own.
   4K one, so the windows keep the room. Text and click targets shrink by a
   tenth at most. A number from 0.5 to 1 picks one size for every monitor; `1`,
   the default, is the full size everywhere.
+- **Right-click a window in the overview** (`overview:tile_menu`, on by
+  default), or press the Menu key or Shift+F10 on the selected one: Go to
+  Window, Move to Desktop (any other desktop, or a new one), Move to
+  Scratchpad, Fullscreen, Float or Tile, Minimize, Get Info and Close Window.
+  A right drag on a window still resizes it.
 - **Right-click a search result** (or press the Menu key or Shift+F10 on the
   selected one) for what it can do: Open and its other actions (New Window,
   Quick Look, Show in File Manager, Copy Path, Add to Dock, Move Window to This
