@@ -31,6 +31,10 @@
 #   13. Close Window: the window closes, the overview stays
 #   14. overview:tile_menu = false: a right click on a tile opens nothing, the
 #       Menu key on a tile opens nothing
+#   15. the window moved to another desktop (hyprctl) while its menu is up:
+#       Float still acts on that window
+#   16. two monitors: a tile on HEADLESS-2 opens its menu there (the plate on
+#       HEADLESS-2), and Minimize acts on it
 # Control (--control): overview:tile_menu = false from the start -- 1, 5-13
 #   fail (no menu). Recorded 2026-12-01 on feat/ime: control FAILS as it must.
 source "$(dirname "$0")/lib.sh"
@@ -170,6 +174,30 @@ $R tap Escape >/dev/null 2>&1; sleep 0.2; open_ov
 $R tap Right >/dev/null; sleep 0.3; $R tap Menu >/dev/null; sleep 0.5
 check "14: ... nor the Menu key on a tile" "$(menu_up || echo 1)" "$(menu | sed -n 2p)"
 [ "$CONTROL" = 1 ] || cfg '{plugin={hyprdrive={overview={tile_menu=true}}}}'
+$R tap Escape >/dev/null; $R tap Escape >/dev/null; sleep 0.6
+
+# 15
+go 1; kw tm 700 450; open_ov
+rclick tm; U=$(menu_up && echo 1)
+move_to "$(addr_of tm)" 3; sleep 0.8
+click_row "Float"; sleep 0.6
+check "15: tm moved to 3 under its menu: Float still acts on it" "$([ "$U" = 1 ] && [ "$(win tm .floating)" = true ] && [ "$(win tm .workspace.id)" = 3 ] && echo 1)" "menu was up [$U] $(geom)"
+$R tap Escape >/dev/null; sleep 0.3; $R tap Escape >/dev/null; sleep 0.6
+
+# 16
+$R mon2 >/dev/null 2>&1; sleep 2
+ev 'hl.dispatch(hl.dsp.focus({ monitor = "HEADLESS-2" }))'; kw t2 700 400; sleep 0.5
+$R overview >/dev/null; sleep 1.5
+T2=$(dbg tile t2 | grep -o "tile t2 [0-9 -]*" | awk '{print $3, $4, $5, $6}')
+if [ -n "$T2" ]; then
+    set -- $T2; $R ptr move $(( 1920 + $1 + $3 / 2 )) $(( $2 + $4 / 2 )) >/dev/null; sleep 0.4; $R ptr click right >/dev/null; sleep 0.7
+    MX=$(menu | grep -o '^ menu overlay [-0-9]*' | awk '{print $3}')
+    check "16: two monitors: the tile on HEADLESS-2 opens its menu there (x $MX)" "$([ -n "$MX" ] && [ "$MX" -ge 1920 ] && echo 1)" "$(menu | sed -n 2p)"
+    click_row "Minimize"; sleep 1.2
+    check "16: ... Minimize acts on it" "$(is "$(wsname t2)" special:minimized)" "$(geom)"
+else
+    check "16: the tile on HEADLESS-2 is laid out" 0 "$(dbg tile t2)"
+fi
 $R tap Escape >/dev/null; $R tap Escape >/dev/null
 
 gate_end
