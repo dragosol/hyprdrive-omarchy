@@ -250,3 +250,8 @@ bool overviewMoveShownDesktop(int dir);
 // The Menu key / Shift+F10 in an open overview: the context menu of the
 // selected result or desktop (OverviewResultMenu.cpp). True when one opened.
 bool overviewOpenMenuFromKey();
+// The key hook (KeyRouter.cpp) took this press for a menu or a stack popup --
+// an overlay menu's Enter, a menu's arrows, the Menu key that opened one:
+// COverview::onKeyboardKey, a listener of the same event, must not act on it
+// too (an overlay menu's Enter ran the search's selected result as well).
+bool overviewKeyTakenByHook(uint32_t timeMs, uint32_t keycode);

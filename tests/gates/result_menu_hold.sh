@@ -20,6 +20,13 @@
 #    6. right-click spam across rows no menu covers (B, F, B, F, B, no wait --
 #       a right press ON an open menu is the menu's): one menu, on the last
 #       row clicked, and that row the selection after the pointer moves on
+#    7. the menu's own keys are the menu's alone: with A's menu up (Menu
+#       key), Down walks the menu and not the results (the selection, and
+#       explicit/intent, unchanged), End then Return runs the menu's last row
+#       (Copy Name) and nothing else -- the overview stays up, no window opens
+#       (an overlay menu's Enter also ran the search's selected result, which
+#       closed the overview: the overview's own key listener saw the press
+#       the menu had taken)
 # Control (--control --control-so <a build before the fix>, e.g.
 #   ~/Projects/hd-170-native/hyprdrive.so): 2 fails (B becomes the selection
 #   when the pointer reaches it), and with it 4-6. Recorded 2026-12-01 on
@@ -104,6 +111,19 @@ sleep 0.6
 check "6: right-click spam: one menu up" "$(is "$(menu | grep -c '^ menu overlay ')" 1)" "$(menu | head -2)"
 $R ptr move $(hitbox "$G" | centre) >/dev/null; sleep 0.4
 check "6: ... on the last row clicked, \"$(rowname "$B")\", selected after the pointer moves on" "$(held "$B")" "$(now)"
+$R tap Escape >/dev/null; sleep 0.5
+
+# 7. the menu's keys
+$R ptr move $(hitbox "$A" | centre) >/dev/null; sleep 0.3; $R ptr click right >/dev/null; sleep 0.6
+$R tap Escape >/dev/null; sleep 0.4; snap   # A selected, by the pointer's click
+N0=$(nclients); L0=$(line | grep -o 'sel=[^ ]* explicit=[^ ]*')
+$R tap Menu >/dev/null; sleep 0.5
+$R tap Down >/dev/null; sleep 0.4; snap
+check "7: Down in the menu walks the menu, not the results" "$([ "$(line | grep -o 'sel=[^ ]* explicit=[^ ]*')" = "$L0" ] && menu | grep -q ' key$' && echo 1)" "$L0 -> $(now)"
+$R tap End >/dev/null; sleep 0.3
+check "7: ... End lights Copy Name" "$(menu | grep -q '"Copy Name".* key$' && echo 1)" "$(menu | grep key)"
+$R tap Return >/dev/null; sleep 1.2; snap
+check "7: Return runs Copy Name only: the menu goes, the overview stays, no window opens" "$( ! menu_up && [ "$(sk overviews)" = 1 ] && [ "$(nclients)" = "$N0" ] && echo 1)" "$(now) clients $N0 -> $(nclients)"
 $R tap Escape >/dev/null; $R tap Escape >/dev/null; $R tap Escape >/dev/null; sleep 0.5
 
 gate_end
