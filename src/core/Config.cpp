@@ -228,6 +228,12 @@ static void registerConfigValuesFor() {
     // before, plus learning.
     addKey(makeShared<CBoolValue>(KEY("search:learn"),
                                   "overview search learns from what you pick: a result you run instead of the first one, twice for the same query, comes first for it", true));
+    // SEARCH TAGS (owner, 2026-12-01: "add an option to add search tags to
+    // results so I can search by the tag too"). Off: the menu's tag rows go
+    // and tags find nothing -- the tags themselves stay in the store.
+    addKey(makeShared<CBoolValue>(KEY("search:tags"),
+                                  "search tags: a result's right-click menu can Add Tag, and typing a tag lists the result even when its name does not match (off keeps the tags, unused)",
+                                  true));
     addKey(makeShared<CBoolValue>(KEY("search:show_apps"), "overview search lists apps", true));
     addKey(makeShared<CBoolValue>(KEY("search:show_menu"), "overview search lists the system menu's entries (the Omarchy menu on Omarchy)", true));
     addKey(makeShared<CBoolValue>(KEY("search:show_files"), "overview search lists files and folders", true));
@@ -769,6 +775,11 @@ bool getSearchTranslate() {
 
 bool getOverviewTileMenu() {
     static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:overview:tile_menu");
+    return *VAL != 0;
+}
+
+bool getSearchTags() {
+    static auto& VAL = valueRef<Hyprlang::INT>("plugin:hyprdrive:search:tags");
     return *VAL != 0;
 }
 

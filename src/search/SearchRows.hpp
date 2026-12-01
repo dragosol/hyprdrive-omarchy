@@ -55,6 +55,9 @@ struct SSearchRow {
     // a pin, drawn with the pin mark.
     bool                         boosted = false;
     bool                         pinned  = false;
+    // SEARCH TAGS: listed for the tag it has that the query matched, not for
+    // its name ("" otherwise); its secondary text says so ("tag: work").
+    std::string                  tagMatched;
 };
 
 // A row's identity for the search preferences (SearchPrefsModel.hpp), stable
@@ -148,6 +151,82 @@ inline void overviewApplySearchPrefs(std::vector<SSearchRow>& rows, const std::s
 
 inline PHLWINDOW overviewWindowForApp(const AppSearch::SEntry& entry);
 
+// SEARCH TAGS (search:tags; SearchPrefsModel.hpp has the rules): the results a
+// typed query matches by a tag of theirs, added when their name did not list
+// them -- apps, files and folders, the system menu's entries (the kinds whose
+// pref id finds the result again; an agent's, a tool's or the web row's rows
+// are the query itself). Each goes into its own group as a strong match:
+// after the rows whose names start with the query, ahead of the rest (and the
+// tag rows in the order tagHits ranks them). The column switches hold.
+inline void overviewAddTagRows(std::vector<SSearchRow>& rows, const std::string& query, bool apps, bool menu, bool files) {
+    if (!Hyprdrive::Config::getSearchTags())
+        return;
+    const auto HITS = Hyprdrive::SearchPrefs::tagHits(Hyprdrive::SearchPrefs::store(), query);
+    if (HITS.empty())
+        return;
+    const auto QK      = Hyprdrive::SearchPrefs::tagKey(query);
+    const auto leading = [&](const SSearchRow& r) { return !r.tagMatched.empty() || Hyprdrive::SearchPrefs::tagKey(r.name).starts_with(QK); };
+    for (const auto& H : HITS) {
+        if (std::ranges::any_of(rows, [&](const SSearchRow& r) { return overviewRowPrefId(r) == H.id; }))
+            continue; // its name listed it already
+        SSearchRow                               row;
+        std::function<bool(const SSearchRow&)>   group;
+        int                                      column = 0;
+        if (H.id.starts_with("app:")) {
+            if (!apps)
+                continue;
+            const auto  ID = H.id.substr(4);
+            const auto* E  = AppSearch::entryForId(ID);
+            if (!E)
+                E = AppSearch::entryForId(ID + ".desktop");
+            if (!E || overviewRowPrefId(SSearchRow{.app = E}) != H.id)
+                continue;
+            row   = SSearchRow{E->name, "", E->icon, "", E, {}, std::nullopt, 0};
+            group = [](const SSearchRow& r) { return r.app != nullptr; };
+        } else if (H.id.starts_with("file:")) {
+            if (!files)
+                continue;
+            const auto ITEM = SearchBackend::fileItemForPath(H.id.substr(5));
+            if (!ITEM)
+                continue;
+            row    = SSearchRow{ITEM->name, "", ITEM->icon, "", nullptr, {}, *ITEM, 1};
+            group  = [](const SSearchRow& r) { return r.column == 1; };
+            column = 1;
+        } else if (H.id.starts_with("menu:")) {
+            if (!menu)
+                continue;
+            const auto ITEM = SearchBackend::menuItemForId(H.id.substr(5));
+            if (!ITEM)
+                continue;
+            row   = SSearchRow{ITEM->name, "", ITEM->icon, ITEM->iconFont, nullptr, {}, *ITEM, 0};
+            if (overviewRowPrefId(row) != H.id)
+                continue;
+            group = [](const SSearchRow& r) { return r.column == 0 && !r.app && r.omarchy && r.omarchy->power == 0; };
+        } else
+            continue;
+        row.description = "tag: " + H.tag;
+        row.tagMatched  = H.tag;
+        // Where: before the first row of its group that is not a name-prefix
+        // (or tag) match; else after its group's last row; else after the
+        // rows of its column and those before (an app's group leads the list).
+        size_t at = rows.size(), lastOfGroup = SIZE_MAX, lastBefore = SIZE_MAX;
+        for (size_t i = 0; i < rows.size(); ++i) {
+            if (group(rows[i])) {
+                if (!leading(rows[i])) {
+                    at = i;
+                    break;
+                }
+                lastOfGroup = i;
+            }
+            if (rows[i].column <= column)
+                lastBefore = i;
+        }
+        if (at == rows.size())
+            at = lastOfGroup != SIZE_MAX ? lastOfGroup + 1 : H.id.starts_with("app:") ? 0 : lastBefore != SIZE_MAX ? lastBefore + 1 : 0;
+        rows.insert(rows.begin() + static_cast<std::ptrdiff_t>(at), std::move(row));
+    }
+}
+
 inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S);
 
 // MEMOISED GLOBALLY, not per overview: both outputs show the SAME query, so a
@@ -183,6 +262,7 @@ inline std::vector<SSearchRow> overviewSearchRows(Search::CSession& S) {
         uint64_t    apps    = 0;
         uint64_t    power   = 0;
         uint64_t    prefs   = 0;
+        bool        tags    = false;
         bool        filled  = false;
 
         std::chrono::steady_clock::time_point builtAt{};
@@ -201,9 +281,10 @@ inline std::vector<SSearchRow> overviewSearchRows(Search::CSession& S) {
     const uint64_t POWER   = Hyprdrive::Power::generation();
     // A pin or a Never Show from the result's menu shows at once.
     const uint64_t PREFS   = Hyprdrive::SearchPrefs::generation();
+    const bool     TAGS    = Hyprdrive::Config::getSearchTags();
 
     if (MEMO.filled && FRESH && MEMO.query == Q && MEMO.browse == MENU_BROWSE && MEMO.route == ROUTE && MEMO.inputs == INPUTS && MEMO.members == MEMBERS && MEMO.apps == APPS &&
-        MEMO.power == POWER && MEMO.prefs == PREFS)
+        MEMO.power == POWER && MEMO.prefs == PREFS && MEMO.tags == TAGS)
         return MEMO.rows;
 
     MEMO.query   = Q;
@@ -214,6 +295,7 @@ inline std::vector<SSearchRow> overviewSearchRows(Search::CSession& S) {
     MEMO.apps    = APPS;
     MEMO.power   = POWER;
     MEMO.prefs   = PREFS;
+    MEMO.tags    = TAGS;
     MEMO.rows    = overviewSearchRowsLive(S);
     MEMO.builtAt = NOW;
     MEMO.filled  = true;
@@ -409,6 +491,11 @@ inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S) {
             }
         }
     }
+
+    // The results a tag of theirs found (search:tags), each in its group --
+    // not for an agent command (`/claude <prompt>`): its text is a prompt.
+    if (!Q.empty() && !MENU_BROWSE && !SearchBackend::isAgentQuery(Q))
+        overviewAddTagRows(rows, Q, SHOW_APPS, SHOW_MENU, SHOW_FILES);
 
     // ------------------------------------------------------------------------
     // COLUMN 2: AI AGENTS & TOOLS

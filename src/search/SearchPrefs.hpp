@@ -37,6 +37,11 @@ namespace Hyprdrive::SearchPrefs {
     // Nothing when search:learn is off.
     void recordPick(const std::string& query, const std::string& id, bool first);
     void forgetLearned();
+    // SEARCH TAGS (search:tags): Add Tag's entry on a result -- one tag per
+    // comma- or space-separated word (SearchPrefsModel.hpp's rules); the
+    // number added. And one tag off it, any case.
+    size_t addTags(const std::string& id, const std::string& entry);
+    void   removeTag(const std::string& id, const std::string& tag);
 
     // The file (for the debug report and the tests' environment).
     std::string path();

@@ -1455,7 +1455,7 @@ std::string overviewSearchReport() {
         // A row ranked first by the search preferences says why (SearchPrefs.hpp):
         // " pinned" (a pin, its mark drawn) or " learned".
         out += std::format("\n  row {} c{} {} {}{}{}", i, ROWS[i].column, searchRowKind(ROWS[i]), searchQuoted(ROWS[i].name),
-                           ROWS[i].pinned ? " pinned" : ROWS[i].boosted ? " learned" : "",
+                           std::string(ROWS[i].pinned ? " pinned" : ROWS[i].boosted ? " learned" : "") + (ROWS[i].tagMatched.empty() ? "" : " tag=" + searchQuoted(ROWS[i].tagMatched)),
                            ROWS[i].omarchy && ROWS[i].omarchy->power != 0 ? searchPowerTail(*ROWS[i].omarchy) : std::string{});
     for (const auto& OV : scrollOverviews())
         if (const auto* O = dynamic_cast<const COverview*>(OV.get()))

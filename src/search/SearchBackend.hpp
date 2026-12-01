@@ -73,6 +73,10 @@ std::string writePromptFile(const std::string& prompt);
 std::string withPromptFile(const std::string& command, const std::string& path);
 std::vector<SSearchItem> searchMenu(const std::string& query, size_t limit = 10);
 std::vector<SSearchItem> fileResults();
+// SEARCH TAGS: a tagged result found again by its id, as its own provider
+// would list it (none when it is gone).
+std::optional<SSearchItem> fileItemForPath(const std::string& path);
+std::optional<SSearchItem> menuItemForId(const std::string& id);
 bool fileSearchBusy();
 
 // EVERYTHING THE ROW BUILDER READS THAT IS NOT THE QUERY, as one number.

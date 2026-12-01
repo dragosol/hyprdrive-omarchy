@@ -48,11 +48,15 @@
 #                     learning -- pin > learned > default, the prefix rule, the
 #                     threshold and its decrement, 60-day expiry, the caps, the
 #                     file round trip, a damaged or newer file -- and the store
-#                     written 0600 through StoreFile.hpp (never via a symlink).
+#                     written 0600 through StoreFile.hpp (never via a symlink);
+#                     search tags (entry split, UTF-8/CJK cut, caps, match, hits,
+#                     the tag record, unknown records kept).
 #   overview_menu_model_test  OverviewMenuModel.hpp + OverlayMenu.hpp: the strip's
 #                     desktop menu and a search result's menu for each set of
 #                     facts, every strip action against a stub, Close All's
-#                     confirm, Move Windows to's list, and the keyboard's walk.
+#                     confirm, Move Windows to's list, and the keyboard's walk;
+#                     a window tile's menu and its actions (stub ITileOps); a
+#                     result's search-tag rows and what each asks.
 #   strip_cleanup_test  StripCleanupModel.hpp: the strip's Clean Up button --
 #                     when it shows, its place and glide, the bump under it,
 #                     and what a click removes through compactMoves.

@@ -205,6 +205,7 @@ KEY_META = [
     _k(PLUGIN + "search:browse_on_click", "bool", "search", False),
     _k(PLUGIN + "search:easter_egg", "bool", "search", False),
     _k(PLUGIN + "search:learn", "bool", "search", True),
+    _k(PLUGIN + "search:tags", "bool", "search", True),
     _k(PLUGIN + "search:show_apps", "bool", "search", True),
     _k(PLUGIN + "search:show_menu", "bool", "search", True),
     _k(PLUGIN + "search:show_files", "bool", "search", True),
@@ -1894,9 +1895,11 @@ def _sp_int(f):
 
 
 def search_prefs_read():
-    """{"pins": [...], "hidden": [...], "learned": [...], "foreign": bool}.
-    A line that does not parse is skipped; a newer version reads as foreign."""
-    out = {"pins": [], "hidden": [], "learned": [], "foreign": False}
+    """{"pins": [...], "hidden": [...], "learned": [...], "extra": [...], "foreign": bool}.
+    A line that does not parse is skipped; a newer version reads as foreign.
+    A record of another kind -- the plugin's search tags (`tag`), or one a
+    newer build writes -- is kept in "extra" as it is and written back."""
+    out = {"pins": [], "hidden": [], "learned": [], "extra": [], "foreign": False}
     try:
         text = SEARCH_PREFS.read_text(errors="replace")
     except OSError:
@@ -1931,6 +1934,8 @@ def search_prefs_read():
                 key = (_sp_normalise(q), i)
                 out["learned"] = [e for e in out["learned"] if (e["query"], e["id"]) != key]
                 out["learned"].append({"query": key[0], "id": i, "count": min(n, 50), "last": last})
+        elif f[0] not in ("pin", "hide", "learn") and len(f) >= 2 and re.fullmatch(r"[a-z_-]+", f[0]) and len(out["extra"]) < 5000:
+            out["extra"].append(line)
     return out
 
 
@@ -1942,6 +1947,7 @@ def search_prefs_write(prefs):
         lines.append("\t".join(["hide", str(int(h["at"])), _sp_escape(h["id"]), _sp_escape(h["label"])]))
     for e in prefs["learned"]:
         lines.append("\t".join(["learn", str(int(e["last"])), str(int(e["count"])), _sp_escape(e["query"]), _sp_escape(e["id"])]))
+    lines.extend(prefs.get("extra", []))
     STATE.mkdir(parents=True, exist_ok=True)
     replace_file(SEARCH_PREFS, "\n".join(lines) + "\n")
     os.chmod(SEARCH_PREFS, 0o600)  # private, whatever mode an older copy had

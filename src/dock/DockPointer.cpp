@@ -965,6 +965,21 @@ static void overlayReply(uint64_t serial, OverlayMenu::SReply reply) {
         closeMenu();
         return;
     }
+    // A text field in the rows' place: the Rename field's row, typing,
+    // input method and keys (menuHandleKey), its Enter answered here.
+    if (!reply.field.empty()) {
+        menuRowsReplaced(*g_menu);
+        g_menu->editing      = true;
+        g_menu->editText.clear();
+        g_menu->editFresh    = false;
+        g_menu->overlayField = std::move(reply.field);
+        g_menu->items.clear();
+        g_menu->key          = {};
+        CBox keep            = g_menu->rows.empty() ? CBox{} : g_menu->rows.front().box;
+        g_menu->rows         = {SRow{.kind = ERow::StackRenameField, .label = "\u2502", .box = keep, .glyph = reply.fieldGlyph, .hint = reply.fieldHint}};
+        TextInput::resetCompose();
+        return;
+    }
     if (!reply.swap)
         return;
     // In place, like Get Info's view: the rows the pointer is hit-tested
@@ -1312,11 +1327,17 @@ static void menuFilterSet(SMenu& M, std::string next) {
         g_pHyprRenderer->damageMonitor(MON);
 }
 
+// What an overlay menu's field holds at most, in bytes.
+static constexpr size_t OVERLAY_FIELD_MAX = 512;
+
 // The Rename field's text gets `text` (a key, or an input method's commit):
 // typing over the untouched name replaces it, as any rename field does.
 static void renameType(SMenu& M, const std::string& text) {
     if (M.editFresh)
         M.editText.clear();
+    // An overlay menu's field (Add Tag…) takes a line, not a document.
+    if (M.overlay && M.editText.size() + text.size() > OVERLAY_FIELD_MAX)
+        return;
     M.editText += text;
     M.editFresh          = false;
     M.rows.front().label = M.editText + "\u2502";
@@ -1328,10 +1349,12 @@ static void renameType(SMenu& M, const std::string& text) {
 // 1: the open menu's filter takes typing, 2: its Rename field does, 0: neither
 // (no menu, an overlay menu, the filter off).
 int menuTextField() {
-    if (!g_menu || g_menu->overlay)
+    if (!g_menu)
         return 0;
     if (g_menu->editing)
-        return 2;
+        return 2; // the Rename field, or an overlay menu's (Add Tag…)
+    if (g_menu->overlay)
+        return 0;
     return menuFilterOn() ? 1 : 0;
 }
 
@@ -1395,8 +1418,19 @@ bool menuHandleKey(uint32_t keycode) {
     if (!menuWantsKeyboard())
         return false;
     auto& M = *g_menu;
-    if (M.overlay)
+    if (M.overlay && !M.editing)
         return overlayHandleKey(keycode);
+    if (M.overlay && (keycode == 28 || keycode == 96)) { // ENTER, KP_ENTER: the field's text to its handler
+        const auto ACT    = M.act;
+        const auto SERIAL = M.serial;
+        const auto ACTION = M.overlayField + M.editText;
+        TextInput::resetCompose();
+        for (const auto& MON : State::monitorState()->monitors())
+            if (MON && MON->m_id == M.monitor)
+                g_pHyprRenderer->damageMonitor(MON);
+        overlayReply(SERIAL, ACT ? ACT(ACTION) : OverlayMenu::SReply{});
+        return true;
+    }
     if (!M.editing)
         return menuFilterOn() && menuFilterKey(M, keycode);
     if (keycode == 28) { // ENTER

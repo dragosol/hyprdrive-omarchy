@@ -10,6 +10,8 @@ XDG_STATE_HOME:
     is refused, untouched;
   - the summary `dump` hands the panel (labels, kinds, groups, the count);
   - escapes (tab, newline, backslash) survive both ways;
+  - the plugin's search tags, and a record of a kind neither knows, are kept
+    through every edit, as they were;
   - ROUND TRIP WITH THE PLUGIN'S OWN CODE: SearchPrefsModel.hpp, compiled here,
     parses what hdpanel wrote and writes it back byte for byte, and hdpanel
     parses what it wrote (skipped when no C++ compiler is installed).
@@ -48,6 +50,9 @@ FIXTURE = (
     "hide\t1800000003\tgroup:web\tWeb Search\n"
     "learn\t1800000004\t3\tterm\tapp:foot\n"
     "learn\t1800000005\t1\tcode\tapp:code\n"
+    "tag\t1800000006\tapp:foot\twork\n"
+    "tag\t1800000007\tfile:/home/u/x\t\u5de5\u4f5c\n"
+    "frobnicate\t1\ta newer build's record\n"
 )
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -85,6 +90,8 @@ with tempfile.TemporaryDirectory() as tmp:
     rc, _, _ = run("forget")
     check("forget: nothing learned left", rc == 0 and not any(l.startswith("learn") for l in lines()))
     check("forget: pins and hidden kept", any(l.startswith("pin") for l in lines()) and any(l.startswith("hide") for l in lines()))
+    check("unpin, unhide, forget: the search tags and a newer record kept as they were",
+          [l for l in lines() if l.startswith(("tag", "frob"))] == ["tag\t1800000006\tapp:foot\twork", "tag\t1800000007\tfile:/home/u/x\t\u5de5\u4f5c", "frobnicate\t1\ta newer build's record"])
 
     before = store.read_text()
     rc, _, err = run("unpin", "only-one-arg")

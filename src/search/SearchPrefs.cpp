@@ -179,6 +179,20 @@ namespace Hyprdrive::SearchPrefs {
     void forgetLearned() {
         edit({.kind = SOp::EKind::Forget});
     }
+    size_t addTags(const std::string& id, const std::string& entry) {
+        if (id.empty())
+            return 0;
+        size_t     added  = 0;
+        const auto BEFORE = tagsFor(store(), id).size();
+        for (const auto& T : parseTagEntry(entry))
+            edit({.kind = SOp::EKind::Tag, .id = id, .label = T});
+        added = tagsFor(store(), id).size() - BEFORE;
+        return added;
+    }
+    void removeTag(const std::string& id, const std::string& tag) {
+        if (!id.empty() && !tag.empty())
+            edit({.kind = SOp::EKind::Untag, .id = id, .label = tag});
+    }
 
     std::string path() {
         return filePath().string();
@@ -196,7 +210,7 @@ namespace Hyprdrive::SearchPrefs {
 
     std::string report() {
         const auto& S = store();
-        return std::format("searchprefs: {} pins {} hidden {} learned {}{} owed {} gen {}{}", path(), S.pins.size(), S.hidden.size(), S.learned.size(),
+        return std::format("searchprefs: {} pins {} hidden {} learned {} tags {}{} owed {} gen {}{}", path(), S.pins.size(), S.hidden.size(), S.learned.size(), S.tags.size(),
                            S.skipped ? std::format(" ({} lines skipped)", S.skipped) : std::string{}, live().owed.size(), live().generation,
                            S.foreign ? " (newer version: read-only)" : "");
     }
