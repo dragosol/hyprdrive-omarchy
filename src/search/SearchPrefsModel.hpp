@@ -46,9 +46,33 @@
 //   pin    <unix time> <query> <result id> <label>
 //   hide   <unix time> <result id or group:NAME> <label>
 //   learn  <last unix time> <count> <query> <result id>
+//   tag    <unix time> <result id> <tag>
 // A line that does not parse is skipped, so a damaged file loses only that
-// line. A file from a NEWER version is read for nothing and never written
-// over (`foreign`): the build that wrote it keeps it.
+// line. A line of a record kind this build does not know (a lower-case word,
+// then at least one tab-separated field) is kept as it is and written back (`extra`), so a newer build's
+// records survive this one's edits. A file from a NEWER version is read for
+// nothing and never written over (`foreign`): the build that wrote it keeps
+// it. The `tag` record is version 1 too: a build from before tags skips its
+// lines (pins, hidden and learned read as before) and, writing, drops them.
+//
+// SEARCH TAGS (owner, 2026-12-01: "add an option to add search tags to
+// results so I can search by the tag too"; search:tags). A result's tags are
+// words of the user's own; a query that matches one lists the result even
+// when its name does not match. A tag is compared FOLDED (TextFold.hpp, the
+// search's own fold: ASCII and accented Latin letters lower-cased, marks
+// dropped) and normalised as a query is. It applies to a typed query T
+// (at least MIN_TAG_QUERY bytes: one CJK character, two Latin letters) when
+//   the tag is T                         (exact, strongest),
+//   the tag starts with T                (prefix),
+//   every word of T starts a word of the tag (a word of it: "work" for
+//                                         "client work").
+// An entry typed into Add Tag is split at commas and white space (the
+// full-width comma, the ideographic comma and space too) into one tag each;
+// control characters go, each tag is cut to MAX_TAG_CODEPOINTS whole
+// codepoints, and one equal to a tag the result has (folded) is not added.
+// At most MAX_TAGS_PER_RESULT per result, MAX_TAGS in all (the oldest go).
+
+#include "TextFold.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -73,6 +97,11 @@ namespace Hyprdrive::SearchPrefs {
     inline constexpr size_t  MIN_PREFIX        = 2;
     inline constexpr std::string_view HEADER   = "hyprdrive-search";
     inline constexpr std::string_view GROUP    = "group:";
+    inline constexpr size_t  MAX_TAG_CODEPOINTS  = 32;
+    inline constexpr size_t  MAX_TAGS_PER_RESULT = 16;
+    inline constexpr size_t  MAX_TAGS            = 2000;
+    inline constexpr size_t  MIN_TAG_QUERY       = 2; // bytes of the folded query
+    inline constexpr size_t  MAX_EXTRA           = 1000; // unknown lines kept
 
     struct SPin {
         std::string query, id, label;
@@ -90,10 +119,17 @@ namespace Hyprdrive::SearchPrefs {
         int64_t     last  = 0;
         bool operator==(const SLearned&) const = default;
     };
+    struct STag {
+        std::string id, tag; // tag: as typed (cleaned), shown as it is
+        int64_t     at = 0;
+        bool operator==(const STag&) const = default;
+    };
     struct SStore {
         std::vector<SPin>     pins;
         std::vector<SHidden>  hidden;
         std::vector<SLearned> learned;
+        std::vector<STag>     tags;
+        std::vector<std::string> extra; // lines of record kinds this build does not know, kept
         bool                  foreign = false; // written by a newer version: never written over
         size_t                skipped = 0;     // lines that did not parse
         bool operator==(const SStore&) const = default;
@@ -114,6 +150,146 @@ namespace Hyprdrive::SearchPrefs {
             space = false;
             out += (U < 0x80) ? static_cast<char>(std::tolower(U)) : C;
         }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- tags
+
+    // What a tag (or a query, against tags) is compared as.
+    inline std::string tagKey(std::string_view t) {
+        return normalise(TextFold::fold(std::string(t)));
+    }
+
+    // One codepoint at `i` (advanced past it): its value, or -1 for a byte
+    // that starts no valid sequence (skipped by one).
+    inline long utf8Next(std::string_view s, size_t& i) {
+        const auto U = static_cast<unsigned char>(s[i]);
+        const size_t N = U < 0x80 ? 1 : (U & 0xE0) == 0xC0 ? 2 : (U & 0xF0) == 0xE0 ? 3 : (U & 0xF8) == 0xF0 ? 4 : 0;
+        if (N == 0 || i + N > s.size()) {
+            ++i;
+            return -1;
+        }
+        long cp = N == 1 ? U : N == 2 ? (U & 0x1F) : N == 3 ? (U & 0x0F) : (U & 0x07);
+        for (size_t k = 1; k < N; ++k) {
+            const auto C = static_cast<unsigned char>(s[i + k]);
+            if ((C & 0xC0) != 0x80) {
+                ++i;
+                return -1;
+            }
+            cp = (cp << 6) | (C & 0x3F);
+        }
+        // Overlong forms, surrogates and past U+10FFFF are not text.
+        if ((N == 2 && cp < 0x80) || (N == 3 && cp < 0x800) || (N == 4 && (cp < 0x10000 || cp > 0x10FFFF)) || (cp >= 0xD800 && cp <= 0xDFFF)) {
+            ++i;
+            return -1;
+        }
+        i += N;
+        return cp;
+    }
+
+    // What Add Tag's entry adds: one tag per comma- or space-separated word,
+    // cleaned and cut (the rules above); duplicates within it dropped.
+    inline std::vector<std::string> parseTagEntry(std::string_view entry) {
+        std::vector<std::string> out, keys;
+        std::string              cur;
+        size_t                   cps = 0;
+        const auto flush = [&] {
+            if (!cur.empty()) {
+                const auto K = tagKey(cur);
+                if (!K.empty() && std::ranges::find(keys, K) == keys.end()) {
+                    keys.push_back(K);
+                    out.push_back(cur);
+                }
+            }
+            cur.clear();
+            cps = 0;
+        };
+        for (size_t i = 0; i < entry.size();) {
+            const size_t AT = i;
+            const long   CP = utf8Next(entry, i);
+            if (CP < 0)
+                continue;
+            const bool SEP = CP == ',' || CP == ' ' || CP == '\t' || CP == '\n' || CP == '\r' || CP == '\f' || CP == '\v' || CP == 0xFF0C || CP == 0x3001 || CP == 0x3000 ||
+                CP == 0x00A0;
+            if (SEP) {
+                flush();
+                continue;
+            }
+            if (CP < 0x20 || CP == 0x7F || (CP >= 0x80 && CP < 0xA0))
+                continue; // control characters are no part of a tag
+            if (cps >= MAX_TAG_CODEPOINTS)
+                continue; // cut, at a whole codepoint
+            cur.append(entry.substr(AT, i - AT));
+            ++cps;
+        }
+        flush();
+        return out;
+    }
+
+    // How a tag answers a typed query (both as tagKey makes them): 0 not at
+    // all, 1 a word of it, 2 its start, 3 the whole tag.
+    inline int tagMatch(std::string_view query, std::string_view tag) {
+        if (query.size() < MIN_TAG_QUERY || tag.empty())
+            return 0;
+        if (tag == query)
+            return 3;
+        if (tag.starts_with(query))
+            return 2;
+        // Every word of the query starts a word of the tag.
+        const auto words = [](std::string_view t) {
+            std::vector<std::string_view> w;
+            size_t                        at = 0;
+            while (at < t.size()) {
+                const size_t SP = t.find(' ', at);
+                const auto   W  = t.substr(at, SP == std::string_view::npos ? std::string_view::npos : SP - at);
+                if (!W.empty())
+                    w.push_back(W);
+                if (SP == std::string_view::npos)
+                    break;
+                at = SP + 1;
+            }
+            return w;
+        };
+        const auto TW = words(tag), QW = words(query);
+        if (QW.empty() || TW.size() < 2)
+            return 0;
+        for (const auto Q : QW)
+            if (std::ranges::none_of(TW, [&](std::string_view T) { return T.starts_with(Q); }))
+                return 0;
+        return 1;
+    }
+
+    inline std::vector<std::string> tagsFor(const SStore& s, std::string_view id) {
+        std::vector<std::string> out;
+        for (const auto& T : s.tags)
+            if (T.id == id)
+                out.push_back(T.tag);
+        return out;
+    }
+
+    // The results a typed query finds by their tags: the best tag of each,
+    // strongest first (then the most recently tagged).
+    struct STagHit {
+        std::string id, tag;
+        int         strength = 0;
+        int64_t     at       = 0;
+    };
+    inline std::vector<STagHit> tagHits(const SStore& s, std::string_view typedQuery) {
+        std::vector<STagHit> out;
+        const auto           Q = tagKey(typedQuery);
+        if (Q.size() < MIN_TAG_QUERY)
+            return out;
+        for (const auto& T : s.tags) {
+            const int M = tagMatch(Q, tagKey(T.tag));
+            if (M == 0)
+                continue;
+            auto it = std::ranges::find_if(out, [&](const STagHit& h) { return h.id == T.id; });
+            if (it == out.end())
+                out.push_back({T.id, T.tag, M, T.at});
+            else if (M > it->strength || (M == it->strength && T.at > it->at))
+                *it = {T.id, T.tag, M, T.at};
+        }
+        std::stable_sort(out.begin(), out.end(), [](const STagHit& a, const STagHit& b) { return a.strength != b.strength ? a.strength > b.strength : a.at > b.at; });
         return out;
     }
 
@@ -236,6 +412,17 @@ namespace Hyprdrive::SearchPrefs {
                     out.hidden.push_back({std::move(*ID), std::move(*L), *AT});
                     ok = true;
                 }
+            } else if (F[0] == "tag" && F.size() == 4) {
+                const auto AT = parseInt(F[1]);
+                auto       ID = field(2), T = field(3);
+                if (AT && ID && T && !ID->empty()) {
+                    // As Add Tag would have made it: one clean tag, or nothing.
+                    const auto CLEAN = parseTagEntry(*T);
+                    if (CLEAN.size() == 1 && CLEAN.front() == *T) {
+                        out.tags.push_back({std::move(*ID), std::move(*T), *AT});
+                        ok = true;
+                    }
+                }
             } else if (F[0] == "learn" && F.size() == 5) {
                 const auto LAST = parseInt(F[1]), N = parseInt(F[2]);
                 auto       Q = field(3), ID = field(4);
@@ -243,6 +430,13 @@ namespace Hyprdrive::SearchPrefs {
                     out.learned.push_back({normalise(*Q), std::move(*ID), static_cast<int>(std::min<int64_t>(*N, LEARN_COUNT_CAP)), *LAST});
                     ok = true;
                 }
+            }
+            if (!ok && F.size() >= 2 && F[0] != "pin" && F[0] != "hide" && F[0] != "learn" && F[0] != "tag" && !F[0].empty() &&
+                std::ranges::all_of(F[0], [](char C) { return (C >= 'a' && C <= 'z') || C == '_' || C == '-'; })) {
+                // A record a newer build writes: kept for it.
+                if (out.extra.size() < MAX_EXTRA)
+                    out.extra.emplace_back(line);
+                ok = true;
             }
             if (!ok)
                 ++out.skipped;
@@ -260,6 +454,7 @@ namespace Hyprdrive::SearchPrefs {
         dedupe(out.pins, [](const SPin& p) { return p.query; });
         dedupe(out.hidden, [](const SHidden& h) { return h.id; });
         dedupe(out.learned, [](const SLearned& l) { return l.query + '\t' + l.id; });
+        dedupe(out.tags, [](const STag& t) { return t.id + '\t' + tagKey(t.tag); });
         return out;
     }
 
@@ -271,6 +466,10 @@ namespace Hyprdrive::SearchPrefs {
             out += "hide\t" + std::to_string(H.at) + "\t" + escapeField(H.id) + "\t" + escapeField(H.label) + "\n";
         for (const auto& L : s.learned)
             out += "learn\t" + std::to_string(L.last) + "\t" + std::to_string(L.count) + "\t" + escapeField(L.query) + "\t" + escapeField(L.id) + "\n";
+        for (const auto& T : s.tags)
+            out += "tag\t" + std::to_string(T.at) + "\t" + escapeField(T.id) + "\t" + escapeField(T.tag) + "\n";
+        for (const auto& E : s.extra)
+            out += E + "\n";
         return out;
     }
 
@@ -338,7 +537,7 @@ namespace Hyprdrive::SearchPrefs {
     // once, and again to the file's copy when it is written (a settings edit
     // made meanwhile is read back first and kept).
     struct SOp {
-        enum class EKind : uint8_t { Pin, Unpin, Hide, Unhide, Pick, Forget } kind = EKind::Pick;
+        enum class EKind : uint8_t { Pin, Unpin, Hide, Unhide, Pick, Forget, Tag, Untag } kind = EKind::Pick;
         std::string query, id, label;
         int64_t     now   = 0;
         bool        first = false; // Pick: the row was already first (Enter straight away)
@@ -401,7 +600,37 @@ namespace Hyprdrive::SearchPrefs {
                 prune(s, op.now);
                 return;
             }
+            // "Forget what search has learned" is the lessons only: pins,
+            // hidden results and tags stay.
             case K::Forget: s.learned.clear(); return;
+            // One tag (op.label, one parseTagEntry gives) on op.id.
+            case K::Tag: {
+                if (op.id.empty())
+                    return;
+                const auto CLEAN = parseTagEntry(op.label);
+                if (CLEAN.size() != 1)
+                    return;
+                const auto KEY = tagKey(CLEAN.front());
+                size_t     n   = 0;
+                for (const auto& T : s.tags)
+                    if (T.id == op.id) {
+                        if (tagKey(T.tag) == KEY)
+                            return; // it has it (any case)
+                        ++n;
+                    }
+                if (n >= MAX_TAGS_PER_RESULT)
+                    return;
+                s.tags.push_back({op.id, CLEAN.front(), op.now});
+                if (s.tags.size() > MAX_TAGS)
+                    s.tags.erase(s.tags.begin(), s.tags.begin() + static_cast<std::ptrdiff_t>(s.tags.size() - MAX_TAGS));
+                return;
+            }
+            // op.label's tag off op.id (any case); no label: every tag of it.
+            case K::Untag: {
+                const auto KEY = tagKey(op.label);
+                std::erase_if(s.tags, [&](const STag& t) { return t.id == op.id && (op.label.empty() || tagKey(t.tag) == KEY); });
+                return;
+            }
         }
     }
 

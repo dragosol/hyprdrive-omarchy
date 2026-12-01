@@ -450,6 +450,10 @@ namespace Hyprdrive::OverviewMenu {
         bool        inDock       = false;
         bool        canQuickLook = false;
         bool        canDefault   = false; // an agent that is not the default and could be
+        // SEARCH TAGS (search:tags on): the result can carry tags (an app, a
+        // file or folder, a menu entry: its id finds it again), and its tags.
+        bool                     taggable = false;
+        std::vector<std::string> tags;
     };
 
     inline constexpr const char* R_OPEN       = "res:open";
@@ -467,6 +471,11 @@ namespace Hyprdrive::OverviewMenu {
     inline constexpr const char* R_CLOSE_WIN  = "res:close-window";
     inline constexpr const char* R_MOVE_HERE  = "res:move-here";
     inline constexpr const char* R_DEFAULT    = "res:default-agent";
+    inline constexpr const char* R_TAG_ADD    = "res:tag-add";   // opens the field
+    inline constexpr const char* R_TAG_TEXT   = "res:tag-text:"; // the field's Enter: + what was typed
+    inline constexpr const char* R_UNTAG      = "res:untag:";    // + the tag
+    inline constexpr const char* R_TAG_LIST   = "res:tags";      // Remove a Tag ›
+    inline constexpr size_t      TAGS_INLINE  = 3; // up to this many Remove Tag rows in the menu itself; more go in Remove a Tag ›
 
     // A query as the menu quotes it: short enough for one row.
     inline std::string quoted(const std::string& q, size_t max = 24) {
@@ -544,6 +553,15 @@ namespace Hyprdrive::OverviewMenu {
         }
         if (!r.groupLabel.empty())
             prefs.push_back(row("Never Show " + r.groupLabel, R_HIDE_GROUP, Glyph::HIDE));
+        // Its search tags: Add Tag… and a way to take each off again.
+        if (r.taggable && !r.id.empty()) {
+            prefs.push_back(row("Add Tag…", R_TAG_ADD, Glyph::TAG));
+            if (r.tags.size() <= TAGS_INLINE)
+                for (const auto& T : r.tags)
+                    prefs.push_back(row("Remove Tag " + quoted(T), std::string(R_UNTAG) + T, Glyph::CLOSE));
+            else
+                prefs.push_back(row("Remove a Tag", R_TAG_LIST, Glyph::CLOSE, std::to_string(r.tags.size()) + " ›"));
+        }
         if (!prefs.empty()) {
             out.push_back(separator());
             out.insert(out.end(), std::make_move_iterator(prefs.begin()), std::make_move_iterator(prefs.end()));
@@ -554,5 +572,43 @@ namespace Hyprdrive::OverviewMenu {
             out.push_back(row("Copy Name", R_COPY_NAME, Glyph::COPY));
         }
         return out;
+    }
+
+    // "Remove a Tag ›": every tag of the result, in place, with a way back.
+    inline std::vector<OverlayMenu::SItem> tagListItems(const SResultFacts& r) {
+        using namespace OverlayMenu;
+        std::vector<SItem> out;
+        out.push_back(row("Back", A_BACK, Glyph::BACK));
+        out.push_back(separator());
+        for (const auto& T : r.tags)
+            out.push_back(row("Remove Tag " + quoted(T), std::string(R_UNTAG) + T, Glyph::CLOSE));
+        return out;
+    }
+
+    // What a result menu's tag action asks (the rest are COverview::runResultAction's).
+    struct STagAsk {
+        enum class EKind : uint8_t { None, Field, List, Back, Add, Remove } kind = EKind::None;
+        std::string text; // Add: the entry typed; Remove: the tag
+    };
+    inline STagAsk tagAsk(const std::string& action, const SResultFacts& r) {
+        using K = STagAsk::EKind;
+        if (!r.taggable || r.id.empty())
+            return {};
+        if (action == R_TAG_ADD)
+            return {K::Field, {}};
+        if (action == R_TAG_LIST)
+            return {K::List, {}};
+        if (action == A_BACK)
+            return {K::Back, {}};
+        if (action.starts_with(R_TAG_TEXT))
+            return {K::Add, action.substr(std::string_view(R_TAG_TEXT).size())};
+        if (action.starts_with(R_UNTAG)) {
+            const auto T = action.substr(std::string_view(R_UNTAG).size());
+            // Only a tag it has (the menu listed it).
+            for (const auto& H : r.tags)
+                if (H == T)
+                    return {K::Remove, T};
+        }
+        return {};
     }
 }

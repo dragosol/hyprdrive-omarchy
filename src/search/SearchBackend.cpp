@@ -1553,6 +1553,44 @@ std::vector<SSearchItem> searchMenu(const std::string& rawQuery, size_t limit) {
     return matches;
 }
 
+// A search tag's menu entry (SearchPrefsModel.hpp): the entry whose row id is
+// `id` (a link's is its target), built as a typed search builds it; none when
+// the menu has no such entry, or hides it.
+std::optional<SSearchItem> menuItemForId(const std::string& id) {
+    if (id.empty())
+        return std::nullopt;
+    reloadMenuIfNeeded();
+    std::lock_guard<std::mutex> lock(g_menuMutex);
+    const SRawMenuItem*         raw = nullptr;
+    if (const auto IT = g_menuItems.find(id); IT != g_menuItems.end() && IT->second.kind != "link")
+        raw = &IT->second;
+    else
+        for (const auto& [_, it] : g_menuItems)
+            if (it.kind == "link" && it.target == id) {
+                raw = &it;
+                break;
+            }
+    if (!raw || raw->id == "root" || (!raw->when.empty() && !evaluateWhen(raw->when)))
+        return std::nullopt;
+    SSearchItem item;
+    item.id       = raw->id;
+    item.name     = raw->label;
+    item.category = "Omarchy Menu";
+    applyMenuVisuals(item, *raw);
+    const std::string breadcrumb = parentPathFor(g_menuItems, raw->id);
+    if (raw->kind == "menu" || raw->kind == "link") {
+        item.kind        = EItemKind::Menu;
+        item.description = breadcrumb.empty() ? "Submenu" : breadcrumb + " (Submenu)";
+        if (raw->kind == "link" && !raw->target.empty())
+            item.id = raw->target;
+    } else {
+        item.kind          = EItemKind::Action;
+        item.description   = breadcrumb.empty() ? raw->description : breadcrumb;
+        item.actionCommand = raw->action;
+    }
+    return item;
+}
+
 // ============================================================================
 // Asynchronous File Search (`fd`)
 // ============================================================================
@@ -2007,6 +2045,30 @@ std::vector<SSearchItem> recentFiles() {
         }
     }
     return items;
+}
+
+// A search tag's file or folder (SearchPrefsModel.hpp), as the file search
+// would list it -- if it is still there.
+std::optional<SSearchItem> fileItemForPath(const std::string& path) {
+    std::error_code ec;
+    if (path.empty() || path.front() != '/' || !fs::exists(path, ec))
+        return std::nullopt;
+    // Split as the file search's own rows split fd's line (this line has no
+    // splitFoundPath): the name after the last '/', the folder before it.
+    const size_t      SLASH = path.find_last_of('/');
+    const std::string name  = path.substr(SLASH + 1);
+    const std::string dir   = path.substr(0, SLASH);
+    SSearchItem it;
+    it.kind          = EItemKind::File;
+    it.id            = "file:" + path;
+    it.name          = name.empty() ? path : name;
+    it.description   = dir;
+    it.filePath      = path;
+    it.category      = "Files & Folders";
+    it.actionCommand = path;
+    it.canQuickLook  = true;
+    categorizeFile(path, it);
+    return it;
 }
 
 // ============================================================================

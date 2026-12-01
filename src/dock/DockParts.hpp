@@ -1295,6 +1295,9 @@ struct SMenu {
     // Dock stacks A: Rename in Dock turns the menu into a one-line field.
     bool        editing = false;
     std::string editText;
+    // An overlay menu's field (OverlayMenu::SReply::field): the action Enter
+    // sends, with the text typed after it.
+    std::string overlayField;
     bool        editFresh = false; // the name is "selected": the first key replaces it
 
     // THE OVERVIEW'S MENUS (OverlayMenu.hpp; owner, 2026-11-26: "a context

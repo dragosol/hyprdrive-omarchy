@@ -4,6 +4,10 @@
 // rule both ways; the learning threshold, its decrement and reinforcement;
 // expiry after 60 days; the caps; the file round trip, escapes, a damaged
 // file (lines skipped, no crash), a newer version left alone, and 0600.
+// Search tags: the entry's split, clean-up and cut (UTF-8, CJK, emoji, broken
+// bytes), case- and accent-blind duplicates, the per-result and total caps,
+// the match (exact > prefix > a word), the hits' order, the tag record's round
+// trip, an unknown record kept, a file from before tags.
 #include "SearchPrefsModel.hpp"
 #include "StoreFile.hpp"
 
@@ -343,6 +347,113 @@ int main() {
         CHECK(!std::filesystem::exists(DIR + "/elsewhere"));
         umask(OLD);
         std::filesystem::remove_all(DIR);
+    }
+
+
+    // ------------------------------------------------------------ tags
+    {
+        using V = std::vector<std::string>;
+        // The entry: commas and white space split it, CJK separators too;
+        // control characters go; duplicates (any case, any accent) go.
+        CHECK(parseTagEntry("work") == V{"work"});
+        CHECK(parseTagEntry("  work ,  play  ") == (V{"work", "play"}));
+        CHECK(parseTagEntry("work play,,  ,") == (V{"work", "play"}));
+        CHECK(parseTagEntry("Work, work, WORK, wörk, worky") == (V{"Work", "worky"})); // wörk folds to work
+        CHECK(parseTagEntry("Café cafe CAFÉ") == V{"Café"}); // folded: one tag
+        CHECK(parseTagEntry("") .empty() && parseTagEntry(" , \t\n ").empty());
+        CHECK(parseTagEntry("a\tb\nc") == (V{"a", "b", "c"}));
+        CHECK(parseTagEntry("x\x01y\x7f") == V{"xy"});
+        CHECK(parseTagEntry("\"quoted\" it's") == (V{"\"quoted\"", "it's"}));
+        CHECK(parseTagEntry("工作，学习、游戏　音乐") == (V{"工作", "学习", "游戏", "音乐"}));
+        CHECK(parseTagEntry("🎉party 🎉") == (V{"🎉party", "🎉"}));
+        // Cut at MAX_TAG_CODEPOINTS whole codepoints, never mid-sequence.
+        const std::string LONG(200, 'a');
+        CHECK(parseTagEntry(LONG) == V{std::string(MAX_TAG_CODEPOINTS, 'a')});
+        std::string cjk;
+        for (int i = 0; i < 50; ++i)
+            cjk += "字";
+        const auto CUT = parseTagEntry(cjk);
+        CHECK(CUT.size() == 1 && CUT[0].size() == MAX_TAG_CODEPOINTS * 3);
+        // Broken UTF-8 bytes are dropped, never kept half.
+        CHECK(parseTagEntry(std::string("ab\xff\xfe" "cd\xe5\xad")) == V{"abcd"});
+        CHECK(parseTagEntry(std::string("\xc0\xaf" "x")) == V{"x"}); // overlong
+
+        // Matching: exact > prefix > a word of it; folded both ways.
+        CHECK(tagMatch("work", "work") == 3);
+        CHECK(tagMatch("wo", "work") == 2);
+        CHECK(tagMatch("w", "work") == 0); // one Latin letter: not enough
+        CHECK(tagMatch("工", "工作") == 2); // one CJK character is
+        CHECK(tagMatch("work", "client work") == 1);
+        CHECK(tagMatch("cl wo", "client work") == 1);
+        CHECK(tagMatch("cl xo", "client work") == 0);
+        CHECK(tagMatch("ork", "work") == 0); // not inside a word
+        CHECK(tagMatch("work stuff", "work") == 0);
+
+        // The store: Tag / Untag, any case, caps.
+        SStore st;
+        const auto tag = [&](const char* id, const std::string& t, int64_t at = T0) { apply(st, SOp{.kind = SOp::EKind::Tag, .id = id, .label = t, .now = at}); };
+        tag("app:a", "Work");
+        tag("app:a", "work"); // has it
+        tag("app:a", "WÖRK"); // folds to work: has it
+        tag("app:a", "Ärger");
+        tag("app:a", "");
+        tag("", "x");
+        tag("app:a", "two words"); // one tag per op: not one
+        CHECK(tagsFor(st, "app:a") == (V{"Work", "Ärger"}));
+        apply(st, SOp{.kind = SOp::EKind::Untag, .id = "app:a", .label = "WORK"});
+        CHECK(tagsFor(st, "app:a") == V{"Ärger"});
+        for (int i = 0; i < 200; ++i)
+            tag("file:/b", "t" + std::to_string(i), T0 + i);
+        CHECK(tagsFor(st, "file:/b").size() == MAX_TAGS_PER_RESULT);
+        apply(st, SOp{.kind = SOp::EKind::Untag, .id = "file:/b"});
+        CHECK(tagsFor(st, "file:/b").empty() && tagsFor(st, "app:a").size() == 1);
+        // Hiding, Forget and pins leave tags be.
+        apply(st, SOp{.kind = SOp::EKind::Hide, .id = "app:a", .label = "A", .now = T0});
+        apply(st, SOp{.kind = SOp::EKind::Forget});
+        CHECK(tagsFor(st, "app:a") == V{"Ärger"});
+        // The total cap drops the oldest.
+        SStore big;
+        for (size_t i = 0; i < MAX_TAGS + 5; ++i)
+            apply(big, SOp{.kind = SOp::EKind::Tag, .id = "file:/" + std::to_string(i), .label = "x", .now = T0 + static_cast<int64_t>(i)});
+        CHECK(big.tags.size() == MAX_TAGS && big.tags.front().id == "file:/5");
+
+        // Hits: the best tag of each result, strongest first.
+        SStore h;
+        apply(h, SOp{.kind = SOp::EKind::Tag, .id = "app:x", .label = "workshop", .now = T0});
+        apply(h, SOp{.kind = SOp::EKind::Tag, .id = "app:y", .label = "work", .now = T0});
+        apply(h, SOp{.kind = SOp::EKind::Tag, .id = "app:z", .label = "client-work", .now = T0});
+        apply(h, SOp{.kind = SOp::EKind::Tag, .id = "app:x", .label = "Wörk", .now = T0 + 1}); // folds to work: x's best is exact
+        auto H = tagHits(h, "  WORK ");
+        CHECK(H.size() == 2 && H[0].id == "app:x" && H[0].tag == "Wörk" && H[0].strength == 3 && H[1].id == "app:y");
+        H = tagHits(h, "wor");
+        CHECK(H.size() == 2);
+        CHECK(tagHits(h, "w").empty());
+        CHECK(tagHits(h, "").empty());
+
+        // The file: round trip, escapes, a damaged tag line skipped, a
+        // newer build's unknown record kept as it is.
+        SStore f;
+        apply(f, SOp{.kind = SOp::EKind::Pin, .query = "fi", .id = "app:a", .label = "A", .now = T0});
+        apply(f, SOp{.kind = SOp::EKind::Tag, .id = "file:/a\tb", .label = "\"q\"", .now = T0});
+        apply(f, SOp{.kind = SOp::EKind::Tag, .id = "app:a", .label = "工作", .now = T0});
+        const auto TEXT = serialize(f);
+        auto       back = parse(TEXT);
+        CHECK(back == f);
+        CHECK(TEXT.find("tag\t1800000000\tfile:/a\\tb\t\"q\"\n") != std::string::npos);
+        auto mixed = parse(std::string(HEADER) + " 1\npin\t1\tfi\tapp:a\tA\ntag\t1\tapp:a\twork\ntag\t1\tapp:a\ttwo words\ntag\tx\tapp:a\tw\n"
+                                                 "frobnicate\t9\twhatever\tthere\nNOT a record\n");
+        CHECK(mixed.pins.size() == 1 && mixed.tags.size() == 1 && mixed.skipped == 3);
+        CHECK(mixed.extra == V{"frobnicate\t9\twhatever\tthere"});
+        CHECK(serialize(mixed).find("\nfrobnicate\t9\twhatever\tthere\n") != std::string::npos);
+        // A file from before tags reads as it always did.
+        auto old = parse(std::string(HEADER) + " 1\npin\t1\tfi\tapp:a\tA\nhide\t1\tapp:b\tB\nlearn\t1\t2\tfo\tapp:c\n");
+        CHECK(old.pins.size() == 1 && old.hidden.size() == 1 && old.learned.size() == 1 && old.tags.empty() && old.skipped == 0);
+        // ...and what a build from before tags makes of a file with them: the
+        // tag lines skipped, every pin, hidden and learned kept (its parse
+        // knew no `tag`, so it counted them as damaged lines).
+        SStore pre = parse(TEXT);
+        pre.tags.clear();
+        CHECK(pre.pins == f.pins && pre.hidden == f.hidden && pre.learned == f.learned);
     }
 
     std::printf("search_prefs_test: %d checks, %d failed\n", g_checks, g_failed);

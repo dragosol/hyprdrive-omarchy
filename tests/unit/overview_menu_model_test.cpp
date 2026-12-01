@@ -429,6 +429,51 @@ int main() {
         CHECK(OverlayMenu::step(tileItems(B), {}, OverlayMenu::EStep::Down) == (OverlayMenu::STarget{1, -1}));
     }
 
+
+    // ------------------------------------------------ a result's search tags
+    {
+        SResultFacts r;
+        r.kind     = EResult::App;
+        r.name     = "Firefox";
+        r.id       = "app:firefox";
+        r.query    = "fi";
+        r.dockable = true;
+        CHECK(byAction(resultItems(r), R_TAG_ADD) == nullptr); // not taggable (search:tags off, or a kind without a stable id)
+        r.taggable = true;
+        CHECK(byAction(resultItems(r), R_TAG_ADD) && byAction(resultItems(r), R_TAG_ADD)->label == "Add Tag…");
+        r.tags = {"work", "web"};
+        auto I = resultItems(r);
+        CHECK(byAction(I, std::string(R_UNTAG) + "work") && byAction(I, std::string(R_UNTAG) + "work")->label == "Remove Tag “work”");
+        CHECK(byAction(I, std::string(R_UNTAG) + "web"));
+        CHECK(byAction(I, R_TAG_LIST) == nullptr);
+        // In the "how search treats it" group, before Copy Name.
+        CHECK(shape(I) == "Open | - | Add to Dock | - | Suggest First for “fi” | Never Show This | Add Tag… | Remove Tag “work” | Remove Tag “web” | - | Copy Name");
+        r.tags = {"a", "b", "c", "d", "e"};
+        I      = resultItems(r);
+        CHECK(byAction(I, R_TAG_LIST) && byAction(I, R_TAG_LIST)->hint == "5 ›" && byAction(I, std::string(R_UNTAG) + "a") == nullptr);
+        CHECK(shape(tagListItems(r)) == "Back | - | Remove Tag “a” | Remove Tag “b” | Remove Tag “c” | Remove Tag “d” | Remove Tag “e”");
+        // A long tag is quoted short; the action keeps it whole.
+        r.tags = {"abcdefghijklmnopqrstuvwxyz0123456"};
+        I      = resultItems(r);
+        CHECK(byAction(I, std::string(R_UNTAG) + r.tags[0]) && byAction(I, std::string(R_UNTAG) + r.tags[0])->label == "Remove Tag “abcdefghijklmnopqrstuvwx…”");
+
+        // What each tag action asks.
+        r.tags = {"work", "a b"};
+        using K = STagAsk::EKind;
+        CHECK(tagAsk(R_TAG_ADD, r).kind == K::Field);
+        CHECK(tagAsk(R_TAG_LIST, r).kind == K::List);
+        CHECK(tagAsk(A_BACK, r).kind == K::Back);
+        CHECK(tagAsk(std::string(R_TAG_TEXT) + "x, y", r).kind == K::Add && tagAsk(std::string(R_TAG_TEXT) + "x, y", r).text == "x, y");
+        CHECK(tagAsk(std::string(R_UNTAG) + "work", r).kind == K::Remove && tagAsk(std::string(R_UNTAG) + "work", r).text == "work");
+        CHECK(tagAsk(std::string(R_UNTAG) + "nope", r).kind == K::None); // only a tag it has
+        CHECK(tagAsk(R_OPEN, r).kind == K::None);
+        r.taggable = false;
+        CHECK(tagAsk(R_TAG_ADD, r).kind == K::None);
+        // The field the reply asks for.
+        const auto F = OverlayMenu::askText(R_TAG_TEXT, "hint", Glyph::TAG);
+        CHECK(F.stay && !F.swap && F.field == R_TAG_TEXT && F.fieldHint == "hint");
+    }
+
     std::printf("overview_menu_model_test: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

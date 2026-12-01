@@ -58,6 +58,11 @@ OM::SResultFacts COverview::resultFacts(int index) const {
     const auto GROUP = overviewRowPrefGroup(ROW);
     r.groupLabel     = overviewPrefGroupLabel(GROUP);
     r.pinned         = ROW.pinned || Hyprdrive::SearchPrefs::pinnedFor(Hyprdrive::SearchPrefs::store(), r.query, r.id);
+    // Search tags: on a result its id finds again (SearchRows.hpp's
+    // overviewAddTagRows) -- an app, a file or folder, a menu entry.
+    r.taggable = Hyprdrive::Config::getSearchTags() && (r.id.starts_with("app:") || r.id.starts_with("file:") || r.id.starts_with("menu:"));
+    if (r.taggable)
+        r.tags = Hyprdrive::SearchPrefs::tagsFor(Hyprdrive::SearchPrefs::store(), r.id);
     if (ROW.app) {
         r.kind = OM::EResult::App;
         if (const auto W = overviewWindowForApp(*ROW.app)) {
@@ -142,6 +147,27 @@ Hyprdrive::OverlayMenu::SReply COverview::runResultAction(const std::string& act
             }
     };
     const std::string PATH = ROW && ROW->omarchy ? ROW->omarchy->filePath : std::string{};
+
+    // SEARCH TAGS: Add Tag… asks in the menu's place (the dock's Rename
+    // field), its Enter adds; Remove Tag takes one off. The result stays the
+    // selection, wherever the tag moved it.
+    switch (const auto ASK = OM::tagAsk(action, facts); ASK.kind) {
+        using K = OM::STagAsk::EKind;
+        case K::Field: return Hyprdrive::OverlayMenu::askText(OM::R_TAG_TEXT, "type tags \u00b7 \u21b5 add", OM::Glyph::TAG);
+        case K::List: return Hyprdrive::OverlayMenu::stayWith(OM::tagListItems(facts));
+        case K::Back: return Hyprdrive::OverlayMenu::stayWith(OM::resultItems(facts));
+        case K::Add:
+            Hyprdrive::SearchPrefs::addTags(facts.id, ASK.text);
+            selectId(facts.id);
+            refresh();
+            return {};
+        case K::Remove:
+            Hyprdrive::SearchPrefs::removeTag(facts.id, ASK.text);
+            selectId(facts.id);
+            refresh();
+            return {};
+        case K::None: break;
+    }
 
     if (action == OM::R_OPEN)
         runAndClose(false);

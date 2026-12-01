@@ -91,6 +91,14 @@ your Omarchy theme instead of shipping one of its own.
   first for that, and for what you type on from it, with a pin on its row --
   **Never Show This**, Never Show a whole kind of suggestion (AI agents, the
   calculator, Define and Translate, web search), and Copy Name.
+- **Search tags** (`search:tags`, on by default): a result's right-click menu
+  has **Add Tag…** -- type one or more words (commas or spaces between them),
+  Enter -- and typing a tag later lists that result even when its name does
+  not match, a little below the results whose names start with what you
+  typed, with "tag: work" beside it. **Remove Tag** rows take them off again.
+  Tags work for apps, files and folders, and the system menu's entries; they
+  live with the pins in `~/.local/state/hyprdrive/search`. Off, the tags are
+  kept but unused.
 - **Search learns** (`search:learn`, on by default): run a result that was
   not first for what you typed, twice, and it comes first for that. A pin
   beats what was learned; Never Show beats both. Unused for 60 days, a lesson

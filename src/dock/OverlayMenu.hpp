@@ -56,12 +56,21 @@ namespace Hyprdrive::OverlayMenu {
         bool               stay = false; // keep the menu up (a confirm, a submenu)
         bool               swap = false; // ...showing `rows` instead (in place, where it is)
         std::vector<SItem> rows;
+        // ...or one text field in their place (Add Tag…), the dock's Rename
+        // field: typing (and an input method) goes into it, Enter sends
+        // `field` + the text typed to the handler, Escape closes the menu.
+        std::string        field;
+        std::string        fieldHint;  // dim, at the right ("↵ add")
+        std::string        fieldGlyph;
     };
     inline SReply close() {
         return {};
     }
     inline SReply stayWith(std::vector<SItem> rows) {
         return SReply{.stay = true, .swap = true, .rows = std::move(rows)};
+    }
+    inline SReply askText(std::string action, std::string hint, std::string glyph = {}) {
+        return SReply{.stay = true, .field = std::move(action), .fieldHint = std::move(hint), .fieldGlyph = std::move(glyph)};
     }
 
     // The keyboard's walk over a menu: the targets, in order -- every enabled

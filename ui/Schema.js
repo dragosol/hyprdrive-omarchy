@@ -442,6 +442,8 @@ var sections = [
       { title: "What comes first", rows: [
         { type: "toggle", key: P + "search:learn", label: "Learn from what I pick",
           desc: "Pick a result that wasn't first for what you typed, twice, and it comes first for that from then on. Unused for 60 days, it is forgotten." },
+        { type: "toggle", key: P + "search:tags", label: "Search tags",
+          desc: "Right-click a result and pick Add Tag… to give it words of your own; typing one lists that result even when its name does not match. Off, the tags are kept but unused." },
         { type: "searchlist", list: "pins", label: "Suggested first",
           desc: "Results you chose Suggest First for in their right-click menu, and what you typed then. Each comes first for that, and for what you type on from it.",
           empty: "Nothing yet. Right-click a result and pick Suggest First." },
