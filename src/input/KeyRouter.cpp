@@ -96,6 +96,11 @@ static Hyprdrive::Ime::EField imeField() {
             case 2: return EField::DockRename;
             default: break;
         }
+        // One of the overview's menus with no field of its own: it is modal,
+        // and typing is the menu's -- an input method must not compose into
+        // the search under it.
+        if (Hyprdrive::Dock::overlayMenuOpen())
+            return EField::None;
     }
     if (Hyprdrive::Stacks::keyboardActive() && Hyprdrive::Stacks::typing())
         return EField::Stack;

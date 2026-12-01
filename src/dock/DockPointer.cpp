@@ -891,6 +891,10 @@ bool overlayMenuOpen() {
     return g_menu && g_menu->overlay;
 }
 
+uint64_t overlayMenuSerial() {
+    return g_menu && g_menu->overlay ? g_menu->serial : 0;
+}
+
 // A handler's reply, carried out on the menu it answered for -- if that is
 // still the open one: a handler may close the overview (Open), and the
 // overview's teardown closes the menu with it.

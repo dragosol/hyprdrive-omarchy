@@ -365,6 +365,9 @@ void closeMenu();
 bool openOverlayMenu(PHLMONITOR monitor, const CBox& anchor, std::vector<OverlayMenu::SItem> items, std::function<OverlayMenu::SReply(const std::string&)> act,
                      bool byKey);
 bool overlayMenuOpen();
+// The open overlay menu's serial (each openOverlayMenu a new one), 0 when none
+// is up: what an opener keeps to know its own menu is still the one open.
+uint64_t overlayMenuSerial();
 void renderOverlayMenu(PHLMONITOR monitor);
 bool overlayMenuAnimating(PHLMONITOR monitor);
 // The favourites (the dock's pinned apps), for a search result's Add to Dock.
