@@ -253,6 +253,26 @@ class COverview : public IOverview {
     void                                  holdResultMenuRow();
     // A result's menu is up (the hold is live).
     bool                                  resultMenuHeld() const;
+    // A WINDOW TILE'S MENU (OverviewTileMenu.cpp; owner, 2026-12-01: "add
+    // context menus with useful options to the window tiles below the
+    // workspace strip in overview"; overview:tile_menu). Opened on the
+    // release of a right press on a tile that did not drag (a right drag
+    // still resizes), or by the Menu key / Shift+F10 on the selected tile;
+    // `anchor` is what it hangs off (monitor-local render px). While it is up
+    // its tile keeps the hover (updateTileHover), as a result's row keeps the
+    // selection.
+    struct STileOps;
+    struct STileMenuHold {
+        uint64_t     serial = 0;
+        PHLWINDOWREF window;
+    };
+    STileMenuHold                         tileMenuHold;
+    Hyprdrive::OverviewMenu::STileFacts   tileFacts(const PHLWINDOW& window) const;
+    bool                                  openTileMenu(const PHLWINDOW& window, const CBox& anchor, bool byKey);
+    // The tile whose menu is the one up (null: none).
+    PHLWINDOW                             tileMenuWindow() const;
+    // Each frame: a tile's menu whose window went (closed by its app) closes.
+    void                                  holdTileMenu();
     void superChanged();
     struct SDeskDrag {
         bool                                   pressed = false, live = false;

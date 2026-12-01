@@ -92,6 +92,8 @@ var sections = [
           desc: "A ripple runs out from the corner across the screen, bending what is under it like water." }
       ]},
       { title: "Rearranging", rows: [
+        { type: "toggle", key: P + "overview:tile_menu", label: "Window menus",
+          desc: "Right-click a window in the overview, or press the Menu key on the selected one, for Go to Window, Move to Desktop, Move to Scratchpad, Fullscreen, Float or Tile, Minimize, Get Info and Close. A right drag still resizes it." },
         { type: "toggle", key: P + "drag:hold_to_swap", label: "Hold to swap",
           desc: "Drag a window over another one, in the grid or the desktop strip, and hold it there. Both dim and Swap appears: let go and they trade places." },
         { type: "slider", key: P + "drag:hold_to_swap_ms", label: "Hold time", min: 500, max: 4000, step: 100, unit: "ms", when: "swapOn",

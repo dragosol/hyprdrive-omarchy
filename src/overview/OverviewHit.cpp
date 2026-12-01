@@ -182,6 +182,14 @@ void COverview::updateTileHover() {
     // conditional on the hover signature moving, and this can fire on a motion
     // over empty space where nothing else changes at all -- the arrow-selected
     // tile's ring would then stay on screen until something else repainted.
+    // A tile's menu is up: its tile keeps the hover (and the keyboard's ring,
+    // when the keys opened it) until the menu goes, whatever the pointer
+    // crosses on its way to the menu.
+    if (const auto HELD = tileMenuWindow()) {
+        if (!S.nav.keyboardTile)
+            TileChrome::setHovered(HELD);
+        return;
+    }
     if (S.nav.keyboardTile) {
         S.nav.keyboardTile = false;
         damage();

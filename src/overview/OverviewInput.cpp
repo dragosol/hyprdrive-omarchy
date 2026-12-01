@@ -633,10 +633,28 @@ void COverview::onMouseButton(IPointer::SButtonEvent event, Event::SCallbackInfo
                 return;
             }
 
-            resize.pointerDown = false;
+            const auto PRESSED_ON = resize.pendingWindow.lock();
+            resize.pointerDown    = false;
             resize.pendingWindow.reset();
 
-            shouldRunDefaultClickAction(event.button);
+            // A right CLICK on a tile -- pressed and released without the
+            // drag that resizes it -- opens the tile's menu
+            // (overview:tile_menu; OverviewTileMenu.cpp). A submap's own bind for the button
+            // runs instead when it has one (shouldRunDefaultClickAction's
+            // dispatch, kept as it was).
+            bool submapRan = false;
+            if (submapMouseClickPending && submapMouseClickButton == event.button) {
+                clearSubmapMouseClickPending();
+                submapRan = dispatchSubmapMouseClick(event.button);
+            }
+            if (!submapRan && PRESSED_ON && Hyprdrive::Config::getOverviewTileMenu() && windowAtOverviewCursor() == PRESSED_ON) {
+                // It hangs off the point clicked: a tile is a large thing, and
+                // off its edge the menu came up half a screen from the pointer.
+                if (openTileMenu(PRESSED_ON, CBox{lastMousePosLocal.x, lastMousePosLocal.y, 1, 1}, false)) {
+                    damage();
+                    requestInputFrame();
+                }
+            }
             return;
         }
 

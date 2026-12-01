@@ -111,6 +111,7 @@ void COverview::renderSearch(PHLMONITOR monitor, float renderScale) {
                                                  [&] { return overviewMainGridWindows(m_search, monitor->m_activeWorkspace, monitor).size(); });
     // A result's open menu keeps its row the selection, wherever it is now.
     holdResultMenuRow();
+    holdTileMenu();
     const bool   QUERIED     = FRAME.queried;
     const bool   EMPTYRESULT = FRAME.emptyResult;
     const auto&  RESULTS     = FRAME.results;

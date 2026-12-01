@@ -809,6 +809,66 @@ bool openWindowMenu(PHLMONITOR monitor, const Vector2D& point) {
     return true;
 }
 
+// A window's app as the dock knows it: the dock's own item when it shows one
+// (its desktop id, its scratchpad), else one made from the window's class --
+// as openWindowMenu makes the hover pane's.
+static SItem itemForWindow(const PHLMONITOR& monitor, const PHLWINDOW& window) {
+    const auto CLASS = Hyprdrive::AppIdentity::groupKey(window);
+    for (const auto& I : layout(monitor).items)
+        if (I.wmClass == CLASS && I.uri.empty() && !I.stack)
+            return I;
+    SItem item;
+    item.wmClass   = CLASS;
+    item.desktopId = AppSearch::idForClass(CLASS);
+    return item;
+}
+
+bool runWindowAction(PHLMONITOR monitor, const PHLWINDOW& window, EWindowAction action) {
+    if (!monitor || !window || !window->m_isMapped)
+        return false;
+    SRow row;
+    row.window    = window;
+    row.oneWindow = true;
+    switch (action) {
+        case EWindowAction::Go: row.kind = ERow::Window; break;
+        case EWindowAction::MoveEmptyWorkspace: row.kind = ERow::MoveEmptyWorkspace; break;
+        case EWindowAction::MoveScratchpad: row.kind = ERow::MoveScratchpad; break;
+        case EWindowAction::Fullscreen: row.kind = ERow::Fullscreen; break;
+        case EWindowAction::Minimize: row.kind = ERow::MinimizeAll; break;
+        case EWindowAction::Show: row.kind = ERow::RestoreAll; break;
+        case EWindowAction::Close: row.kind = ERow::CloseWindow; break;
+    }
+    activateRow(monitor, itemForWindow(monitor, window), row);
+    return true;
+}
+
+bool windowHasInfo(const PHLWINDOW& window) {
+    return window && !AppSearch::idForClass(Hyprdrive::AppIdentity::groupKey(window)).empty();
+}
+
+bool windowNeverScratchpad(const PHLWINDOW& window) {
+    return window && neverMovesToScratchpad(AppSearch::idForClass(Hyprdrive::AppIdentity::groupKey(window)));
+}
+
+// Get Info off an overview tile's menu: the dock menu in its Get Info view (the
+// same rows, checks and package lookup), hanging off the tile. Its Back is the
+// dock's: the app's own menu.
+bool openWindowInfo(PHLMONITOR monitor, const CBox& anchor, const PHLWINDOW& window) {
+    if (!monitor || !window || !windowHasInfo(window))
+        return false;
+    const auto ITEM = itemForWindow(monitor, window);
+    closeMenu();
+    g_menuGhost.reset();
+    const CBox ANCHOR{anchor.x, anchor.y, std::max(1.0, anchor.width), std::max(1.0, anchor.height)};
+    g_menu = SMenu{.monitor = monitor->m_id, .item = ITEM, .anchor = ANCHOR, .box = {}, .rows = infoRows(ITEM)};
+    g_menu->infoView = true;
+    g_menu->infoGen  = AppInfo::generation();
+    g_menu->openedAt = Time::steadyNow();
+    armInfoPoll();
+    g_pHyprRenderer->damageMonitor(monitor);
+    return true;
+}
+
 // A window closed. Its own menu goes with it; an app menu listing it drops
 // its row at the next draw (the window is unmapped by then).
 void onWindowClose(const PHLWINDOW& window) {

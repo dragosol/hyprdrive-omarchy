@@ -93,6 +93,36 @@ struct SStub final : IStripOps {
     }
 };
 
+
+struct STileStub final : ITileOps {
+    std::vector<std::string> calls;
+    bool rec(std::string c) {
+        calls.push_back(std::move(c));
+        return true;
+    }
+    bool goTo() override { return rec("go"); }
+    bool moveTo(long long d) override { return rec("to " + std::to_string(d)); }
+    bool moveToNew() override { return rec("to new"); }
+    bool scratchpad() override { return rec("scratchpad"); }
+    bool fullscreen() override { return rec("fullscreen"); }
+    bool toggleFloat() override { return rec("float"); }
+    bool minimize() override { return rec("minimize"); }
+    bool show() override { return rec("show"); }
+    bool info() override { return rec("info"); }
+    bool close() override { return rec("close"); }
+};
+
+static STileFacts tile() {
+    STileFacts t;
+    t.valid   = true;
+    t.title   = "notes.txt - Editor";
+    t.where   = "Desktop 2";
+    t.desktop = 2;
+    t.info    = true;
+    t.others  = {{1, "Desktop 1", 2}, {3, "Desktop 3", 0}};
+    return t;
+}
+
 static SDeskFacts middle() {
     SDeskFacts d;
     d.label               = "Desktop 2";
@@ -330,6 +360,73 @@ int main() {
         at = OverlayMenu::step(I2, at, EStep::Down);
         CHECK(at == (STarget{4, -1})); // past the greyed New Desktop After This, to Move Windows to
         CHECK(OverlayMenu::step(std::vector<SItem>{OverlayMenu::header("x")}, {}, EStep::Down) == STarget{});
+    }
+
+
+    // ------------------------------------------------- a window tile's menu
+    {
+        auto T = tile();
+        CHECK(shape(tileItems(T)) ==
+              "#notes.txt - Editor | Go to Window | - | Move to Desktop | Move to Scratchpad | - | Fullscreen | Float | Minimize | - | Get Info | - | Close Window");
+        CHECK(tileItems(T)[0].hint == "Desktop 2");
+        CHECK(byAction(tileItems(T), T_GO)->hint == "↵");
+        CHECK(byAction(tileItems(T), T_MOVE_MENU)->hint == "›");
+        // What it is now decides the words: the dock's.
+        T.fullscreen = true;
+        T.floating   = true;
+        CHECK(byAction(tileItems(T), T_FULLSCREEN)->label == "Exit Fullscreen");
+        CHECK(byAction(tileItems(T), T_FLOAT)->label == "Tile");
+        // Minimized: Show, no size or float rows; a scratchpad's: no Move to
+        // Scratchpad and no Fullscreen; an app with no desktop id: no Get Info.
+        auto M      = tile();
+        M.minimized = true;
+        M.where     = "Minimized";
+        CHECK(shape(tileItems(M)) == "#notes.txt - Editor | Go to Window | - | Move to Desktop | Move to Scratchpad | - | Show | - | Get Info | - | Close Window");
+        auto P       = tile();
+        P.scratchpad = true;
+        P.info       = false;
+        CHECK(shape(tileItems(P)) == "#notes.txt - Editor | Go to Window | - | Move to Desktop | - | Float | Minimize | - | Close Window");
+        // Never Move to Scratchpad: greyed, and the action refused even if asked.
+        auto N            = tile();
+        N.neverScratchpad = true;
+        CHECK(byAction(tileItems(N), T_SCRATCHPAD)->disabled);
+        STileStub ns;
+        runTile(T_SCRATCHPAD, N, ns);
+        CHECK(ns.calls.empty());
+        CHECK(tileItems(STileFacts{}).empty());
+
+        // Every action asks for its own thing, and only when it applies.
+        STileStub st;
+        const auto B = tile();
+        for (const char* A : {T_GO, T_SCRATCHPAD, T_FULLSCREEN, T_FLOAT, T_MINIMIZE, T_INFO, T_CLOSE, T_MOVE_NEW})
+            CHECK(!runTile(A, B, st).stay);
+        CHECK(st.calls == (std::vector<std::string>{"go", "scratchpad", "fullscreen", "float", "minimize", "info", "close", "to new"}));
+        st.calls.clear();
+        runTile(T_SHOW, B, st); // not minimized: nothing to show
+        runTile(T_MINIMIZE, M, st); // minimized already
+        runTile(T_FULLSCREEN, M, st);
+        runTile(T_INFO, P, st);
+        runTile(T_SCRATCHPAD, P, st);
+        CHECK(st.calls.empty());
+        runTile(T_SHOW, M, st);
+        CHECK(st.calls == std::vector<std::string>{"show"});
+
+        // Move to Desktop: in place, the other desktops and a new one, Back.
+        st.calls.clear();
+        const auto R = runTile(T_MOVE_MENU, B, st);
+        CHECK(R.stay && R.swap);
+        CHECK(shape(R.rows) == "Back | - | Desktop 1 | Desktop 3 | New Desktop");
+        CHECK(R.rows[2].hint == "2 windows" && R.rows[3].hint == "empty");
+        CHECK(shape(runTile(A_BACK, B, st).rows) == shape(tileItems(B)));
+        runTile(std::string(T_MOVE_TO) + "3", B, st);
+        runTile(std::string(T_MOVE_TO) + "2", B, st);   // its own desktop: not offered
+        runTile(std::string(T_MOVE_TO) + "3x", B, st);  // junk
+        runTile(std::string(T_MOVE_TO) + "", B, st);
+        runTile(std::string(T_MOVE_TO) + "99999999999999999999999", B, st);
+        CHECK(st.calls == std::vector<std::string>{"to 3"});
+        CHECK(runTile(T_GO, STileFacts{}, st).rows.empty() && st.calls.size() == 1); // a gone window: nothing
+        // The keyboard lands on Go to Window first (the header is not a stop).
+        CHECK(OverlayMenu::step(tileItems(B), {}, OverlayMenu::EStep::Down) == (OverlayMenu::STarget{1, -1}));
     }
 
     std::printf("overview_menu_model_test: %d checks, %d failed\n", g_checks, g_failed);

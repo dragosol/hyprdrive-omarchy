@@ -278,6 +278,14 @@ bool COverview::openMenuFromKey() {
     if (S.nav.zone == EOverviewNavZone::Desktop && viewportCurrentWorkspace < images.size()) {
         return openStripMenu(viewportCurrentWorkspace, true);
     }
+    // The selected tile (the arrows', or the one under the pointer): its
+    // menu, centred under the tile (OverviewTileMenu.cpp).
+    if (S.nav.zone == EOverviewNavZone::Tile && Hyprdrive::Config::getOverviewTileMenu())
+        if (const auto W = actionTile()) {
+            const CBox BOX = tileBox(W);
+            if (!BOX.empty())
+                return openTileMenu(W, BOX, true);
+        }
     return false;
 }
 

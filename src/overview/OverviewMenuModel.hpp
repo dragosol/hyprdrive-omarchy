@@ -43,6 +43,15 @@ namespace Hyprdrive::OverviewMenu {
         inline constexpr const char* CHECK   = ""; // check
         inline constexpr const char* AGENT   = ""; // terminal
         inline constexpr const char* BACK    = ""; // chevron-left
+        inline constexpr const char* STASH   = "\uf187"; // archive: the scratchpad's box (the dock's MenuGlyph::STASH)
+        inline constexpr const char* EXPAND  = "\uf065"; // expand: fullscreen
+        inline constexpr const char* SHRINK  = "\uf066"; // compress: exit fullscreen
+        inline constexpr const char* FLOAT   = "\uf2d2"; // window-restore: Float
+        inline constexpr const char* TILE    = "\uf00a"; // th: Tile
+        inline constexpr const char* MINI    = "\uf2d1"; // window-minimize
+        inline constexpr const char* SHOW    = "\uf2d2"; // window-restore: Show (the dock's word for un-minimize)
+        inline constexpr const char* INFO    = "\uf05a"; // info-circle: Get Info
+        inline constexpr const char* TAG     = "\uf02b"; // tag: a search tag
     }
 
     // ------------------------------------------------------------------
@@ -255,6 +264,158 @@ namespace Hyprdrive::OverviewMenu {
             ops.removeDesktop(d.id);
         else if (action == A_CLEANUP && d.removableEmpties > 0)
             ops.clearEmpty();
+        return SReply{};
+    }
+
+
+    // ------------------------------------------------------------------
+    // A WINDOW TILE'S MENU (owner, 2026-12-01: "add context menus with useful
+    // options to the window tiles below the workspace strip in overview"): a
+    // right click on a tile that does not drag, or the Menu key / Shift+F10 on
+    // the selected tile. The dock's window menu's words wherever the action is
+    // one it has (Close Window, Minimize / Show, Fullscreen / Exit Fullscreen,
+    // Move to Scratchpad, Get Info), and its code paths (Dock::runWindowRow).
+    // ------------------------------------------------------------------
+
+    struct STileFacts {
+        bool        valid = false;
+        std::string title;              // the window's title (its class when it has none)
+        std::string where;              // "Desktop 2", "Scratchpad", "Minimized": the header's hint
+        long long   desktop    = 0;     // the ordinary desktop it is on (0: none -- a scratchpad, minimized, a named one)
+        bool        minimized  = false;
+        bool        scratchpad = false; // on a scratchpad (not the minimize stash)
+        bool        fullscreen = false; // FSMODE_FULLSCREEN
+        bool        floating   = false;
+        bool        neverScratchpad = false; // its app is on Get Info's "Never Move to Scratchpad" list
+        bool        info       = false; // its app has a desktop id: Get Info has something to show
+        std::vector<SOtherDesk> others; // the row's desktops it is not on, in order
+    };
+
+    inline constexpr const char* T_GO         = "tile:go";
+    inline constexpr const char* T_MOVE_MENU  = "tile:move";
+    inline constexpr const char* T_MOVE_TO    = "tile:moveto:";
+    inline constexpr const char* T_MOVE_NEW   = "tile:move-new";
+    inline constexpr const char* T_SCRATCHPAD = "tile:scratchpad";
+    inline constexpr const char* T_FULLSCREEN = "tile:fullscreen";
+    inline constexpr const char* T_FLOAT      = "tile:float";
+    inline constexpr const char* T_MINIMIZE   = "tile:minimize";
+    inline constexpr const char* T_SHOW       = "tile:show";
+    inline constexpr const char* T_INFO       = "tile:info";
+    inline constexpr const char* T_CLOSE      = "tile:close";
+
+    // The menu, top to bottom:
+    //   <title>                       Desktop 2
+    //   Go to Window                          ↵
+    //   ---
+    //   Move to Desktop                       ›
+    //   Move to Scratchpad   (not on one already; greyed for a Never app)
+    //   ---
+    //   Fullscreen / Exit Fullscreen   (a window out on a desktop)
+    //   Float / Tile                   (not minimized)
+    //   Minimize / Show
+    //   ---
+    //   Get Info                       (an app with a desktop id)
+    //   ---
+    //   Close Window
+    inline std::vector<OverlayMenu::SItem> tileItems(const STileFacts& t) {
+        using namespace OverlayMenu;
+        std::vector<SItem> out;
+        if (!t.valid)
+            return out;
+        out.push_back(header(t.title, t.where));
+        out.push_back(row("Go to Window", T_GO, Glyph::WINDOW, "↵"));
+        out.push_back(separator());
+        out.push_back(row("Move to Desktop", T_MOVE_MENU, Glyph::MOVE, "›"));
+        if (!t.scratchpad) {
+            auto sp     = row("Move to Scratchpad", T_SCRATCHPAD, Glyph::STASH);
+            sp.disabled = t.neverScratchpad;
+            out.push_back(std::move(sp));
+        }
+        out.push_back(separator());
+        if (!t.minimized && !t.scratchpad)
+            out.push_back(t.fullscreen ? row("Exit Fullscreen", T_FULLSCREEN, Glyph::SHRINK) : row("Fullscreen", T_FULLSCREEN, Glyph::EXPAND));
+        if (!t.minimized)
+            out.push_back(t.floating ? row("Tile", T_FLOAT, Glyph::TILE) : row("Float", T_FLOAT, Glyph::FLOAT));
+        out.push_back(t.minimized ? row("Show", T_SHOW, Glyph::SHOW) : row("Minimize", T_MINIMIZE, Glyph::MINI));
+        if (t.info) {
+            out.push_back(separator());
+            out.push_back(row("Get Info", T_INFO, Glyph::INFO));
+        }
+        out.push_back(separator());
+        out.push_back(row("Close Window", T_CLOSE, Glyph::CLOSE));
+        return out;
+    }
+
+    // "Move to Desktop ›": the row's other desktops in place, as the strip's
+    // "Move Windows to" lists them, and a new one.
+    inline std::vector<OverlayMenu::SItem> tileMoveItems(const STileFacts& t) {
+        using namespace OverlayMenu;
+        std::vector<SItem> out;
+        out.push_back(row("Back", A_BACK, Glyph::BACK));
+        out.push_back(separator());
+        for (const auto& O : t.others)
+            out.push_back(row(O.label, std::string(T_MOVE_TO) + std::to_string(O.id), Glyph::MOVE, windowsText(O.windows)));
+        out.push_back(row("New Desktop", T_MOVE_NEW, Glyph::NEW));
+        return out;
+    }
+
+    // What a tile's actions ask of the overview: OverviewTileMenu.cpp carries
+    // them out on the live window (the dock's code paths where the dock has
+    // the action); the host test stubs it.
+    struct ITileOps {
+        virtual ~ITileOps() = default;
+        virtual bool goTo()                 = 0; // focus it; the overview closes
+        virtual bool moveTo(long long desk) = 0;
+        virtual bool moveToNew()            = 0; // the dock's Move to Empty Workspace
+        virtual bool scratchpad()           = 0;
+        virtual bool fullscreen()           = 0; // toggles; the dock's: brought up first, so the overview closes
+        virtual bool toggleFloat()          = 0;
+        virtual bool minimize()             = 0;
+        virtual bool show()                 = 0;
+        virtual bool info()                 = 0; // opens Get Info in this menu's place
+        virtual bool close()                = 0; // asks it to close
+    };
+
+    inline OverlayMenu::SReply runTile(const std::string& action, const STileFacts& t, ITileOps& ops) {
+        using OverlayMenu::SReply;
+        if (!t.valid)
+            return {};
+        if (action == T_GO)
+            ops.goTo();
+        else if (action == T_MOVE_MENU)
+            return OverlayMenu::stayWith(tileMoveItems(t));
+        else if (action == A_BACK)
+            return OverlayMenu::stayWith(tileItems(t));
+        else if (action.starts_with(T_MOVE_TO)) {
+            const auto TAIL = action.substr(std::string_view(T_MOVE_TO).size());
+            long long  to   = 0;
+            try {
+                size_t used = 0;
+                to          = std::stoll(TAIL, &used);
+                if (used != TAIL.size())
+                    return {};
+            } catch (...) { return {}; }
+            for (const auto& O : t.others)
+                if (O.id == to) {
+                    ops.moveTo(to);
+                    break;
+                }
+        } else if (action == T_MOVE_NEW)
+            ops.moveToNew();
+        else if (action == T_SCRATCHPAD && !t.scratchpad && !t.neverScratchpad)
+            ops.scratchpad();
+        else if (action == T_FULLSCREEN && !t.minimized && !t.scratchpad)
+            ops.fullscreen();
+        else if (action == T_FLOAT && !t.minimized)
+            ops.toggleFloat();
+        else if (action == T_MINIMIZE && !t.minimized)
+            ops.minimize();
+        else if (action == T_SHOW && t.minimized)
+            ops.show();
+        else if (action == T_INFO && t.info)
+            ops.info();
+        else if (action == T_CLOSE)
+            ops.close();
         return SReply{};
     }
 
