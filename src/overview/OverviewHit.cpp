@@ -218,6 +218,12 @@ void COverview::updateTileHover() {
     // through it would be hovering something the user cannot click.
     if (const auto* ROW = searchRowAt(searchLayoutHere(), lastMousePosLocal); ROW) {
         TileChrome::setHovered(PHLWINDOW{});
+        // Not while one of the overview's menus is up: the result a menu was
+        // opened on stays the selection under it (owner, 2026-12-01), and the
+        // pointer on its way to the menu -- or anywhere else -- crosses other
+        // rows. Search::onPointerMove keeps its hover the same way.
+        if (Hyprdrive::Dock::overlayMenuOpen())
+            return;
         S.nav.zone = EOverviewNavZone::Result;
         if (S.nav.selection != ROW->index) {
             S.nav.selection = ROW->index;

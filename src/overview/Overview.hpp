@@ -233,10 +233,26 @@ class COverview : public IOverview {
     bool                                  stripMenuPress(const Vector2D& point);
     bool                                  resultMenuPress(const Vector2D& point);
     bool                                  openMenuFromKey();
-    bool                                  runResultAction(const std::string& action, int index, const Hyprdrive::OverviewMenu::SResultFacts& facts);
+    Hyprdrive::OverlayMenu::SReply        runResultAction(const std::string& action, int index, const Hyprdrive::OverviewMenu::SResultFacts& facts);
     // The button whose press one of these menus took: its release is the
     // menu's too, never the grid's click (0: none).
     uint32_t                              overlayMenuPress = 0;
+    // THE RESULT A MENU IS OPEN ON STAYS SELECTED (owner, 2026-12-01: "when
+    // right clicking an item in search results, that item should stay
+    // selected while context menu is open"). The menu's serial
+    // (Dock::overlayMenuSerial) and the row's id and name: while that menu is
+    // the one up, every frame finds the row again -- the rows can re-rank
+    // under it (a provider answering late) -- and keeps it the selection.
+    struct SResultMenuHold {
+        uint64_t    serial = 0;
+        std::string id, name;
+    };
+    SResultMenuHold                       resultMenuHold;
+    // The row a result menu is open on, re-found in this frame's rows and
+    // made the selection; the hold goes once its menu is not the one up.
+    void                                  holdResultMenuRow();
+    // A result's menu is up (the hold is live).
+    bool                                  resultMenuHeld() const;
     void superChanged();
     struct SDeskDrag {
         bool                                   pressed = false, live = false;

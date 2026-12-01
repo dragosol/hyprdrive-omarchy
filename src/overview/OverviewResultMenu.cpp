@@ -109,7 +109,7 @@ namespace {
     }
 }
 
-bool COverview::runResultAction(const std::string& action, int index, const OM::SResultFacts& facts) {
+Hyprdrive::OverlayMenu::SReply COverview::runResultAction(const std::string& action, int index, const OM::SResultFacts& facts) {
     auto&      S   = m_search;
     const int  IDX = findResult(S, facts.id, facts.name, index);
     const auto ROWS = overviewSearchRows(S);
@@ -194,7 +194,7 @@ bool COverview::runResultAction(const std::string& action, int index, const OM::
         SearchBackend::setDefaultAgent(*ROW->omarchy);
         refresh();
     }
-    return true;
+    return {};
 }
 
 bool COverview::openResultMenu(int index, const CBox& anchor, bool byKey) {
@@ -209,15 +209,41 @@ bool COverview::openResultMenu(int index, const CBox& anchor, bool byKey) {
     auto& S         = m_search;
     S.nav.selection = index;
     S.nav.zone      = EOverviewNavZone::Result;
+    // A first-app selection still waiting for its rows must not take the
+    // selection from under the menu when they land: the row clicked IS the
+    // selection now.
+    S.nav.selectFirstPending = false;
     const auto MONID = MON->m_id;
-    return Hyprdrive::Dock::openOverlayMenu(
+    const bool OPENED = Hyprdrive::Dock::openOverlayMenu(
         MON, anchor, std::move(ITEMS),
         [MONID, index, FACTS](const std::string& action) -> Hyprdrive::OverlayMenu::SReply {
             if (auto* OV = overviewOn(MONID))
-                OV->runResultAction(action, index, FACTS);
+                return OV->runResultAction(action, index, FACTS);
             return {};
         },
         byKey);
+    resultMenuHold = OPENED ? SResultMenuHold{.serial = Hyprdrive::Dock::overlayMenuSerial(), .id = FACTS.id, .name = FACTS.name} : SResultMenuHold{};
+    return OPENED;
+}
+
+bool COverview::resultMenuHeld() const {
+    return resultMenuHold.serial != 0 && resultMenuHold.serial == Hyprdrive::Dock::overlayMenuSerial();
+}
+
+void COverview::holdResultMenuRow() {
+    if (resultMenuHold.serial == 0)
+        return;
+    if (!resultMenuHeld()) {
+        resultMenuHold = {};
+        return;
+    }
+    auto&     S   = m_search;
+    const int IDX = findResult(S, resultMenuHold.id, resultMenuHold.name, S.nav.selection);
+    if (IDX >= 0 && (S.nav.selection != IDX || S.nav.zone != EOverviewNavZone::Result)) {
+        S.nav.selection = IDX;
+        S.nav.zone      = EOverviewNavZone::Result;
+        damage();
+    }
 }
 
 // A right press on a result row: its menu.
