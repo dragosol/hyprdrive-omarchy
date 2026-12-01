@@ -71,6 +71,9 @@ bool imePassesKey(uint32_t keycode, bool pressed) {
 
 static void routeRawKey(IKeyboard::SKeyEvent event, Event::SCallbackInfo& info);
 
+// The last press a menu or a stack popup took here (overviewKeyTakenByHook).
+static std::pair<uint32_t, uint32_t> g_takenPress{UINT32_MAX, UINT32_MAX};
+
 // A key the input method passed on, through the hook's logic and then the
 // overview's own keys, in the order Hyprland's event would have run them.
 static void imeReplayKey(uint32_t keycode, bool pressed, uint32_t timeMs) {
@@ -235,6 +238,7 @@ static void routeRawKey(IKeyboard::SKeyEvent event, Event::SCallbackInfo& info) 
 
                 // The dock menu's Rename field, while it is up, owns the keyboard.
                 if (PLAINKEY && Hyprdrive::Dock::menuWantsKeyboard() && Hyprdrive::Dock::menuHandleKey(event.keycode)) {
+                    g_takenPress = {event.timeMs, event.keycode};
                     g_consumedPresses.insert(event.keycode);
                     info.cancelled = true;
                     return;
@@ -251,11 +255,13 @@ static void routeRawKey(IKeyboard::SKeyEvent event, Event::SCallbackInfo& info) 
                     for (const auto& overview : scrollOverviews())
                         if (overview)
                             overview->damage();
+                    g_takenPress = {event.timeMs, event.keycode};
                     g_consumedPresses.insert(event.keycode);
                     info.cancelled = true;
                     return;
                 }
                 if (PLAINKEY && Hyprdrive::Stacks::keyboardActive() && Hyprdrive::Stacks::handleKey(event.keycode)) {
+                    g_takenPress = {event.timeMs, event.keycode};
                     g_consumedPresses.insert(event.keycode);
                     info.cancelled = true;
                     return;
@@ -395,3 +401,7 @@ static void routeRawKey(IKeyboard::SKeyEvent event, Event::SCallbackInfo& info) 
         onOverviewDispatcher("toggle all");
 }
 } // namespace PluginDetail
+
+bool overviewKeyTakenByHook(uint32_t timeMs, uint32_t keycode) {
+    return PluginDetail::g_takenPress == std::pair{timeMs, keycode};
+}

@@ -864,6 +864,10 @@ void COverview::onKeyboardKey(IKeyboard::SKeyEvent event, Event::SCallbackInfo& 
             return;
         if (closing || event.state != WL_KEYBOARD_KEY_STATE_PRESSED || activeScrollOverview().get() != this)
             return;
+        // A menu (or a stack popup) took this press in the key hook: its Enter
+        // or arrows are not also the search's or the grid's.
+        if (overviewKeyTakenByHook(event.timeMs, event.keycode))
+            return;
 
         // ONE PRESS, ONE OVERVIEW. Every overview listens to the same key event,
         // and Tab hands the keyboard to the next monitor's overview MID-EVENT --
