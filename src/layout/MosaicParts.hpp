@@ -293,6 +293,16 @@ namespace Hyprdrive::Mosaic {
         Vector2D canvasOffset() const {
             return m_canvasOffset;
         }
+        // Does the view pan up and down? Every canvas in all directions; a
+        // horizontal strip only when a stack's column is taller than the
+        // screen (arrangeCanvas packs the column whole), so the edge push
+        // reaches the rest of the column there too.
+        bool pansVertically() const {
+            if (canvasAllDirections())
+                return true;
+            const auto VIEW = canvasViewNow();
+            return VIEW && VIEW->maxY > 0.5;
+        }
         Vector2D canvasSize() const {
             return Vector2D{m_canvas.w, m_canvas.h};
         }
@@ -1565,7 +1575,14 @@ namespace Hyprdrive::Mosaic {
             // in flight carries on if nothing moved (below).
             if (!m_keepZoom && !zoomSurvives())
                 endZoomNow();
-            const auto SIZES = entrySizes();
+            // A window bigger than the screen is shown at most screen sized
+            // (packCanvas's own rule), here before the stacks are made of the
+            // windows: a stack's column is then packed whole -- taller than the
+            // screen if its windows are -- so the canvas, the view's pan, the
+            // edge push and the zoomed-out view all reach every window of it.
+            auto SIZES = entrySizes();
+            for (auto& S : SIZES)
+                S = {0, 0, std::min(S.w, AREAR.w), std::min(S.h, AREAR.h)};
             const auto ITEMS = stackItems(SIZES); // a stack is one item here too
             // A WINDOW LET GO ON THE CANVAS lands where it was let go and the
             // cluster packs around it, as a drop in the plain mosaic does
@@ -1604,7 +1621,7 @@ namespace Hyprdrive::Mosaic {
             const auto FOCUS = Desktop::focusState()->window();
             const auto OLDRECTS = m_canvas.rects;
             const auto OLDWHO   = m_canvasWho;
-            m_canvas         = MosaicPack::packCanvasMemo(m_canvasMemo, ITEMS.sizes, AREAR, looseArea(), innerGap(), canvasAllDirections(), drop ? &*drop : nullptr);
+            m_canvas         = MosaicPack::packCanvasMemo(m_canvasMemo, ITEMS.sizes, AREAR, looseArea(), innerGap(), canvasAllDirections(), drop ? &*drop : nullptr, true);
             if (ITEMS.any)
                 m_canvas.rects = MosaicStack::expand(ITEMS, m_canvas.rects, SIZES, innerGap());
             m_canvasWho.clear();

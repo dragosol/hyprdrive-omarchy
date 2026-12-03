@@ -576,8 +576,12 @@ namespace Hyprdrive::MosaicPack {
     }
 
     // `area` is the screen's work area (the view), `loose` the eased one.
+    // `clamped`: the caller has already shown every WINDOW at most screen
+    // sized (clampToScreen) and `sizes` are items that may be taller than the
+    // screen -- a stack's column (MosaicStackModel.hpp), packed whole, so the
+    // canvas, its view's pan and the zoomed-out view hold all of it.
     inline SCanvasPack packCanvas(const std::vector<SRect>& sizes, const SRect& area, const std::optional<SRect>& loose, double gap, bool twoD,
-                                  const SCanvasDrop* drop = nullptr) {
+                                  const SCanvasDrop* drop = nullptr, bool clamped = false) {
         SCanvasPack out;
         out.rects.resize(sizes.size());
         if (sizes.empty() || area.w < 1 || area.h < 1)
@@ -586,7 +590,12 @@ namespace Hyprdrive::MosaicPack {
         // sized (its mosaic size is untouched: Mosaic.cpp keeps `natural`).
         std::vector<SRect> s;
         for (const auto& R : sizes)
-            s.push_back(SRect{0, 0, std::min(R.w, area.w), std::min(R.h, area.h)});
+            s.push_back(clamped ? SRect{0, 0, R.w, R.h} : SRect{0, 0, std::min(R.w, area.w), std::min(R.h, area.h)});
+        // The strip a horizontal canvas grows along: a screen tall, or as tall
+        // as its tallest item (a stack's column taller than the screen).
+        double strip = area.h;
+        for (const auto& R : s)
+            strip = std::max(strip, R.h);
 
         // The smallest area that holds everyone: one screen, then a screen
         // more along x (horizontal); ALL DIRECTIONS grows the screen's own
@@ -601,7 +610,7 @@ namespace Hyprdrive::MosaicPack {
         // More windows than the search takes: shelves (BOUNDED, above).
         const bool SHELF = s.size() > CANVAS_SEARCH_MAX;
         if (SHELF) {
-            placed = shelfCanvas(s, gap, area.w / area.h, !twoD, area.h);
+            placed = shelfCanvas(s, gap, area.w / area.h, !twoD, strip);
             double W = 0, H = 0;
             for (const auto& R : *placed) {
                 W = std::max(W, R.x + R.w);
@@ -617,7 +626,7 @@ namespace Hyprdrive::MosaicPack {
                 cx = cy = static_cast<size_t>(std::ceil(K - 1e-9));
             } else
                 big = SRect{area.x, area.y, area.w * static_cast<double>(cx) + gap * static_cast<double>(cx - 1),
-                            area.h * static_cast<double>(cy) + gap * static_cast<double>(cy - 1)};
+                            std::max(strip, area.h * static_cast<double>(cy) + gap * static_cast<double>(cy - 1))};
             std::optional<PackHint> hint;
             if (drop && drop->idx < s.size())
                 hint = PackHint{.idx = drop->idx, .x = big.x + (big.w - drop->oldW) / 2.0 + drop->x, .y = big.y + (big.h - drop->oldH) / 2.0 + drop->y};
@@ -643,7 +652,7 @@ namespace Hyprdrive::MosaicPack {
         // its slack closed toward the centre.
         const bool ONESCREEN = !SHELF && cx == 1 && cy == 1 && fitsEased(s, area, loose, gap);
         if (!SHELF && !drop && !ONESCREEN)
-            *placed = tightestCanvas(s, *placed, gap, area.w / area.h, !twoD, area.h);
+            *placed = tightestCanvas(s, *placed, gap, area.w / area.h, !twoD, strip);
         else if (!SHELF)
             closeSlack(*placed, gap, drop ? drop->idx : SIZE_MAX);
         double minX = 1e18, minY = 1e18, maxX = -1e18, maxY = -1e18;
@@ -660,7 +669,7 @@ namespace Hyprdrive::MosaicPack {
         out.w        = std::round(maxX - minX);
         out.h        = std::round(maxY - minY);
         out.screensX = cx;
-        out.screensY = cy;
+        out.screensY = std::max(cy, static_cast<size_t>(std::ceil(out.h / area.h - 1e-9)));
         return out;
     }
 
@@ -675,13 +684,14 @@ namespace Hyprdrive::MosaicPack {
         double                     gap  = 0;
         bool                       twoD = false;
         std::optional<SCanvasDrop> drop;
+        bool                       clamped = false;
         SCanvasPack                out;
         bool                       valid = false;
     };
     inline SCanvasPack packCanvasMemo(SCanvasMemo& memo, const std::vector<SRect>& sizes, const SRect& area, const std::optional<SRect>& loose, double gap, bool twoD,
-                                      const SCanvasDrop* drop = nullptr) {
+                                      const SCanvasDrop* drop = nullptr, bool clamped = false) {
         const auto SAME = [](const SRect& a, const SRect& b) { return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h; };
-        const bool HIT  = memo.valid && memo.gap == gap && memo.twoD == twoD && SAME(memo.area, area) && memo.loose.has_value() == loose.has_value() &&
+        const bool HIT  = memo.valid && memo.gap == gap && memo.twoD == twoD && memo.clamped == clamped && SAME(memo.area, area) && memo.loose.has_value() == loose.has_value() &&
             (!loose || SAME(*memo.loose, *loose)) && memo.drop.has_value() == (drop != nullptr) &&
             (!drop || (memo.drop->idx == drop->idx && memo.drop->x == drop->x && memo.drop->y == drop->y && memo.drop->oldW == drop->oldW && memo.drop->oldH == drop->oldH)) &&
             std::ranges::equal(memo.sizes, sizes, SAME);
@@ -691,8 +701,9 @@ namespace Hyprdrive::MosaicPack {
             memo.loose = loose;
             memo.gap   = gap;
             memo.twoD  = twoD;
-            memo.drop  = drop ? std::optional<SCanvasDrop>{*drop} : std::nullopt;
-            memo.out   = packCanvas(sizes, area, loose, gap, twoD, drop);
+            memo.drop    = drop ? std::optional<SCanvasDrop>{*drop} : std::nullopt;
+            memo.clamped = clamped;
+            memo.out     = packCanvas(sizes, area, loose, gap, twoD, drop, clamped);
             memo.valid = true;
         }
         return memo.out;
