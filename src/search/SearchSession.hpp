@@ -110,6 +110,11 @@ struct CSession {
         // row. Updated only from motion, never from layout: results appearing
         // under a parked cursor must not steal SPACE from the query.
         int              hoverIndex         = -1;
+        // The row generations behind Enter's guard (SearchRowRefModel.hpp's
+        // selectionUnseen): the one in which the selection's row left the
+        // list, and the one the last drawn frame showed.
+        uint64_t         selectionLostGen   = 0;
+        uint64_t         shownRowsGen       = 0;
 
         EOverviewNavZone zone = EOverviewNavZone::Tile;
 

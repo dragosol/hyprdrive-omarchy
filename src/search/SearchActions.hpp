@@ -55,8 +55,12 @@ inline bool activatePowerRow(Search::CSession& S, int index, Hyprdrive::Power::E
     return Hyprdrive::Power::run(action);
 }
 
-inline bool activateSearchResult(Search::CSession& S, int index, bool newInstance = false) {
+// `row` is the result as it was aimed at (a press, Return's pick, a menu): it
+// runs wherever it is in the rows now, and nothing runs when it has left them
+// -- never the row that took its index (SearchRowRefModel.hpp).
+inline bool activateSearchResult(Search::CSession& S, const Search::SRowRef& row, bool newInstance = false) {
     const auto RESULTS = overviewSearchRows(S);
+    const int  index   = overviewResolveRow(row);
     if (index < 0 || index >= sc<int>(RESULTS.size()))
         return false;
 

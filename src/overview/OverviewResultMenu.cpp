@@ -43,12 +43,16 @@ namespace {
 
 // ------------------------------------------------------- search results
 
-OM::SResultFacts COverview::resultFacts(int index) const {
+OM::SResultFacts COverview::resultFacts(const Search::SRowRef& ref, Search::SRowRef& now) const {
     OM::SResultFacts r;
     auto&            S       = m_search;
     const auto       RESULTS = overviewSearchRows(S);
+    // The drawn row's result in these rows (SearchRowRefModel.hpp): gone, no menu.
+    const auto& KEYS  = overviewSearchRowMemo().keys;
+    const int   index = Search::resolveRowRef(ref, overviewSearchRowsGen(), KEYS.size(), [&](size_t i) -> const std::string& { return KEYS[i]; });
     if (index < 0 || index >= sc<int>(RESULTS.size()))
         return r;
+    now = Search::SRowRef{.gen = overviewSearchRowsGen(), .index = index, .key = KEYS[sc<size_t>(index)]};
     const auto& ROW = RESULTS[sc<size_t>(index)];
     if (ROW.tool != 0 || ROW.toolStatus)
         return r;
@@ -102,33 +106,34 @@ OM::SResultFacts COverview::resultFacts(int index) const {
 
 namespace {
     // The result a menu was opened on, where it is NOW: the rows can re-rank
-    // under an open menu (a provider answering). By its id, else by its name.
-    int findResult(Search::CSession& S, const std::string& id, const std::string& name, int was) {
-        const auto ROWS = overviewSearchRows(S);
-        if (was >= 0 && was < sc<int>(ROWS.size()) && overviewRowPrefId(ROWS[sc<size_t>(was)]) == id && ROWS[sc<size_t>(was)].name == name)
-            return was;
-        for (size_t i = 0; i < ROWS.size(); ++i)
-            if (!id.empty() ? overviewRowPrefId(ROWS[i]) == id : ROWS[i].name == name)
-                return sc<int>(i);
-        return -1;
+    // under an open menu (a provider answering). By the result's key, never by
+    // the index alone (SearchRowRefModel.hpp); -1 once it has left the rows.
+    int findResult(Search::CSession& S, const Search::SRowRef& row) {
+        (void)overviewSearchRows(S); // the memo as it is now
+        return overviewResolveRow(row);
     }
 }
 
-Hyprdrive::OverlayMenu::SReply COverview::runResultAction(const std::string& action, int index, const OM::SResultFacts& facts) {
+Hyprdrive::OverlayMenu::SReply COverview::runResultAction(const std::string& action, const Search::SRowRef& row, const OM::SResultFacts& facts) {
     auto&      S   = m_search;
-    const int  IDX = findResult(S, facts.id, facts.name, index);
     const auto ROWS = overviewSearchRows(S);
-    const auto* ROW = IDX >= 0 ? &ROWS[sc<size_t>(IDX)] : nullptr;
+    // The result this menu is for, where it is now (SearchRowRefModel.hpp).
+    // Gone from the rows (a refresh dropped it while the menu was up): every
+    // action that needs its row -- Open, Quick Look, the dock, Move Here,
+    // Default -- is a no-op, as before; the ones kept by its id (tags, pin,
+    // Never Show) still act on that id. Nothing acts on the row in its place.
+    const int   IDX = overviewResolveRow(row);
+    const auto* ROW = IDX >= 0 && IDX < sc<int>(ROWS.size()) ? &ROWS[sc<size_t>(IDX)] : nullptr;
     const auto  refresh = [&] {
         damage();
         requestInputFrame();
     };
     // Enter's way out: a window to switch to goes with the close.
     const auto runAndClose = [&](bool newInstance) {
-        if (IDX < 0)
+        if (!ROW)
             return;
         S.nav.selection = IDX;
-        if (activateSearchResult(S, IDX, newInstance)) {
+        if (activateSearchResult(S, overviewRowRefAt(IDX), newInstance)) {
             if (const auto W = S.nav.pendingFocus.lock()) {
                 closeOnWindow = W;
                 S.nav.pendingFocus.reset();
@@ -223,11 +228,13 @@ Hyprdrive::OverlayMenu::SReply COverview::runResultAction(const std::string& act
     return {};
 }
 
-bool COverview::openResultMenu(int index, const CBox& anchor, bool byKey) {
+bool COverview::openResultMenu(const Search::SRowRef& ref, const CBox& anchor, bool byKey) {
     const auto MON = pMonitor.lock();
     if (!MON || closing)
         return false;
-    const auto FACTS = resultFacts(index);
+    Search::SRowRef ROW;
+    const auto      FACTS = resultFacts(ref, ROW);
+    const int       index = ROW.index;
     auto       ITEMS = OM::resultItems(FACTS);
     if (ITEMS.empty())
         return false;
@@ -242,13 +249,13 @@ bool COverview::openResultMenu(int index, const CBox& anchor, bool byKey) {
     const auto MONID = MON->m_id;
     const bool OPENED = Hyprdrive::Dock::openOverlayMenu(
         MON, anchor, std::move(ITEMS),
-        [MONID, index, FACTS](const std::string& action) -> Hyprdrive::OverlayMenu::SReply {
+        [MONID, ROW, FACTS](const std::string& action) -> Hyprdrive::OverlayMenu::SReply {
             if (auto* OV = overviewOn(MONID))
-                return OV->runResultAction(action, index, FACTS);
+                return OV->runResultAction(action, ROW, FACTS);
             return {};
         },
         byKey);
-    resultMenuHold = OPENED ? SResultMenuHold{.serial = Hyprdrive::Dock::overlayMenuSerial(), .id = FACTS.id, .name = FACTS.name} : SResultMenuHold{};
+    resultMenuHold = OPENED ? SResultMenuHold{.serial = Hyprdrive::Dock::overlayMenuSerial(), .row = ROW} : SResultMenuHold{};
     return OPENED;
 }
 
@@ -264,7 +271,7 @@ void COverview::holdResultMenuRow() {
         return;
     }
     auto&     S   = m_search;
-    const int IDX = findResult(S, resultMenuHold.id, resultMenuHold.name, S.nav.selection);
+    const int IDX = findResult(S, resultMenuHold.row);
     if (IDX >= 0 && (S.nav.selection != IDX || S.nav.zone != EOverviewNavZone::Result)) {
         S.nav.selection = IDX;
         S.nav.zone      = EOverviewNavZone::Result;
@@ -284,7 +291,7 @@ bool COverview::resultMenuPress(const Vector2D& point) {
     // pane's: it must not reach a tile under it.
     // It hangs off the row, under the pointer: centred on the pointer's x,
     // grown out of the row's edge (the row stays lit, uncovered).
-    openResultMenu(HIT->index, CBox{point.x, HIT->box.y, 1, HIT->box.height}, false);
+    openResultMenu(Search::SRowRef{.gen = HIT->gen, .index = HIT->index, .key = HIT->key}, CBox{point.x, HIT->box.y, 1, HIT->box.height}, false);
     return true;
 }
 
@@ -298,7 +305,7 @@ bool COverview::openMenuFromKey() {
     if (S.nav.zone == EOverviewNavZone::Result && S.nav.selection >= 0) {
         for (const auto& H : S.layoutOn(searchMonitorId()).hits)
             if (H.index == S.nav.selection && !H.box.empty())
-                return openResultMenu(S.nav.selection, H.box, true); // centred under the row
+                return openResultMenu(Search::SRowRef{.gen = H.gen, .index = H.index, .key = H.key}, H.box, true); // centred under the row
         return false;
     }
     if (S.nav.zone == EOverviewNavZone::Desktop && viewportCurrentWorkspace < images.size()) {

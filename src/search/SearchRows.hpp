@@ -87,6 +87,21 @@ inline std::string overviewRowPrefId(const SSearchRow& r) {
     }
 }
 
+// WHICH RESULT a row is, for whatever was aimed at it (a press, the keyboard's
+// selection, an open menu: SearchRowRefModel.hpp): stricter than the prefs id,
+// and never empty. Two rows with one key are one result to the user.
+inline std::string overviewRowKey(const SSearchRow& r) {
+    std::string k = std::to_string(r.tool) + (r.toolStatus ? "s|" : "|");
+    if (r.app)
+        k += "app|" + r.app->id;
+    else if (r.omarchy) {
+        const auto& O = *r.omarchy;
+        k += "o" + std::to_string(sc<int>(O.kind)) + "|" + O.id + "|" + O.filePath + "|" + std::to_string(O.power) + "|" + O.actionCommand;
+    } else
+        k += "p|" + r.provider.providerDesktopId + "|" + r.provider.id;
+    return k + "|" + r.name;
+}
+
 // The group a row's "Never Show" can hide it with: "apps", "menu", "files"
 // (the columns, which the Search settings also switch), and AI & Tools' own:
 // "calculator", "agents", "tools" (Define / Translate), "web".
@@ -229,6 +244,93 @@ inline void overviewAddTagRows(std::vector<SSearchRow>& rows, const std::string&
 
 inline std::vector<SSearchRow> overviewSearchRowsLive(Search::CSession& S);
 
+// The row memo (overviewSearchRows) and its GENERATION: bumped every time the
+// rows' keys change, whatever changed them. 0 = never built.
+struct SSearchRowMemo {
+    std::string query;
+    std::string route;
+    bool        browse  = false;
+    uint64_t    inputs  = 0;
+    uint64_t    members = 0;
+    uint64_t    apps    = 0;
+    uint64_t    power   = 0;
+    uint64_t    prefs   = 0;
+    bool        tags    = false;
+    bool        filled  = false;
+
+    std::chrono::steady_clock::time_point builtAt{};
+    std::vector<SSearchRow>               rows;
+    std::vector<std::string>              keys;
+    uint64_t                              gen = 0;
+};
+
+inline SSearchRowMemo& overviewSearchRowMemo() {
+    static SSearchRowMemo MEMO;
+    return MEMO;
+}
+
+// The generation of the rows overviewSearchRows last returned.
+inline uint64_t overviewSearchRowsGen() {
+    return overviewSearchRowMemo().gen;
+}
+
+// THE ROWS CHANGED: everything that points at a row by its index is re-aimed
+// at that row's new place (SearchRowRefModel.hpp). Every monitor's drawn hits
+// always, so a press or a key that lands before the next frame still means the
+// result that was drawn (a hit whose result is gone is dropped: no row). On a
+// REFRESH -- the rows changed under the same query: a provider answered, the
+// files came in, an app was installed, a pin landed -- also the keyboard
+// selection and the pointer's hover (an edit or a menu step sets those
+// itself). A selection whose row is gone keeps its index (as before) and is
+// marked, so Return does not run a row no frame has shown highlighted
+// (overviewLiveSelection). The hover of a gone row ends.
+inline void overviewFollowRows(Search::CSession& S, const std::vector<std::string>& was, const std::vector<std::string>& now, uint64_t gen, bool refresh) {
+    const auto OLD = [&](size_t i) -> const std::string& { return was[i]; };
+    const auto NEW = [&](size_t i) -> const std::string& { return now[i]; };
+    for (auto& [_, L] : S.layouts)
+        Search::followHits(L.hits, gen, now.size(), NEW);
+    if (!refresh)
+        return;
+    if (S.nav.selection >= 0) {
+        const auto F    = Search::followRow(S.nav.selection, was.size(), OLD, now.size(), NEW);
+        S.nav.selection = F.index;
+        if (F.lost)
+            S.nav.selectionLostGen = gen;
+    }
+    if (S.nav.hoverIndex >= 0) {
+        const auto F = Search::followRow(S.nav.hoverIndex, was.size(), OLD, now.size(), NEW);
+        if (F.lost) {
+            S.nav.hoverIndex = -1;
+            if (S.nav.intent == ESearchIntent::Hovering)
+                S.nav.intent = S.nav.explicitSelection ? ESearchIntent::Browsing : ESearchIntent::Typing;
+        } else
+            S.nav.hoverIndex = F.index;
+    }
+}
+
+// Row `index` of the rows overviewSearchRows last returned, as a reference
+// that survives a rebuild (SearchRowRefModel.hpp); {} when out of range.
+inline Search::SRowRef overviewRowRefAt(int index) {
+    const auto& M = overviewSearchRowMemo();
+    if (index < 0 || index >= sc<int>(M.keys.size()))
+        return {};
+    return Search::SRowRef{.gen = M.gen, .index = index, .key = M.keys[sc<size_t>(index)]};
+}
+
+// `ref`'s index in the rows overviewSearchRows last returned, or -1 (gone).
+inline int overviewResolveRow(const Search::SRowRef& ref) {
+    const auto& M = overviewSearchRowMemo();
+    return Search::resolveRowRef(ref, M.gen, M.keys.size(), [&](size_t i) -> const std::string& { return M.keys[i]; });
+}
+
+// The keyboard selection as something to RUN: -1 while it sits on an index
+// whose row left the list and no frame has drawn the list since
+// (SearchRowRefModel.hpp's selectionUnseen) -- what is highlighted on screen
+// is gone, and the row now at that index was never shown highlighted.
+inline int overviewLiveSelection(const Search::CSession& S) {
+    return Search::selectionUnseen(S.nav.selectionLostGen, S.nav.shownRowsGen) ? -1 : S.nav.selection;
+}
+
 // MEMOISED GLOBALLY, not per overview: both outputs show the SAME query, so a
 // two-monitor session was building this twice per frame -- and once is already
 // a scored sort of the whole app inventory, a walk of every window per app hit,
@@ -253,23 +355,7 @@ inline std::vector<SSearchRow> overviewSearchRows(Search::CSession& S) {
     const bool         MENU_BROWSE = SearchBackend::canNavigateMenuBack();
     const bool         ROOT_BROWSE = Q.empty() && !MENU_BROWSE;
 
-    struct SRowMemo {
-        std::string query;
-        std::string route;
-        bool        browse  = false;
-        uint64_t    inputs  = 0;
-        uint64_t    members = 0;
-        uint64_t    apps    = 0;
-        uint64_t    power   = 0;
-        uint64_t    prefs   = 0;
-        bool        tags    = false;
-        bool        filled  = false;
-
-        std::chrono::steady_clock::time_point builtAt{};
-        std::vector<SSearchRow>               rows;
-    };
-
-    static SRowMemo MEMO;
+    auto& MEMO = overviewSearchRowMemo();
 
     const auto NOW   = std::chrono::steady_clock::now();
     const bool FRESH = !ROOT_BROWSE || NOW - MEMO.builtAt < std::chrono::seconds(1);
@@ -287,6 +373,10 @@ inline std::vector<SSearchRow> overviewSearchRows(Search::CSession& S) {
         MEMO.power == POWER && MEMO.prefs == PREFS && MEMO.tags == TAGS)
         return MEMO.rows;
 
+    // The same query, menu route and browse: a refresh, which the things
+    // aimed at a row follow. Anything else is a new list (an edit resets the
+    // selection itself).
+    const bool REFRESH = MEMO.filled && MEMO.query == Q && MEMO.browse == MENU_BROWSE && MEMO.route == ROUTE;
     MEMO.query   = Q;
     MEMO.route   = ROUTE;
     MEMO.browse  = MENU_BROWSE;
@@ -299,6 +389,16 @@ inline std::vector<SSearchRow> overviewSearchRows(Search::CSession& S) {
     MEMO.rows    = overviewSearchRowsLive(S);
     MEMO.builtAt = NOW;
     MEMO.filled  = true;
+
+    std::vector<std::string> keys;
+    keys.reserve(MEMO.rows.size());
+    for (const auto& ROW : MEMO.rows)
+        keys.push_back(overviewRowKey(ROW));
+    if (MEMO.gen == 0 || keys != MEMO.keys) {
+        ++MEMO.gen;
+        overviewFollowRows(S, MEMO.keys, keys, MEMO.gen, REFRESH);
+        MEMO.keys = std::move(keys);
+    }
 
     return MEMO.rows;
 }

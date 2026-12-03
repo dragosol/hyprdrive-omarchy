@@ -11,6 +11,7 @@ Search::SFrameRows Search::frameRows(CSession& S, PHLMONITOR monitor, MONITORID 
 
     const size_t MATCHES = !S.query.text.empty() ? matchingWindows() : 0;
     auto         RESULTS = QUERIED ? overviewSearchRows(S) : std::vector<SSearchRow>{};
+    const uint64_t ROWSGEN = QUERIED ? overviewSearchRowsGen() : 0;
 
     // An app hit is a hit: "no matches" must not contradict a listed result.
     const bool EMPTYRESULT = QUERIED && !S.query.text.empty() && MATCHES == 0 && RESULTS.empty();
@@ -59,6 +60,7 @@ Search::SFrameRows Search::frameRows(CSession& S, PHLMONITOR monitor, MONITORID 
         .panel       = PANEL,
         .toolPane    = TOOLPANE,
         .toolRowsHL  = toolRowsHL,
+        .rowsGen     = ROWSGEN,
     };
 }
 
@@ -91,11 +93,35 @@ bool Search::stepField(CSession& S, PHLMONITOR monitor, bool zooming) {
     return FIELDMOTION.stepTo(std::clamp(NEEDL, OVERVIEW_PILL_FIELDL, MAXFIELDL), std::max(0.F, NEEDL - MAXFIELDL), Time::steadyNow(), FIELDLANDS);
 }
 
-void Search::publish(CSession& S, MONITORID view, SSearchLayout&& LAYOUT, size_t GRID_TILES, float gridShiftL, bool QUERIED, const std::vector<SSearchRow>& RESULTS) {
+void Search::publish(CSession& S, MONITORID view, SSearchLayout&& LAYOUT, size_t GRID_TILES, float gridShiftL, bool QUERIED, const std::vector<SSearchRow>& RESULTS,
+                     uint64_t rowsGen) {
     LAYOUT.stripPlateL = S.layoutOn(view).stripPlateL;
     LAYOUT.gridTiles   = GRID_TILES;
     LAYOUT.gridNudgeL  = S.layoutOn(view).gridNudgeL;
     LAYOUT.gridShiftL  = gridShiftL;
+
+    // Which result each drawn row is (SearchRowRefModel.hpp). The rows can
+    // have been rebuilt since this frame took them (a provider answering
+    // between frameRows and here): then the hits and the selection are
+    // re-aimed at the rows as they are now, by those keys.
+    const auto KEYAT = [&](size_t i) { return overviewRowKey(RESULTS[i]); };
+    for (auto& H : LAYOUT.hits) {
+        H.gen = rowsGen;
+        H.key = H.index >= 0 && H.index < sc<int>(RESULTS.size()) ? KEYAT(sc<size_t>(H.index)) : std::string{};
+    }
+    const uint64_t NOWGEN = overviewSearchRowsGen();
+    if (rowsGen != 0 && NOWGEN != rowsGen) {
+        const auto& NOW   = overviewSearchRowMemo().keys;
+        const auto  NEWAT = [&](size_t i) -> const std::string& { return NOW[i]; };
+        Search::followHits(LAYOUT.hits, NOWGEN, NOW.size(), NEWAT);
+        if (LAYOUT.selection >= 0) {
+            const auto F     = Search::followRow(LAYOUT.selection, RESULTS.size(), KEYAT, NOW.size(), NEWAT);
+            LAYOUT.selection = F.index;
+            if (F.lost)
+                S.nav.selectionLostGen = NOWGEN;
+        }
+    } else if (rowsGen != 0)
+        S.nav.shownRowsGen = rowsGen;
 
     S.nav.selection = LAYOUT.selection;
     S.layoutOn(view)     = std::move(LAYOUT);

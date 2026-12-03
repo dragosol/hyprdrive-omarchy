@@ -12,6 +12,7 @@
 #include "SearchSession.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <vector>
 
@@ -29,6 +30,7 @@ namespace Search {
         std::vector<OvInternal::SSearchSection> sections;
         bool                                    panel = false, toolPane = false;
         float                                   toolRowsHL = -1.F;
+        uint64_t                                rowsGen = 0; // the row generation `results` are (SearchRows.hpp)
     };
 
     // The pane test, the rows, the window count ("no matches"), the grid's
@@ -52,6 +54,9 @@ namespace Search {
 
     // PUBLISH: the carries, the selection clamp written back to the shared
     // nav, the one assignment the rest of the overview can see, and Quick
-    // Look following the selection.
-    void publish(CSession& S, MONITORID view, SSearchLayout&& LAYOUT, size_t gridTiles, float gridShiftL, bool queried, const std::vector<OvInternal::SSearchRow>& RESULTS);
+    // Look following the selection. Each hit is stamped with its result's key
+    // and `rowsGen` (SearchRowRefModel.hpp), and the frame counts as showing
+    // that generation.
+    void publish(CSession& S, MONITORID view, SSearchLayout&& LAYOUT, size_t gridTiles, float gridShiftL, bool queried, const std::vector<OvInternal::SSearchRow>& RESULTS,
+                 uint64_t rowsGen);
 }

@@ -51,6 +51,10 @@
 #                     written 0600 through StoreFile.hpp (never via a symlink);
 #                     search tags (entry split, UTF-8/CJK cut, caps, match, hits,
 #                     the tag record, unknown records kept).
+#   search_row_ref_test  SearchRowRefModel.hpp: a press, a key or a menu aimed
+#                     at a search result means that result after a refresh moved
+#                     it (by key; gone = nothing, never the row in its index);
+#                     the selection follows its row; Enter's unseen guard.
 #   overview_menu_model_test  OverviewMenuModel.hpp + OverlayMenu.hpp: the strip's
 #                     desktop menu and a search result's menu for each set of
 #                     facts, every strip action against a stub, Close All's
@@ -253,6 +257,7 @@ run row_test tests/unit/row_test.cpp
 run desktop_plan_test tests/unit/desktop_plan_test.cpp
 run strip_cleanup_test tests/unit/strip_cleanup_test.cpp
 run search_prefs_test tests/unit/search_prefs_test.cpp
+run search_row_ref_test tests/unit/search_row_ref_test.cpp
 run overview_menu_model_test tests/unit/overview_menu_model_test.cpp
 run desktop_rows_test tests/unit/desktop_rows_test.cpp
 run placement_model_test tests/unit/placement_model_test.cpp

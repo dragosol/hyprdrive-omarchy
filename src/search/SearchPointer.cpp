@@ -49,8 +49,19 @@ std::optional<SResultDrag> Search::takeDrag(CSession& S) {
 }
 
 int Search::clickedRow(CSession& S, MONITORID monitor, const Vector2D& point, const SResultDrag& drag) {
-    if (const auto* ROW = searchRowAt(S.layoutOn(monitor), point); ROW && ROW->index == drag.index)
-        return ROW->index;
+    // The pressed RESULT, where it is in the rows now (SearchRowRefModel.hpp):
+    // -1 when it has left them -- the click is cancelled, never handed to the
+    // row that took its place.
+    const auto& KEYS = OvInternal::overviewSearchRowMemo().keys;
+    const int   NOW  = resolveRowRef(drag.row, OvInternal::overviewSearchRowsGen(), KEYS.size(), [&](size_t i) -> const std::string& { return KEYS[i]; });
+    if (NOW < 0)
+        return -1;
+    // Released where it was pressed, or on that same result where it is
+    // drawn now.
+    if (drag.box.containsPoint(point))
+        return NOW;
+    if (const auto* ROW = searchRowAt(S.layoutOn(monitor), point); ROW && ROW->index == NOW)
+        return NOW;
     return -1;
 }
 
@@ -63,8 +74,12 @@ Search::EPress Search::onPointerPress(CSession& S, MONITORID monitor, const Vect
         S.nav.selection         = ROW->index;
         S.nav.zone              = EOverviewNavZone::Result;
         S.nav.intent            = ESearchIntent::Hovering;
-        S.pointer.drag =
-            SResultDrag{.desktopId = ROW->desktopId, .icon = ROW->icon, .start = point, .startedAt = Time::steadyNow(), .index = ROW->index};
+        S.pointer.drag = SResultDrag{.desktopId = ROW->desktopId,
+                                     .icon      = ROW->icon,
+                                     .start     = point,
+                                     .startedAt = Time::steadyNow(),
+                                     .row       = SRowRef{.gen = ROW->gen, .index = ROW->index, .key = ROW->key},
+                                     .box       = ROW->box};
         return EPress::Row;
     }
     if (S.layoutOn(monitor).pill.containsPoint(point)) {
