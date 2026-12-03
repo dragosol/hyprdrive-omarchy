@@ -6,6 +6,7 @@
 
 #include "globals.hpp"
 #include "SearchField.hpp"
+#include "SearchRowRefModel.hpp"
 
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/helpers/time/Time.hpp>
@@ -29,6 +30,12 @@ struct SSearchRowHit {
     int         index    = -1;
     int         column   = 0;
     int         rowInCol = 0;
+    // WHICH result was drawn here (SearchRowRefModel.hpp): its key, and the
+    // row generation `index` is valid in. When the rows change before the next
+    // frame, the memo re-aims `index` at that result's new place (-1 when it
+    // is gone), so every reader of the hits answers against the list as it is.
+    std::string key;
+    uint64_t    gen = 0;
 };
 
 // G12. A result drag: press, HOLD, then move. The hold is the gate and the
@@ -40,7 +47,11 @@ struct SResultDrag {
     Vector2D        start;
     Time::steady_tp startedAt;
     bool            live = false;
-    int             index = -1; // X62: the row the PRESS landed on
+    // X62: the row the PRESS landed on -- the result, not the index
+    // (SearchRowRefModel.hpp) -- and its box then: a release inside that box,
+    // or on the same result wherever it is drawn now, is a click on it.
+    Search::SRowRef row;
+    CBox            box;
 };
 
 inline constexpr float G12_HOLD_MS = 200.F;
@@ -234,6 +245,22 @@ struct SSearchLayout {
     std::vector<CBox> dividers;
     std::vector<SCard> cards;
 };
+
+namespace Search {
+    // The drawn hits re-aimed at the rows of generation `gen` (n rows, keyAt):
+    // each at its result's index now, and a hit whose result is gone dropped,
+    // so neither the pointer nor the arrows can land on what slid into its place.
+    template <class KeyAt>
+    void followHits(std::vector<SSearchRowHit>& hits, uint64_t gen, size_t n, KeyAt keyAt) {
+        for (auto& H : hits) {
+            if (H.gen == gen)
+                continue;
+            H.index = resolveRowRef(SRowRef{.gen = H.gen, .index = H.index, .key = H.key}, gen, n, keyAt);
+            H.gen   = gen;
+        }
+        std::erase_if(hits, [](const SSearchRowHit& H) { return H.index < 0; });
+    }
+}
 
 // G12/X62. The result row under a point, or nullptr. The pointer's half of "one
 // hit list, two devices"; moveSelection() walks the same vector.

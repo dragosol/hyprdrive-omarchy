@@ -50,8 +50,9 @@ namespace Search {
     // Desktop). `index`: the row it runs, -1 for none. matchingWindows is asked
     // only where the old ladder asked it.
     struct SReturnPick {
-        bool pickable = false;
-        int  index    = -1;
+        bool    pickable = false;
+        int     index    = -1;
+        SRowRef row; // the result at `index` (SearchRowRefModel.hpp)
     };
     SReturnPick returnPick(CSession& S, const std::function<size_t()>& matchingWindows);
 }

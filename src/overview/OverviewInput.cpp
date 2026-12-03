@@ -438,7 +438,7 @@ void COverview::onMouseButton(IPointer::SButtonEvent event, Event::SCallbackInfo
                 // on that selection would; released anywhere else it is the
                 // user changing their mind, which is a no-op. G12's hold stays
                 // the drag gate -- a click is simply what happens without it.
-                if (const int CLICKED = Search::clickedRow(S, searchMonitorId(), lastMousePosLocal, DRAG); CLICKED >= 0 && activateSearchResult(S, CLICKED)) {
+                if (const int CLICKED = Search::clickedRow(S, searchMonitorId(), lastMousePosLocal, DRAG); CLICKED >= 0 && activateSearchResult(S, DRAG.row)) {
                     if (const auto W = S.nav.pendingFocus.lock()) {
                         closeOnWindow = W;
                         S.nav.pendingFocus.reset();
@@ -1027,7 +1027,7 @@ void COverview::onKeyboardKey(IKeyboard::SKeyEvent event, Event::SCallbackInfo& 
                 if (const auto PICK = Search::returnPick(S, [this] { return matchingWindowCount(); }); PICK.pickable) {
                     const int         launchIdx    = PICK.index;
                     const std::string QUERY_BEFORE = S.query.text;
-                    if (launchIdx >= 0 && activateSearchResult(S, launchIdx, SHIFT_PRESSED)) {
+                    if (launchIdx >= 0 && activateSearchResult(S, PICK.row, SHIFT_PRESSED)) {
                         if (const auto W = S.nav.pendingFocus.lock()) {
                             closeOnWindow = W;
                             S.nav.pendingFocus.reset();

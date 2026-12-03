@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OverviewMenuModel.hpp"
+#include "SearchRowRefModel.hpp"
 #include <optional>
 
 #define WLR_USE_UNSTABLE
@@ -227,13 +228,13 @@ class COverview : public IOverview {
     // its first row lit.
     struct SStripOps;
     Hyprdrive::OverviewMenu::SDeskFacts   deskFacts(size_t idx) const;
-    Hyprdrive::OverviewMenu::SResultFacts resultFacts(int index) const;
+    Hyprdrive::OverviewMenu::SResultFacts resultFacts(const Search::SRowRef& ref, Search::SRowRef& now) const;
     bool                                  openStripMenu(size_t idx, bool byKey);
-    bool                                  openResultMenu(int index, const CBox& anchor, bool byKey);
+    bool                                  openResultMenu(const Search::SRowRef& ref, const CBox& anchor, bool byKey);
     bool                                  stripMenuPress(const Vector2D& point);
     bool                                  resultMenuPress(const Vector2D& point);
     bool                                  openMenuFromKey();
-    Hyprdrive::OverlayMenu::SReply        runResultAction(const std::string& action, int index, const Hyprdrive::OverviewMenu::SResultFacts& facts);
+    Hyprdrive::OverlayMenu::SReply        runResultAction(const std::string& action, const Search::SRowRef& row, const Hyprdrive::OverviewMenu::SResultFacts& facts);
     // The button whose press one of these menus took: its release is the
     // menu's too, never the grid's click (0: none).
     uint32_t                              overlayMenuPress = 0;
@@ -244,8 +245,8 @@ class COverview : public IOverview {
     // the one up, every frame finds the row again -- the rows can re-rank
     // under it (a provider answering late) -- and keeps it the selection.
     struct SResultMenuHold {
-        uint64_t    serial = 0;
-        std::string id, name;
+        uint64_t       serial = 0;
+        Search::SRowRef row; // the result it is open on (SearchRowRefModel.hpp)
     };
     SResultMenuHold                       resultMenuHold;
     // The row a result menu is open on, re-found in this frame's rows and

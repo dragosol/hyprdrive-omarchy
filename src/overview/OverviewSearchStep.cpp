@@ -199,7 +199,7 @@ void COverview::renderSearch(PHLMONITOR monitor, float renderScale) {
     // frame, gridTiles was measured at the top of this one, and both are read by
     // NEXT frame's band and strip. A field added here tomorrow needs the same
     // line, so keep them together.
-    Search::publish(SESSION, searchMonitorId(), std::move(LAYOUT), GRID_TILES, gridNudge->value(), QUERIED, RESULTS);
+    Search::publish(SESSION, searchMonitorId(), std::move(LAYOUT), GRID_TILES, gridNudge->value(), QUERIED, RESULTS, FRAME.rowsGen);
 
     // ---- DRAW: out of the published object, so the painter, the pointer and
     // the keyboard are provably looking at the same boxes.
@@ -275,7 +275,7 @@ static const std::string* searchPreviewPath(const std::vector<SSearchRow>& resul
 
 bool overviewToggleSushiForSelection(Search::CSession& S) {
     const auto        RESULTS = overviewSearchRows(S);
-    const std::string* PATH   = searchPreviewPath(RESULTS, S.nav.selection);
+    const std::string* PATH   = searchPreviewPath(RESULTS, overviewLiveSelection(S));
     if (!PATH)
         return false;
     SearchBackend::toggleSushi(*PATH);
@@ -285,7 +285,7 @@ bool overviewToggleSushiForSelection(Search::CSession& S) {
 bool overviewHandleSearchSpace(Search::CSession& S) {
     const auto RESULTS = overviewSearchRows(S);
     const std::string* HOVER = searchPreviewPath(RESULTS, S.nav.hoverIndex);
-    const std::string* SEL   = searchPreviewPath(RESULTS, S.nav.selection);
+    const std::string* SEL   = searchPreviewPath(RESULTS, overviewLiveSelection(S));
     if (!overviewSpacePreviews(S.nav.intent, HOVER != nullptr, SEL != nullptr, S.nav.explicitSelection)) {
         if (SearchBackend::isSushiActive())
             SearchBackend::closeSushi();
@@ -305,6 +305,10 @@ bool overviewHandleShiftTap(Search::CSession& S) {
 
     const auto RESULTS = overviewSearchRows(S);
     int        idx     = S.nav.selection;
+    // The highlighted row left the list before a frame showed it gone: the
+    // row at its index now is not what this means (SearchRows.hpp).
+    if (idx >= 0 && overviewLiveSelection(S) < 0)
+        return false;
     if (idx < 0 || idx >= sc<int>(RESULTS.size()))
         idx = overviewFirstAppIndex(RESULTS);
     if (idx < 0 || idx >= sc<int>(RESULTS.size()) || !RESULTS[sc<size_t>(idx)].app)
@@ -335,7 +339,7 @@ bool overviewHandleCtrlTap(Search::CSession& S) {
 
     auto item = S.nav.intent == ESearchIntent::Hovering ? agentAt(S.nav.hoverIndex) : std::nullopt;
     if (!item)
-        item = agentAt(S.nav.selection);
+        item = agentAt(overviewLiveSelection(S));
     if (!item || !SearchBackend::setDefaultAgent(*item))
         return false;
 

@@ -184,10 +184,15 @@ Search::SReturnPick Search::returnPick(CSession& S, const std::function<size_t()
         return {};
     const auto RESULTS = overviewSearchRows(S);
 
+    // The highlighted row left the list since the last frame drew it: what is
+    // at its index now was never shown highlighted, so this Return runs
+    // nothing (the next frame shows the selection where it now is).
+    if (S.nav.zone == EOverviewNavZone::Result && S.nav.selection >= 0 && overviewLiveSelection(S) < 0)
+        return {.pickable = true, .index = -1};
     int launchIdx = -1;
     if (S.nav.zone == EOverviewNavZone::Result && S.nav.selection >= 0 && S.nav.selection < sc<int>(RESULTS.size()))
         launchIdx = S.nav.selection;
     else if (!RESULTS.empty() && (matchingWindows() == 0 || S.nav.zone == EOverviewNavZone::Search || SearchBackend::canNavigateMenuBack()))
         launchIdx = 0;
-    return {.pickable = true, .index = launchIdx};
+    return {.pickable = true, .index = launchIdx, .row = overviewRowRefAt(launchIdx)};
 }
