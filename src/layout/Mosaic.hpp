@@ -118,6 +118,10 @@ namespace Hyprdrive::Mosaic {
     // stackPointer on every pointer motion (onMove) -- the hold is also counted
     // on its own timer, for a hand at rest.
     void        stackInit();
+    // Is `w` in a stack (Mosaic, mosaic:stack_columns), and take it out, put
+    // down beside its former column (the overview tile menu's "Remove from Stack").
+    bool inStack(const PHLWINDOW& w);
+    bool unstack(const PHLWINDOW& w);
     void        stackShutdown();
     void        stackPointer();
     // The group's light mid-fade on `monitor` (FramePump.cpp, "mosaic-stack").

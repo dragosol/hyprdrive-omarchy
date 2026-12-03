@@ -268,6 +268,32 @@ int main() {
         expect(CMS < 40.0, "and on the canvas under its 40 ms budget");
     }
 
+    // ---- leave(): out of its stack, the window stays (owner, 2026-12-03: "I
+    // also can't remove items from the stack easily")
+    {
+        std::vector<SMember> M(5);
+        for (size_t i = 0; i < 4; ++i)
+            M[i] = {.stack = 3, .order = static_cast<double>(i)};
+        leave(M, 1);
+        expect(M.size() == 5 && M[1].stack == 0, "leave: the window is out of its stack, still there");
+        expect(M[0].stack == 3 && M[2].stack == 3 && M[3].stack == 3 && M[0].order == 0 && M[2].order == 1 && M[3].order == 2,
+               "leave: the rest close the gap, in their order");
+        leave(M, 0);
+        leave(M, 2);
+        expect(M[3].stack == 0, "leave: a stack left with one window is no stack");
+        std::vector<SMember> N(3);
+        N[0] = {.stack = 4, .order = 0};
+        N[1] = {.stack = 4, .order = 1};
+        leave(N, 2);
+        leave(N, 7);
+        expect(N[0].stack == 4 && N[1].stack == 4, "leave: a window in no stack, out of range: nothing");
+        std::vector<SMember> T(3);
+        T[0] = {.stack = 9, .order = 0};
+        T[1] = {.stack = 9, .order = 1};
+        leave(T, 1, {9});
+        expect(T[0].stack == 9 && T[1].stack == 0, "leave: a stack away on a trip keeps its lone member");
+    }
+
     // ---- A STACK TALLER THAN THE SCREEN (owner, 2026-12-03: "it doesn't move
     // focus to a stack item off the screen", "not even zoom out shows the stack
     // fully"): on the canvas the column is packed whole, so the canvas -- the

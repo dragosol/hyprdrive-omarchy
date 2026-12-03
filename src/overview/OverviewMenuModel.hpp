@@ -288,6 +288,7 @@ namespace Hyprdrive::OverviewMenu {
         bool        floating   = false;
         bool        neverScratchpad = false; // its app is on Get Info's "Never Move to Scratchpad" list
         bool        info       = false; // its app has a desktop id: Get Info has something to show
+        bool        stacked    = false; // in a Mosaic stack (mosaic:stack_columns): Remove from Stack
         std::vector<SOtherDesk> others; // the row's desktops it is not on, in order
     };
 
@@ -301,6 +302,7 @@ namespace Hyprdrive::OverviewMenu {
     inline constexpr const char* T_MINIMIZE   = "tile:minimize";
     inline constexpr const char* T_SHOW       = "tile:show";
     inline constexpr const char* T_INFO       = "tile:info";
+    inline constexpr const char* T_UNSTACK    = "tile:unstack";
     inline constexpr const char* T_CLOSE      = "tile:close";
 
     // The menu, top to bottom:
@@ -313,6 +315,8 @@ namespace Hyprdrive::OverviewMenu {
     //   Fullscreen / Exit Fullscreen   (a window out on a desktop)
     //   Float / Tile                   (not minimized)
     //   Minimize / Show
+    //   Remove from Stack              (in a Mosaic stack; owner, 2026-12-03:
+    //                                   "I also can't remove items from the stack easily")
     //   ---
     //   Get Info                       (an app with a desktop id)
     //   ---
@@ -337,6 +341,8 @@ namespace Hyprdrive::OverviewMenu {
         if (!t.minimized)
             out.push_back(t.floating ? row("Tile", T_FLOAT, Glyph::TILE) : row("Float", T_FLOAT, Glyph::FLOAT));
         out.push_back(t.minimized ? row("Show", T_SHOW, Glyph::SHOW) : row("Minimize", T_MINIMIZE, Glyph::MINI));
+        if (t.stacked)
+            out.push_back(row("Remove from Stack", T_UNSTACK, Glyph::REMOVE));
         if (t.info) {
             out.push_back(separator());
             out.push_back(row("Get Info", T_INFO, Glyph::INFO));
@@ -374,6 +380,7 @@ namespace Hyprdrive::OverviewMenu {
         virtual bool show()                 = 0;
         virtual bool info()                 = 0; // opens Get Info in this menu's place
         virtual bool close()                = 0; // asks it to close
+        virtual bool unstack()              = 0; // out of its Mosaic stack, beside the column
     };
 
     inline OverlayMenu::SReply runTile(const std::string& action, const STileFacts& t, ITileOps& ops) {
@@ -416,6 +423,8 @@ namespace Hyprdrive::OverviewMenu {
             ops.info();
         else if (action == T_CLOSE)
             ops.close();
+        else if (action == T_UNSTACK && t.stacked)
+            ops.unstack();
         return SReply{};
     }
 

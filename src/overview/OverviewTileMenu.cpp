@@ -58,6 +58,7 @@ OM::STileFacts COverview::tileFacts(const PHLWINDOW& window) const {
     t.floating   = window->isFloating();
     t.neverScratchpad = Hyprdrive::Dock::windowNeverScratchpad(window);
     t.info       = Hyprdrive::Dock::windowHasInfo(window);
+    t.stacked    = !t.minimized && !t.scratchpad && Hyprdrive::Mosaic::inStack(window);
 
     // Where it is: the header's hint, and the desktop "Move to Desktop" leaves out.
     const auto ROW  = Hyprdrive::Rows::of(MON);
@@ -133,6 +134,13 @@ struct COverview::STileOps final : OM::ITileOps {
         }
         bool minimize() override {
             return run(Hyprdrive::Dock::EWindowAction::Minimize);
+        }
+        // Out of its Mosaic stack, beside its former column (Mosaic::unstack);
+        // the grid relaid out, as after a float toggle.
+        bool unstack() override {
+            const bool OK = Hyprdrive::Mosaic::unstack(w);
+            ov.onWorkspaceChange();
+            return OK;
         }
         bool show() override {
             return run(Hyprdrive::Dock::EWindowAction::Show);

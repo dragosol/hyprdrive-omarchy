@@ -320,6 +320,18 @@ namespace Hyprdrive::MosaicStack {
         renumber(m);
     }
 
+    // OUT OF ITS STACK (owner, 2026-12-03: "I also can't remove items from the
+    // stack easily"): window `i` leaves its stack -- dragged out on the
+    // zoomed-out canvas, or "Remove from Stack" -- the others close the gap
+    // in their order, and a stack left with one window is no stack. `keep`
+    // as prune's.
+    inline void leave(std::vector<SMember>& m, size_t i, const std::vector<long long>& keep = {}) {
+        if (i >= m.size() || m[i].stack == 0)
+            return;
+        m[i] = {};
+        prune(m, keep);
+    }
+
     // THE DROP: `mover` joins `target`'s stack (a new one when it has none)
     // right above or below it. Out of any stack it was in first.
     inline void join(std::vector<SMember>& m, size_t target, size_t mover, EZone zone, long long& nextId) {
