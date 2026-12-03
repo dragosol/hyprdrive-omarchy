@@ -7,6 +7,7 @@
 #include "MosaicCanvas.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 
 using namespace Hyprdrive::MosaicStack;
@@ -95,6 +96,12 @@ int main() {
         expect(zoneAt(B, 400, 520, GAP) == EZone::NONE, "past the gap: nothing");
         expect(zoneAt(B, 90, 105, GAP) == EZone::NONE, "beside the window: nothing");
         expect(zoneDepth(100) == 48 && zoneDepth(80) == 40 && zoneDepth(1000) == 300, "zone depth: 30%, at least 48 px, at most half");
+        // zoomed out (a 0.25 scale): the minimum scales, so a small tile keeps its middle
+        const SRect Z{100, 100, 150, 75};
+        expect(zoneAt(Z, 175, 137, 2.5, std::max(ZONE_MIN_ZOOMED, ZONE_MIN * 0.25)) == EZone::NONE, "a small zoomed tile: its middle is no zone");
+        expect(zoneAt(Z, 175, 105, 2.5, std::max(ZONE_MIN_ZOOMED, ZONE_MIN * 0.25)) == EZone::ABOVE, "... its top is");
+        expect(zoneAt(Z, 175, 170, 2.5, std::max(ZONE_MIN_ZOOMED, ZONE_MIN * 0.25)) == EZone::BELOW, "... and its bottom");
+        expect(zoneAt(Z, 175, 137, 2.5) == EZone::ABOVE, "(unscaled, the 48 px minimum would swallow the middle)");
     }
 
     // ---- step(): the hold's clock
@@ -125,6 +132,70 @@ int main() {
             early |= s.armed;
         }
         expect(!early, "spam: quick in and out never arms");
+        // resume: a hold restarted with resumeMs counts that much as held
+        SHold r;
+        expect(std::abs(step(r, &a, EZone::BELOW, T0, 2000, false, 1500) - 500) < 1e-6 && !r.armed, "resumed at 1.5 s: 0.5 s left");
+        expect(step(r, &a, EZone::BELOW, T0 + milliseconds(500), 2000, false, 1500) == 0 && r.armed, "... and armed 0.5 s later");
+        SHold r2;
+        step(r2, &a, EZone::BELOW, T0, 2000, false, 9999);
+        expect(r2.armed, "a resume past the hold time arms (clamped to the hold)");
+        SHold r3;
+        step(r3, &a, EZone::BELOW, T0, 2000, false);
+        expect(step(r3, &a, EZone::BELOW, T0 + milliseconds(100), 2000, false, 1900) > 1000, "resumeMs on a hold already running changes nothing");
+    }
+
+    // ---- the warm-up: progress, its shown level, the plate and the bar
+    {
+        using namespace std::chrono;
+        const TP T0 = steady_clock::now();
+        expect(warmProgress(0, 2000) == 0 && warmProgress(WARM_GRACE_MS, 2000) == 0, "the grace: no warm-up");
+        expect(warmProgress(2000, 2000) == 1 && warmProgress(5000, 2000) == 1, "at the hold time: 1, never more");
+        const double MID = warmProgress(WARM_GRACE_MS + (2000 - WARM_GRACE_MS) / 2, 2000);
+        expect(std::abs(MID - 0.5) < 1e-9, "linear in between");
+        expect(std::abs(warmProgress(warmHeldMs(0.37, 2000), 2000) - 0.37) < 1e-9 && warmHeldMs(0, 2000) == 0, "warmHeldMs is warmProgress's inverse");
+        expect(warmPlate(0) == 0 && std::abs(warmPlate(1) - WARM_PEAK) < 1e-12 && warmPlate(0.2) > 0.2 * WARM_PEAK, "the plate: 0 to WARM_PEAK, eased out");
+        expect(warmBarWidth(1) == WARM_BAR_W && warmBarWidth(0) == 0 && warmBarAlpha(0) == 0 && warmBarAlpha(1) <= 1, "the bar: nothing to the armed width");
+        // following the hold up: monotonic, never ahead of it, no faster than WARM_RISE_MS
+        SWarm w;
+        bool  mono = true, ahead = false;
+        double last = 0;
+        for (int t = 0; t <= 2000; t += 8) {
+            const double TG = warmProgress(t, 2000), P = advance(w, TG, T0 + milliseconds(t));
+            mono &= P >= last - 1e-12;
+            ahead |= P > TG + 1e-9;
+            last = P;
+        }
+        expect(mono && !ahead && std::abs(w.p - 1) < 1e-9, "follows a hold up to 1, never ahead, never back");
+        // a jump up glides
+        SWarm j;
+        advance(j, 0, T0);
+        const double J1 = advance(j, 1, T0 + milliseconds(16));
+        expect(J1 > 0 && J1 <= 16.0 / WARM_RISE_MS + 1e-9, "a jump to 1 rises at most WARM_RISE_MS per unit");
+        // the fall: eased from where it is, monotonic, reaches 0, no overshoot
+        SWarm f;
+        f.p = 0.6;
+        advance(f, 0.6, T0);
+        bool fmono = true, under = false;
+        double fl = 0.6;
+        int    zeroAt = -1;
+        for (int t = 8; t <= 1000; t += 8) {
+            const double P = advance(f, 0, T0 + milliseconds(t));
+            fmono &= P <= fl + 1e-12;
+            under |= P < 0;
+            fl = P;
+            if (P == 0 && zeroAt < 0)
+                zeroAt = t;
+        }
+        expect(fmono && !under && zeroAt > 0 && zeroAt <= WARM_FALL_MS + 16, "the fall: down only, to exactly 0, within WARM_FALL_MS");
+        // reversible: a fall met by a rising target turns where it is
+        SWarm v;
+        v.p = 0.8;
+        advance(v, 0.8, T0);
+        const double V1 = advance(v, 0, T0 + milliseconds(60));
+        const double V2 = advance(v, 0.9, T0 + milliseconds(68));
+        expect(V1 < 0.8 && V2 >= V1 && V2 <= V1 + 8.0 / WARM_RISE_MS + 1e-9, "a fall turns back up from where it is, no jump");
+        SWarm z;
+        expect(!warmMoving(z, 0) && warmMoving(z, 0.3) && !warmMoving(SWarm{.p = 1}, 1), "warmMoving: rest at 0 and at 1, moving between");
     }
 
     // ---- join() / prune()

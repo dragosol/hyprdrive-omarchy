@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <vector>
 
@@ -134,10 +135,17 @@ namespace Hyprdrive::MosaicStack {
     inline double           zoneDepth(double h) {
         return std::min(h / 2.0, std::max(ZONE_MIN, h * ZONE_FRACTION));
     }
-    inline EZone zoneAt(const SRect& b, double px, double py, double gap) {
+    // `minDepth`: ZONE_MIN scaled for a window drawn smaller than it is (the
+    // zoomed-out canvas: MosaicStackHold.cpp passes ZONE_MIN times the zoom's
+    // scale, never under ZONE_MIN_ZOOMED, so a small tile keeps a middle).
+    inline constexpr double ZONE_MIN_ZOOMED = 12.0;
+    inline double           zoneDepth(double h, double minDepth) {
+        return std::min(h / 2.0, std::max(minDepth, h * ZONE_FRACTION));
+    }
+    inline EZone zoneAt(const SRect& b, double px, double py, double gap, double minDepth = ZONE_MIN) {
         if (b.w <= 0 || b.h <= 0 || px < b.x || px > b.x + b.w)
             return EZone::NONE;
-        const double D = zoneDepth(b.h), G = std::max(0.0, gap);
+        const double D = zoneDepth(b.h, minDepth), G = std::max(0.0, gap);
         if (py >= b.y - G && py < b.y + D)
             return EZone::ABOVE;
         if (py > b.y + b.h - D && py <= b.y + b.h + G)
@@ -163,8 +171,11 @@ namespace Hyprdrive::MosaicStack {
     };
     // Advance the hold to `now` with the pointer over `target` in `zone`
     // (nullptr / NONE: over nothing that stacks). Returns the real ms left
-    // until it arms (0 = armed, -1 = no candidate).
-    inline double step(SHold& h, const void* target, EZone zone, TP now, double holdMs, bool stillLit) {
+    // until it arms (0 = armed, -1 = no candidate). `resumeMs` (> 0): a hold
+    // that starts on this target counts as already held that long -- the
+    // warm-up's light was still showing on it (warmHeldMs), so coming back
+    // goes on from where the light is instead of starting over.
+    inline double step(SHold& h, const void* target, EZone zone, TP now, double holdMs, bool stillLit, double resumeMs = 0.0) {
         if (!target || zone == EZone::NONE) {
             h.target = nullptr;
             h.zone   = EZone::NONE;
@@ -174,7 +185,7 @@ namespace Hyprdrive::MosaicStack {
         if (target != h.target || zone != h.zone) {
             h.target = target;
             h.zone   = zone;
-            h.since  = now;
+            h.since  = now - std::chrono::duration_cast<TP::duration>(std::chrono::duration<double, std::milli>(std::clamp(resumeMs, 0.0, holdMs)));
             h.armed  = stillLit && target == h.litTarget && zone == h.litZone;
         }
         if (!h.armed && std::chrono::duration<double, std::milli>(now - h.since).count() >= holdMs)
@@ -185,6 +196,97 @@ namespace Hyprdrive::MosaicStack {
             return 0;
         }
         return std::max(0.0, holdMs - std::chrono::duration<double, std::milli>(now - h.since).count());
+    }
+
+    inline double heldMs(const SHold& h, TP now) {
+        return h.target ? std::chrono::duration<double, std::milli>(now - h.since).count() : 0.0;
+    }
+
+    // THE WARM-UP (owner, 2026-12-03: "I get no indication it's working ... it
+    // should also start 'heating up the selection candidates for a column'";
+    // mosaic:stack_warmup). While the hold runs, the candidate group lights a
+    // little more every moment, so the hold reads as progress; armed, it takes
+    // the full look. A short grace first: a drag sweeping across windows on
+    // its way somewhere does not flicker every window it crosses.
+    //   progress  the hold's share done: 0 through the grace, then linear to
+    //             1 at holdMs (1 = armed)
+    //   SWarm     the progress SHOWN: it follows the hold up (never faster
+    //             than WARM_RISE_MS for the whole way, so a jump -- a hold
+    //             resumed, armed at once -- glides), and when the hold stops
+    //             (moved away, another window) it fades out from wherever it
+    //             is, eased, over WARM_FALL_MS for the whole way. Reversible:
+    //             a fall met by a rising hold turns where it is.
+    //   plate     the group's light at a warm-up progress: 0 -> WARM_PEAK,
+    //             eased out (visible early, slowing toward the arming, where
+    //             the armed light carries it on to 1 -- MosaicStackHold.cpp
+    //             draws max(armed level, plate), so nothing jumps)
+    //   bar       the bar in the gap grows from nothing to its armed width
+    //             (WARM_BAR_W of the window) as the progress
+    inline constexpr double WARM_GRACE_MS = 140.0;
+    inline constexpr double WARM_RISE_MS  = 220.0;
+    inline constexpr double WARM_FALL_MS  = 400.0;
+    inline constexpr double WARM_PEAK     = 0.5;
+    inline constexpr double WARM_BAR_W    = 0.6; // = the armed bar (0.4 + 0.2 at full light)
+
+    inline double warmProgress(double heldMs, double holdMs) {
+        const double SPAN = std::max(1.0, holdMs - WARM_GRACE_MS);
+        return std::clamp((heldMs - WARM_GRACE_MS) / SPAN, 0.0, 1.0);
+    }
+    // The hold time that shows progress `p` (the resume above).
+    inline double warmHeldMs(double p, double holdMs) {
+        return p <= 0.0 ? 0.0 : WARM_GRACE_MS + std::clamp(p, 0.0, 1.0) * std::max(1.0, holdMs - WARM_GRACE_MS);
+    }
+
+    struct SWarm {
+        double p    = 0.0; // shown, 0..1
+        double from = 0.0; // where the fall started
+        TP     at{};       // the last advance
+        TP     fallStart{};
+        bool   falling = false;
+        bool   started = false;
+    };
+    inline double easeOutCubic(double t) {
+        t = std::clamp(t, 0.0, 1.0);
+        return 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
+    }
+    // Move the shown progress toward `target` at `now`; returns it.
+    inline double advance(SWarm& w, double target, TP now) {
+        target          = std::clamp(target, 0.0, 1.0);
+        const double DT   = w.started ? std::max(0.0, std::chrono::duration<double, std::milli>(now - w.at).count()) : 0.0;
+        const TP     PREV = w.started ? w.at : now;
+        w.at              = now;
+        w.started       = true;
+        if (target >= w.p) {
+            w.falling = false;
+            w.p       = std::min(target, w.p + DT / WARM_RISE_MS);
+            return w.p;
+        }
+        if (!w.falling) {
+            w.falling   = true;
+            w.from      = w.p;
+            w.fallStart = PREV; // the fall began when the target last stood here
+        }
+        const double MS = WARM_FALL_MS * std::max(0.35, w.from);
+        const double V  = w.from * (1.0 - easeOutCubic(std::chrono::duration<double, std::milli>(now - w.fallStart).count() / MS));
+        w.p             = std::max(target, std::min(w.p, V));
+        if (w.p <= 1e-4 && target <= 0.0)
+            w.p = 0.0;
+        return w.p;
+    }
+    // Still moving (a frame wanted): not at the target, or rising with a hold
+    // that has not armed yet.
+    inline bool warmMoving(const SWarm& w, double target) {
+        return std::abs(w.p - target) > 1e-4 || (target > 0.0 && target < 1.0);
+    }
+    inline double warmPlate(double p) {
+        return WARM_PEAK * easeOutCubic(p);
+    }
+    inline double warmBarWidth(double p) {
+        return WARM_BAR_W * std::clamp(p, 0.0, 1.0);
+    }
+    inline double warmBarAlpha(double p) {
+        // fades in over the first tenth (no dot popping up), then firms up
+        return std::min(1.0, std::clamp(p, 0.0, 1.0) * 10.0) * (0.55 + 0.35 * std::clamp(p, 0.0, 1.0));
     }
 
     // Orders 0..n-1 within every stack, keeping their sequence.
