@@ -203,7 +203,7 @@ Prefix: `plugin:hyprdrive:mosaic:`
 | `quiet_new_windows` | bool | `true` |  | mosaic: a window you did not open (a loading screen, an app reopening itself) opens without taking the focus, and the pointer stays on your window |
 | `spawn_at_cursor` | bool | `true` |  | mosaic: a new window opens where the pointer is, the others packed around it, on the mosaic and the infinite canvas |
 | `stack_columns` | bool | `false` |  | mosaic: a window Super+dragged and held above or below another for stack_hold_ms highlights the two as a group; let go there and they stack in one column, which the mosaic places as one; drag a window out to unstack it |
-| `stack_hold_ms` | int | `2000` | 500 .. 5000 | mosaic: how long a dragged window is held above or below another before letting go stacks them |
+| `stack_hold_ms` | int | `1500` | 500 .. 5000 | mosaic: how long a dragged window is held above or below another before letting go stacks them |
 | `stack_warmup` | bool | `true` |  | mosaic: show the stack lighting up while a dragged window is held, before it arms |
 | `edge_push` | bool | `true` |  | mosaic: on the infinite canvas, pushing the pointer firmly against a screen edge slides the canvas to show the windows hidden past it |
 | `edge_push_resistance` | int | `400` | 50 .. 1500 | mosaic: how far (px) the pointer must keep pushing into the edge before the canvas gives way (the bottom edge, where the dock is, takes half again as much); lower = easier |

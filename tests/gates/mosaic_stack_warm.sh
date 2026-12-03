@@ -7,7 +7,7 @@
 #   MosaicStackHold.cpp; CMosaicAlgorithm::zoomRelease -> joinHeldStack).
 #
 # Asserts (layout mosaic, 1920x1080, mosaic:stack_columns on):
-#   1  zoomed in, warm-up on: 0.6 s into the hold under b, the report shows the
+#   1  zoomed in, warm-up on: 0.2 s after ARRIVE, held under b, the report shows the
 #      warm-up (progress and warm > 0, plate > 0) and nothing armed; the frame
 #      differs from the same moment with the warm-up off by a visible blob around
 #      b; a later sample is warmer (it counts up); then armed, plate 1; the drop
@@ -75,49 +75,52 @@ echo "fresh: $(lay)"
 
 # ---- R: the plain drop (stacks off), and the frame 0.6 s into it
 setk false false
-drag c $UX $UY 1200; at $((ARRIVE + 600)); pic "$GOUT/r-600.png"; drag_end; R_UNDER=$(lay)
+drag c $UX $UY 1000; at $((ARRIVE + 600)); pic "$GOUT/r-600.png"; drag_end; R_UNDER=$(lay)
 echo "R under: $R_UNDER"
 
 # ---- 3. warm-up off: nothing before the hold completes
 setk true false
-fresh; drag c $UX $UY 1200; at $((ARRIVE + 600)); pic "$GOUT/off-600.png"; S3=$(st); drag_end
+fresh; drag c $UX $UY 1000; at $((ARRIVE + 600)); pic "$GOUT/off-600.png"; S3=$(st); drag_end
 W3=$(echo "$S3" | tr ' ' '\n' | sed -n 's/^warm=//p'); P3=$(echo "$S3" | tr ' ' '\n' | sed -n 's/^plate=//p')
 check "3: warm-up off, 0.6 s into the hold: warm 0, plate 0" "$(is "$W3 $P3" "0.000 0.000")" "$S3"
 D3=$(pixdiff "$GOUT/r-600.png" "$GOUT/off-600.png")
 check "3: ... and the frame is the plain drag's, pixel for pixel" "$(is "${D3%% *}" 0)" "differing px, largest blob: $D3"
-check "3: let go at 1.2 s: the plain drop" "$(is "$(lay)" "$R_UNDER")" "$(lay)"
+check "3: let go at 1 s: the plain drop" "$(is "$(lay)" "$R_UNDER")" "$(lay)"
 
 # ---- 1. warm-up on: it counts up, then arms, then stacks
 setk true $WARM
 fresh; drag c $UX $UY 4000
-at $((ARRIVE + 600)); pic "$F/warm-1-600ms.png"; S1a=$(st)
-at $((ARRIVE + 1300)); pic "$F/warm-2-1300ms.png"; S1b=$(st)
+# The report first, then the frame (a frame takes a while). The hold counts
+# from about 0.2 s after the drag starts, well before ARRIVE: these two stay
+# clear of the 1.5 s hold arming (at about ARRIVE + 1000).
+at $((ARRIVE + 200)); S1a=$(st); pic "$F/warm-1-200ms.png"
+at $((ARRIVE + 600)); S1b=$(st); pic "$F/warm-2-600ms.png"
 at $((ARRIVE + 2700)); pic "$F/warm-3-armed.png"; S1c=$(st)
 drag_end; L1=$(lay)
 v() { echo "$1" | tr ' ' '\n' | sed -n "s/^$2=//p"; }
 echo "1: $S1a"; echo "1: $S1b"; echo "1: $S1c"
-check "1: 0.6 s into the hold: warming (progress > 0.2, warm > 0.1, plate > 0.05), not armed" \
+check "1: ARRIVE + 0.2 s: warming (progress > 0.2, warm > 0.1, plate > 0.05), not armed" \
     "$([ "$(gt "$(v "$S1a" progress)" 0.2)$(gt "$(v "$S1a" warm)" 0.1)$(gt "$(v "$S1a" plate)" 0.05)$(v "$S1a" armed)$(v "$S1a" lit)" = 11100 ] && echo 1)" "$S1a"
 check "1: ... the group is b alone, the candidate b below" "$(is "$(v "$S1a" over) $(v "$S1a" zone) $(v "$S1a" group)" "swb below 1")" "$S1a"
-check "1: 1.3 s: warmer (it counts up), still not armed" "$([ "$(gt "$(v "$S1b" warm)" "$(v "$S1a" warm)")$(v "$S1b" armed)" = 10 ] && echo 1)" "$S1a -> $S1b"
+check "1: ARRIVE + 0.6 s: warmer (it counts up), still not armed" "$([ "$(gt "$(v "$S1b" warm)" "$(v "$S1a" warm)")$(v "$S1b" armed)" = 10 ] && echo 1)" "$S1a -> $S1b"
 check "1: past the hold: armed, the full light" "$([ "$(v "$S1c" armed)$(v "$S1c" lit)" = 11 ] && [ "$(gt "$(v "$S1c" plate)" 0.99)" = 1 ] && echo 1)" "$S1c"
-D1=$(pixdiff "$GOUT/off-600.png" "$F/warm-1-600ms.png")
+D1=$(pixdiff "$GOUT/off-600.png" "$F/warm-1-200ms.png")
 check "1: the warm frame differs from the warm-up-off frame by a visible blob (> 2000 px)" "$([ "${D1##* }" -gt 2000 ] 2>/dev/null && echo 1)" "differing px, largest blob: $D1"
 read -r ax ay aw ah <<< "$(box b)"; read -r cx cy cw ch <<< "$(box c)"
 check "1: the drop stacks c under b, one column" "$([ "$cx" -lt $((ax + aw)) ] && [ "$ax" -lt $((cx + cw)) ] && [ $((ay + ah + 14)) = "$cy" ] && echo 1)" "b $ax,$ay ${aw}x$ah c $cx,$cy"
 
 # ---- 2. warm-up on, let go before the hold completes: no stack, the light out
 setk true true
-fresh; drag c $UX $UY 1200; at $((ARRIVE + 600)); W2=$(field warm); drag_end
+fresh; drag c $UX $UY 1000; at $((ARRIVE + 600)); W2=$(field warm); drag_end
 sleep 0.5; S2=$(st)
 check "2: (set-up) it was warming" "$(gt "$W2" 0.05)" "warm=$W2"
-check "2: let go at 1.2 s: the plain drop, no stack" "$(is "$(lay)" "$R_UNDER")" "$(lay)"
+check "2: let go at 1 s: the plain drop, no stack" "$(is "$(lay)" "$R_UNDER")" "$(lay)"
 check "2: ... and the light is out" "$(is "$(v "$S2" warm) $(v "$S2" level) $(v "$S2" lit)" "0.000 0.000 0")" "$S2"
 
 # ---- 4. warming, then moved away: out within 0.6 s
-# (the pointer arrives about 0.2 s into the drag; it leaves 1.5 s after that)
-fresh; drag c $UX $UY 1500 "move $MX $MY 3" "wait 1200"; at $((ARRIVE + 600)); W4a=$(field warm)
-at 1820; pic "$F/warm-4-fading.png"; W4b=$(field warm); at $((ARRIVE + 1500 + 700)); S4=$(st); drag_end
+# (the pointer arrives about 0.2 s into the drag; it leaves 1 s after that)
+fresh; drag c $UX $UY 1000 "move $MX $MY 3" "wait 1200"; at $((ARRIVE + 600)); W4a=$(field warm)
+at 1320; pic "$F/warm-4-fading.png"; W4b=$(field warm); at $((ARRIVE + 1000 + 700)); S4=$(st); drag_end
 echo "4: warm $W4a, just after leaving $W4b"
 check "4: (set-up) warming under b" "$(gt "$W4a" 0.05)" "warm=$W4a"
 check "4: moved to the middle of a: the light out within 0.6 s, nothing armed" "$(is "$(v "$S4" warm) $(v "$S4" armed) $(v "$S4" lit)" "0.000 0 0")" "$S4"

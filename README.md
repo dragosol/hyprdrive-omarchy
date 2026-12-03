@@ -183,11 +183,11 @@ at a size you like reopens at that size. Best on large displays.
 
 **Stack windows in columns** (off by default; panel -> Mosaic,
 `mosaic:stack_columns`): Super+drag a window and hold it above or below another
-for two seconds (`mosaic:stack_hold_ms`). The two light up a little more every
-moment of the hold (`mosaic:stack_warmup`), then as a group; let go and they
-stack in one column, which the mosaic places like one window. It works on the
-zoomed-out canvas too. Move away before letting go to cancel, and drag a window
-out of the column to unstack it.
+for a second and a half (`mosaic:stack_hold_ms`). The two light up a little
+more every moment of the hold (`mosaic:stack_warmup`), then as a group; let go
+and they stack in one column, which the mosaic places like one window. It works
+on the zoomed-out canvas too. Move away before letting go to cancel, and drag a
+window out of the column to unstack it.
 
 **Infinite canvas** (off by default; panel -> Mosaic): instead of tiling when
 the windows no longer fit, they keep their sizes and spill past the screen,

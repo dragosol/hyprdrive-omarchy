@@ -192,7 +192,7 @@ static void registerConfigValuesFor() {
                                   "there and they stack in one column, which the mosaic places as one; drag a window out to unstack it",
                                   false));
     addKey(makeShared<CIntValue>(KEY("mosaic:stack_hold_ms"), "mosaic: how long a dragged window is held above or below another before letting go stacks them",
-                                 2000, SIntValueOptions{.min = 500, .max = 5000}));
+                                 1500, SIntValueOptions{.min = 500, .max = 5000}));
     // THE WARM-UP (owner, 2026-12-03: "I get no indication it's working"):
     // the group lights a little more every moment of the hold, before it arms.
     addKey(makeShared<CBoolValue>(KEY("mosaic:stack_warmup"), "mosaic: show the stack lighting up while a dragged window is held, before it arms", true));
