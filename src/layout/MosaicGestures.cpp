@@ -655,7 +655,7 @@ namespace Hyprdrive::Mosaic {
             r.x = LOST.x;
         else if (LOST.x < 0 && P.x <= B.x + 1 && OUTER(Math::DIRECTION_LEFT))
             r.x = LOST.x;
-        if (canvasAllDirections()) {
+        if (A ? canvasAllDirections() : C->pansVertically()) {
             if (LOST.y > 0 && P.y >= B.y + B.h - 2 && OUTER(Math::DIRECTION_DOWN))
                 r.y = LOST.y;
             else if (LOST.y < 0 && P.y <= B.y + 1 && OUTER(Math::DIRECTION_UP))
@@ -728,7 +728,7 @@ namespace Hyprdrive::Mosaic {
                     push.x = -1;
                 else if (P.x >= B.x + B.w - EDGE_ZONE && OUTER(Math::DIRECTION_RIGHT))
                     push.x = 1;
-                if (canvasAllDirections()) {
+                if (canvasOf(MON->m_activeWorkspace)->pansVertically()) {
                     if (P.y <= B.y + EDGE_ZONE && OUTER(Math::DIRECTION_UP))
                         push.y = -1;
                     else if (P.y >= B.y + B.h - EDGE_ZONE && OUTER(Math::DIRECTION_DOWN))

@@ -268,6 +268,36 @@ int main() {
         expect(CMS < 40.0, "and on the canvas under its 40 ms budget");
     }
 
+    // ---- A STACK TALLER THAN THE SCREEN (owner, 2026-12-03: "it doesn't move
+    // focus to a stack item off the screen", "not even zoom out shows the stack
+    // fully"): on the canvas the column is packed whole, so the canvas -- the
+    // view's pan, the edge push and the zoomed-out view -- holds all of it.
+    // Before, packCanvas cut every item to the screen, the column included:
+    // the canvas came out one screen tall and the column ran off it.
+    for (const bool TWOD : {true, false}) {
+        const std::vector<SRect> S{{0, 0, 600, 300}, {0, 0, 500, 250}, {0, 0, 600, 300}, {0, 0, 1400, 900}, {0, 0, 800, 500}};
+        std::vector<SMember>     M(5);
+        for (size_t i = 0; i < 4; ++i)
+            M[i] = {.stack = 1, .order = static_cast<double>(i)};
+        const auto IT = items(S, M, GAP);
+        expect(IT.sizes.size() == 2 && IT.sizes[IT.itemOf[0]].h > AREA.h, "four windows stacked: one item taller than the screen");
+        const auto P   = Hyprdrive::MosaicPack::packCanvas(IT.sizes, AREA, std::nullopt, GAP, TWOD, nullptr, true);
+        const auto OUT = expand(IT, P.rects, S, GAP);
+        bool       in  = true, apart = true;
+        for (size_t i = 0; i < OUT.size(); ++i) {
+            in = in && OUT[i].x >= -0.5 && OUT[i].y >= -0.5 && OUT[i].x + OUT[i].w <= P.w + 0.5 && OUT[i].y + OUT[i].h <= P.h + 0.5;
+            for (size_t j = i + 1; j < OUT.size(); ++j)
+                apart = apart && !overlaps(OUT[i], OUT[j]);
+        }
+        expect(P.rects[IT.itemOf[0]].h == IT.sizes[IT.itemOf[0]].h, TWOD ? "the column keeps its whole height (all directions)" : "the column keeps its whole height (horizontal)");
+        expect(P.h >= IT.sizes[IT.itemOf[0]].h - 0.5 && P.screensY >= 2, "the canvas is as tall as the column");
+        expect(in, "every window of the column lies on the canvas");
+        expect(apart, "no window overlaps another");
+        // Not clamped (the plain windows' own rule, unchanged): an item is cut to the screen.
+        const auto Q = Hyprdrive::MosaicPack::packCanvas({{0, 0, 2400, 1500}}, AREA, std::nullopt, GAP, TWOD, nullptr);
+        expect(Q.rects.size() == 1 && Q.rects[0].w == AREA.w && Q.rects[0].h == AREA.h, "a window bigger than the screen is still shown screen sized");
+    }
+
     std::printf("mosaic_stack_model_test: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;
 }
