@@ -346,6 +346,8 @@ var sections = [
           desc: "Super+drag a window and hold it above or below another: after the hold time the two light up as a group, and letting go there stacks them in one column, which the mosaic places like one window. Drag a window out of the column to take it out. Off, a drag only rearranges." },
         { type: "slider", key: P + "mosaic:stack_hold_ms", label: "Hold time", min: 500, max: 5000, step: 100, unit: "ms", when: "stackOn",
           desc: "How long you hold a dragged window above or below another before it stacks with it." },
+        { type: "toggle", key: P + "mosaic:stack_warmup", label: "Light up while holding", when: "stackOn",
+          desc: "While you hold a dragged window above or below another, the group lights up a little more every moment, with a bar filling in the gap, so you can see the hold counting. Off, nothing shows until the hold is complete." },
         { type: "toggle", key: P + "mosaic:infinite_canvas", label: "Infinite canvas", when: "mosaicOn",
           desc: "When windows no longer fit the screen, they keep their size and spill onto a canvas you pan across, instead of tiling. Hold Super and move the pointer to see every window on it." },
         { type: "choice", key: P + "mosaic:canvas_directions", label: "Canvas directions", when: "canvasOn",

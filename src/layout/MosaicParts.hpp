@@ -2168,7 +2168,14 @@ namespace Hyprdrive::Mosaic {
                 // the cluster packs around it.
                 const Vector2D C = (HERE.pos() + HERE.size() / 2.0 - Z0) / S;
                 forgetArrangement();
-                m_canvasDrop = SCanvasDropAt{m_entries[sc<size_t>(I)].target, MosaicPack::SCanvasDrop{.x = C.x, .y = C.y, .oldW = m_canvas.w, .oldH = m_canvas.h}};
+                // HELD ABOVE OR BELOW A WINDOW until the stack armed
+                // (MosaicStackHold.cpp, mosaic:stack_columns): it joins that
+                // stack, placed as the plain drop after a hold places it
+                // (joinHeldStack's m_dropAt, which the canvas turns into its
+                // drop), instead of where it was let go. A resize never arms.
+                const auto TGT = m_entries[sc<size_t>(I)].target.lock();
+                if (RESIZED || !TGT || !joinHeldStack(TGT))
+                    m_canvasDrop = SCanvasDropAt{m_entries[sc<size_t>(I)].target, MosaicPack::SCanvasDrop{.x = C.x, .y = C.y, .oldW = m_canvas.w, .oldH = m_canvas.h}};
                 m_zDrag.reset();
                 m_zDragMoved = false;
                 m_zCorner    = Layout::CORNER_NONE;
@@ -2206,6 +2213,16 @@ namespace Hyprdrive::Mosaic {
         // Where it is drawn, with the pointer at `p` (zoomMove's box).
         CBox zoomCarriedBox(const Vector2D& p) const {
             return CBox{p - m_zGrab, m_zDragSize};
+        }
+        // A window as the zoomed-out view draws it now, and the scale it is
+        // drawn at (1 = the layout's own size): the stack hold's hit test and
+        // its light on the zoomed-out canvas (MosaicStackHold.cpp).
+        std::optional<CBox> zoomDrawnBox(const PHLWINDOW& w) const {
+            return zoomBoxOf(w, m_zoomZ);
+        }
+        double zoomDrawScale() const {
+            const auto FIT = zoomFit();
+            return FIT ? 1.0 + (FIT->first - 1.0) * std::clamp(m_zoomZ, 0.0, 1.0) : 1.0;
         }
         // Super let go mid-drag: the drag is off, the window goes back.
         void zoomDragCancel() {
@@ -2793,19 +2810,19 @@ namespace Hyprdrive::Mosaic {
         // highlight showed. The column lands where that window's group stood
         // (the drop's hint, as any drop: PackHint), grown down (below) or up
         // (above) from it.
-        void joinHeldStack(const SP<Layout::ITarget>& target) {
+        bool joinHeldStack(const SP<Layout::ITarget>& target) {
             if (!target || !stacksOn())
-                return;
+                return false;
             const auto DROP = armedStackFor(target->window());
             if (!DROP || !DROP->over || DROP->zone == MosaicStack::EZone::NONE)
-                return;
+                return false;
             const int MI = indexOf(target);
             int       TI = -1;
             for (size_t i = 0; i < m_entries.size(); ++i)
                 if (const auto T = m_entries[i].target.lock(); T && T->window() == DROP->over)
                     TI = sc<int>(i);
             if (MI < 0 || TI < 0 || MI == TI)
-                return;
+                return false;
             // Where the group stands now, before it grows.
             const auto GROUP = stackWindows(DROP->over);
             CBox       u;
@@ -2841,6 +2858,7 @@ namespace Hyprdrive::Mosaic {
             ++m_edits;
             trace(std::format("stack: {} joins {} {} (stack {})", appOf(target->window()), appOf(DROP->over), DROP->zone == MosaicStack::EZone::ABOVE ? "above" : "below",
                               m_entries[sc<size_t>(MI)].stack));
+            return true;
         }
         // The windows of `w`'s stack, top to bottom; just `w` when it has none.
         std::vector<PHLWINDOW> stackWindows(const PHLWINDOW& w) const {
@@ -2861,10 +2879,13 @@ namespace Hyprdrive::Mosaic {
             return out;
         }
         // The windows a held drag can stack with: the mosaic or the canvas
-        // (never the tiles, which are dwindle's), at rest, not zoomed out.
-        std::vector<PHLWINDOW> stackableWindows() const {
+        // (never the tiles, which are dwindle's), at rest, not zoomed out --
+        // unless `zoomedOut`: the zoomed-out canvas's own carry, where every
+        // window is drawn off its layout box (MosaicStackHold.cpp hit-tests
+        // them where they are drawn, zoomDrawnBox).
+        std::vector<PHLWINDOW> stackableWindows(bool zoomedOut = false) const {
             std::vector<PHLWINDOW> out;
-            if (!(m_asMosaic || m_asCanvas) || m_zoomed || m_resize)
+            if (!(m_asMosaic || m_asCanvas) || (m_zoomed && !zoomedOut) || m_resize)
                 return out;
             for (const auto& E : m_entries)
                 if (const auto T = E.target.lock(); T && T->window())

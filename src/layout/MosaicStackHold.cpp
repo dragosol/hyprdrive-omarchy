@@ -1,6 +1,8 @@
 // Mosaic: STACKS IN COLUMNS, the compositor half (MosaicStackModel.hpp has the
 // pure half and the owner's request). While a Super+drag carries a window over
-// a Mosaic desktop with mosaic:stack_columns on, the pointer held in another
+// a Mosaic desktop with mosaic:stack_columns on -- Hyprland's own drag, or the
+// zoomed-out canvas's (CMosaicAlgorithm::zoomPress/zoomMove: the window
+// carried where it is drawn, zoomed) -- the pointer held in another
 // window's top or bottom zone (MosaicStack::zoneAt) for mosaic:stack_hold_ms
 // arms a stack: the window and the rest of its stack light up as one group,
 // a bar in the gap shows where the dragged window goes, and the dragged window
@@ -16,10 +18,26 @@
 // renderSwapLabel), its icon line art beside the word, without the swap's
 // OutBack pop so it reverses as smoothly as it comes in.
 //
-// NOTHING SHOWS, AND NOTHING IS ASKED FOR, BEFORE THE HOLD COMPLETES: a drag
-// that never holds 2 s draws and damages exactly what it did before. The hold
-// is counted on a timer (a still hand sends no motion), the fade's frames come
-// from that timer too (FramePump::request after the pass, never from inside it).
+// THE WARM-UP (owner, 2026-12-03: "I get no indication it's working ... it
+// should also start 'heating up the selection candidates for a column'";
+// mosaic:stack_warmup, on by default): from a short grace into the hold
+// (MosaicStack::WARM_GRACE_MS, so a drag sweeping across windows does not
+// flicker them), the candidate group's wash and ring rise toward half light
+// and the bar in the gap grows from nothing to its armed width, as the hold's
+// progress; armed, the BorderFade light carries the plate on to full and the
+// dim and the label come in. Leaving fades it from where it is; coming back
+// while it still shows resumes there (MosaicStack::SWarm, warmHeldMs). Off,
+// nothing shows, and nothing is asked for, before the hold completes: a drag
+// that never holds 2 s draws and damages exactly what it did before. A drop
+// before the hold completes never stacks, warm or not.
+//
+// ZOOMED OUT the hit test, the zones and the light use the windows as the
+// zoomed view draws them (zoomDrawnBox; the gap and the zones' least depth
+// scaled with it), and the release (zoomRelease) joins the stack.
+//
+// The hold is counted on a timer (a still hand sends no motion), the light's
+// frames come from that timer too (FramePump::request after the pass, never
+// from inside it).
 #include "MosaicParts.hpp"
 #include "MosaicStackModel.hpp"
 #include "BorderFade.hpp"
@@ -38,6 +56,7 @@ namespace Hyprdrive::Mosaic {
         constexpr float WASH_A  = 0.16F; // the group's wash at full light, over its windows
         constexpr float DIM_A   = 0.62F; // hold to swap's dim (OverviewDrag.cpp SWAP_DIM_A)
         constexpr int   TICK_MS = 8;     // half a 60 Hz frame while the light moves
+        using TP                = std::chrono::steady_clock::time_point;
 
         MosaicStack::SHold g_hold;
         PHLWINDOWREF       g_dragged;     // the window the drag carries
@@ -57,6 +76,14 @@ namespace Hyprdrive::Mosaic {
         bool                      g_lit       = false; // the light's target: on
         float                     g_level     = 0.F;   // the light now, 0..1 (BorderFade, read each tick and each frame)
         MONITORID                 g_drewOn    = MONITOR_INVALID; // the plate went down this frame (under the dragged window)
+        // The warm-up (MosaicStack::SWarm): the progress shown, and whether
+        // its target follows the hold (the candidate is the group shown).
+        MosaicStack::SWarm        g_warm;
+        bool                      g_warmFollow = false;
+        // The drag is the zoomed-out canvas's; the scale the windows are drawn
+        // at (kept while the light fades out after it).
+        bool                      g_zoomed = false;
+        double                    g_scale  = 1.0;
         wl_event_source*          g_timer     = nullptr;
         CHyprSignalListener       g_renderHook;
 
@@ -67,6 +94,13 @@ namespace Hyprdrive::Mosaic {
 
         bool drawable(const CBox& b) {
             return std::isfinite(b.x) && std::isfinite(b.y) && std::isfinite(b.w) && std::isfinite(b.h) && b.w >= 2 && b.h >= 2;
+        }
+
+        bool warmupOn() {
+            if (!Hyprdrive::Config::g_pluginKeysRegistered)
+                return true;
+            static auto& VAL = Hyprdrive::Config::valueRef<Hyprlang::INT>("plugin:hyprdrive:mosaic:stack_warmup");
+            return *VAL != 0;
         }
 
         double holdMs() {
@@ -123,12 +157,17 @@ namespace Hyprdrive::Mosaic {
             return GAPS ? sc<double>(GAPS->m_left + GAPS->m_right) : 10.0;
         }
 
+        // The gap as the windows are drawn (smaller on the zoomed-out canvas).
+        double drawnGap() {
+            return gapOf() * g_scale;
+        }
+
         // Where on the screen the light (and the label) are: what a tick damages.
         void requestFrames() {
             const auto M = g_monitor.lock();
             if (!M)
                 return;
-            if (const auto P = plateBox(M, gapOf())) {
+            if (const auto P = plateBox(M, drawnGap())) {
                 const double R    = 8.0 * M->m_scale; // the ring and the bar, outside the plate
                 const CBox   AREA = CBox{P->x - R, P->y - R, P->w + 2 * R, P->h + 2 * R};
                 Hyprdrive::FramePump::request(M, g_lastPlate ? unite(AREA, *g_lastPlate) : AREA);
@@ -174,27 +213,68 @@ namespace Hyprdrive::Mosaic {
             return W && Desktop::View::validMapped(W) ? W : nullptr;
         }
 
+        // The window carried now: Hyprland's drag, or the zoomed-out canvas's
+        // (Mosaic::zoomCarried: moved, not a corner being resized). `zoomed`
+        // and `algo` say which, and whose canvas.
+        PHLWINDOW carriedNow(bool* zoomed = nullptr, CMosaicAlgorithm** algo = nullptr) {
+            if (zoomed)
+                *zoomed = false;
+            if (const auto W = draggedNow())
+                return W;
+            auto* A = liveZoomed();
+            const auto W = A ? zoomCarried() : PHLWINDOW{};
+            if (!W || !Desktop::View::validMapped(W))
+                return nullptr;
+            if (zoomed)
+                *zoomed = true;
+            if (algo)
+                *algo = A;
+            return W;
+        }
+
+        // The warm-up's target at `now`: the hold's progress while it follows
+        // the hold (1 once armed), 0 otherwise.
+        double warmTargetNow(TP now) {
+            if (!g_warmFollow)
+                return 0.0;
+            return g_hold.armed ? 1.0 : MosaicStack::warmProgress(MosaicStack::heldMs(g_hold, now), holdMs());
+        }
+        bool warmMovingNow(TP now) {
+            return MosaicStack::warmMoving(g_warm, warmTargetNow(now));
+        }
+
         // One step of the hold: the candidate under the pointer, the clock,
         // the light's target, and when to look again.
         void update() {
-            const auto NOW     = std::chrono::steady_clock::now();
-            const auto DRAGGED = stacksOn() ? draggedNow() : PHLWINDOW{};
-            PHLWINDOW  over;
-            auto       zone = MosaicStack::EZone::NONE;
-            CMosaicAlgorithm* A = nullptr;
+            const auto        NOW = std::chrono::steady_clock::now();
+            bool              zoomed = false;
+            CMosaicAlgorithm* A      = nullptr;
+            const auto        DRAGGED = stacksOn() ? carriedNow(&zoomed, &A) : PHLWINDOW{};
+            PHLWINDOW         over;
+            auto              zone  = MosaicStack::EZone::NONE;
+            double            scale = 1.0;
             if (DRAGGED) {
                 const Vector2D P = g_pInputManager->getMouseCoordsInternal();
-                A                = algoAt(P);
+                if (!zoomed)
+                    A = algoAt(P);
                 if (A) {
-                    const double GAP = gapOf();
-                    for (const auto& W : A->stackableWindows()) {
+                    // Zoomed out: the windows where they are drawn, the gap and
+                    // the zones' least depth at the drawn scale (a small tile
+                    // keeps a middle to drop on).
+                    scale              = zoomed ? std::clamp(A->zoomDrawScale(), 0.05, 1.0) : 1.0;
+                    const double GAP   = gapOf() * scale;
+                    const double DEPTH = zoomed ? std::max(MosaicStack::ZONE_MIN_ZOOMED, MosaicStack::ZONE_MIN * scale) : MosaicStack::ZONE_MIN;
+                    for (const auto& W : A->stackableWindows(zoomed)) {
                         if (W == DRAGGED)
                             continue;
                         const auto T = W->layoutTarget();
                         if (!T)
                             continue;
-                        const CBox B = T->position();
-                        const auto Z = MosaicStack::zoneAt({B.x, B.y, B.w, B.h}, P.x, P.y, GAP);
+                        const auto ZB = zoomed ? A->zoomDrawnBox(W) : std::optional<CBox>{T->position()};
+                        if (!ZB)
+                            continue;
+                        const CBox B = *ZB;
+                        const auto Z = MosaicStack::zoneAt({B.x, B.y, B.w, B.h}, P.x, P.y, GAP, DEPTH);
                         if (Z != MosaicStack::EZone::NONE) {
                             over = W;
                             zone = Z;
@@ -206,27 +286,62 @@ namespace Hyprdrive::Mosaic {
             if (DRAGGED != g_dragged.lock())
                 g_hold = {};
             g_dragged = DRAGGED;
-            const double LEFT = MosaicStack::step(g_hold, over.get(), zone, NOW, holdMs(), g_level > 0.F);
-            g_over            = over;
-            g_zone            = zone;
+            if (DRAGGED) {
+                g_zoomed = zoomed;
+                g_scale  = scale;
+            }
+            const bool WARM = warmupOn();
+            // The candidate is the group shown (warming, lit, or still fading).
+            bool same = over && over == g_litOver.lock() && zone == g_litZone && !g_group.empty();
+            // Back on it while its warm-up still shows: the hold goes on from there.
+            const double RESUME = WARM && same && !g_lit ? MosaicStack::warmHeldMs(g_warm.p, holdMs()) : 0.0;
+            const double LEFT   = MosaicStack::step(g_hold, over.get(), zone, NOW, holdMs(), g_level > 0.F, RESUME);
+            g_over              = over;
+            g_zone              = zone;
 
             const bool WAS = g_lit;
             g_lit          = DRAGGED && over && g_hold.armed;
             if (g_lit && (!WAS || over != g_litOver.lock() || zone != g_litZone)) {
                 // The group as it stands: the window held over and its stack.
+                const bool KNOWN = same;
                 g_group.clear();
                 for (const auto& W : A->stackWindows(over))
                     g_group.emplace_back(W);
+                if (!KNOWN)
+                    g_dragBox.reset();
                 g_litOver = over;
                 g_litZone = zone;
                 g_monitor = over->m_monitor;
-                trace(std::format("stack hold: {} {} {} -- lit ({} in the group)", appOf(DRAGGED), zone == MosaicStack::EZone::ABOVE ? "above" : "below", appOf(over),
-                                  g_group.size()));
+                same      = true;
+                trace(std::format("stack hold: {} {} {} -- lit ({} in the group{})", appOf(DRAGGED), zone == MosaicStack::EZone::ABOVE ? "above" : "below", appOf(over),
+                                  g_group.size(), zoomed ? ", zoomed out" : ""));
             } else if (!g_lit && WAS)
                 trace("stack hold: out");
 
+            // The warm-up: a new candidate takes the light once the grace is
+            // over and whatever showed before has gone out (one plate, never a
+            // jump from one group to another).
+            const double PROG = DRAGGED && over && !g_hold.armed ? MosaicStack::warmProgress(MosaicStack::heldMs(g_hold, NOW), holdMs()) : 0.0;
+            g_warmFollow      = WARM && DRAGGED && over && same;
+            MosaicStack::advance(g_warm, warmTargetNow(NOW), NOW);
+            if (WARM && DRAGGED && over && !same && PROG > 0.0 && !g_lit && g_level <= 0.F && g_warm.p <= 0.0) {
+                g_group.clear();
+                for (const auto& W : A->stackWindows(over))
+                    g_group.emplace_back(W);
+                g_litOver    = over;
+                g_litZone    = zone;
+                g_monitor    = over->m_monitor;
+                g_warm       = {};
+                g_warmFollow = true;
+                same         = true;
+                g_dragBox.reset();
+                MosaicStack::advance(g_warm, warmTargetNow(NOW), NOW);
+                trace(std::format("stack hold: {} {} {} -- warming ({} in the group{})", appOf(DRAGGED), zone == MosaicStack::EZone::ABOVE ? "above" : "below", appOf(over),
+                                  g_group.size(), zoomed ? ", zoomed out" : ""));
+            }
+
             bool shifted = false;
-            if (g_lit) {
+            if (DRAGGED && same && (g_lit || g_warm.p > 0.0)) {
                 const CBox NEW = drawnBox(DRAGGED);
                 shifted        = !g_dragBox || g_dragBox->pos() != NEW.pos() || g_dragBox->size() != NEW.size();
                 g_dragBox      = NEW;
@@ -234,8 +349,9 @@ namespace Hyprdrive::Mosaic {
             // The light at this instant (BorderFade lands exactly on 0 or 1).
             if (!g_group.empty())
                 g_level = Hyprdrive::BorderFade::mix(g_monitor.lock(), lightKey(), g_lit);
-            // Frames while the light moves; a wake-up when the hold completes.
-            const bool MOVING = g_lit ? g_level < 1.F : g_level > 0.F;
+            // Frames while the light moves; a wake-up when the grace or the
+            // hold completes.
+            const bool MOVING = (g_lit ? g_level < 1.F : g_level > 0.F) || (!g_group.empty() && warmMovingNow(NOW));
             if (MOVING) {
                 requestFrames();
                 arm(TICK_MS);
@@ -244,17 +360,25 @@ namespace Hyprdrive::Mosaic {
                 // motion inside the zone) -- its old and new edges repainted.
                 requestFrames();
                 arm(50);
-            } else if (DRAGGED && over && LEFT > 0)
-                arm(sc<int>(std::ceil(LEFT)) + 1);
-            else if (DRAGGED && g_lit)
+            } else if (WARM && DRAGGED && over && !same && PROG > 0.0) {
+                arm(TICK_MS); // the candidate takes the light at the next look
+            } else if (DRAGGED && over && LEFT > 0) {
+                // Before the grace is over (warm-up on): wake when it is, to
+                // start the light; otherwise when the hold completes.
+                const double HELD  = MosaicStack::heldMs(g_hold, NOW);
+                const double GRACE = MosaicStack::WARM_GRACE_MS - HELD;
+                arm(sc<int>(std::ceil(WARM && GRACE > 0.0 ? std::min(GRACE, LEFT) : LEFT)) + 1);
+            } else if (DRAGGED && g_lit)
                 arm(50); // lit and still: a slow look (the pointer may rest; a window may close)
             else {
                 disarm();
-                if (!g_lit && g_level <= 0.F) {
+                if (!g_lit && g_level <= 0.F && g_warm.p <= 0.0) {
                     g_group.clear();
                     g_litOver.reset();
+                    g_litZone = MosaicStack::EZone::NONE;
                     g_dragBox.reset();
                     g_lastPlate.reset();
+                    g_warm = {};
                 }
             }
         }
@@ -296,14 +420,20 @@ namespace Hyprdrive::Mosaic {
 
         // The group plate (wash + ring) and the bar in the gap where the
         // dragged window goes. Under the dragged window when it is drawn here.
+        // Its light: the armed light (g_level) or the warm-up's, whichever is
+        // more -- the warm-up rises to WARM_PEAK, the armed light carries it
+        // on to 1, and either fades out alone.
         void drawPlate(const PHLMONITOR& m) {
             const auto G = liveGroup();
             if (G.empty())
                 return;
-            g_level = Hyprdrive::BorderFade::mix(m, lightKey(), g_lit);
-            if (g_level <= 0.F)
+            g_level         = Hyprdrive::BorderFade::mix(m, lightKey(), g_lit);
+            const auto NOW  = std::chrono::steady_clock::now();
+            const double WP = MosaicStack::advance(g_warm, warmTargetNow(NOW), NOW); // time-based: the same value the tick would read
+            const float  PL = std::max(g_level, sc<float>(MosaicStack::warmPlate(WP)));
+            if (PL <= 0.F)
                 return;
-            const double GAP   = gapOf();
+            const double GAP   = drawnGap();
             const auto   PLATE = plateBox(m, GAP);
             if (!PLATE)
                 return;
@@ -312,13 +442,14 @@ namespace Hyprdrive::Mosaic {
             const float  POWER = Hyprdrive::Config::themeRoundingPower();
             const double PAD   = std::max(2.0, GAP / 2.0 - 1.0);
             const int    ROUND = sc<int>(std::round((sc<double>(G.front()->presentation().rounding()) + G.front()->presentation().borderSize() + PAD) * SC));
-            // An eased rise: the plate grows out of the group by a few px as it lights.
-            const double GROW = (1.0 - g_level) * 6.0 * SC;
+            // An eased rise: the plate grows out of the group by a few px as it
+            // lights (fewer on the zoomed-out canvas's small tiles).
+            const double GROW = (1.0 - PL) * 6.0 * SC * std::clamp(g_scale, 0.35, 1.0);
             CBox         P{PLATE->x + GROW, PLATE->y + GROW, PLATE->w - 2 * GROW, PLATE->h - 2 * GROW};
             P.round();
             const int R = std::clamp(ROUND, 0, sc<int>(std::min(P.w, P.h) / 2.0));
-            drawRect(P, ACC.modifyA(WASH_A * g_level), R, POWER);
-            drawRing(P, ACC, g_level, sc<int>(std::round(2.0 * SC)), R, POWER);
+            drawRect(P, ACC.modifyA(WASH_A * PL), R, POWER);
+            drawRing(P, ACC, PL, sc<int>(std::round(2.0 * SC)), R, POWER);
 
             // The bar: across the window held over, in the gap on its zone's side.
             const auto OVER = g_litOver.lock();
@@ -327,10 +458,15 @@ namespace Hyprdrive::Mosaic {
             const CBox   O     = drawnBox(OVER);
             const double THICK = std::clamp(GAP * 0.5, 3.0, 6.0);
             const double EDGE  = g_litZone == MosaicStack::EZone::ABOVE ? O.y - GAP / 2.0 : O.y + O.h + GAP / 2.0;
-            const double W     = O.w * (0.4 + 0.2 * g_level);
-            CBox         BAR   = toRender(CBox{O.x + (O.w - W) / 2.0, EDGE - THICK / 2.0, W, THICK}, m);
+            // Armed: 40% of the window growing to 60% with the light. Warming:
+            // growing from nothing as the hold's progress -- the hold counting.
+            const double W  = O.w * std::max(g_level > 0.F ? 0.4 + 0.2 * g_level : 0.0, MosaicStack::warmBarWidth(WP));
+            const float  BA = std::max(g_level, sc<float>(MosaicStack::warmBarAlpha(WP)));
+            if (W < 1.0 || BA <= 0.F)
+                return;
+            CBox BAR = toRender(CBox{O.x + (O.w - W) / 2.0, EDGE - THICK / 2.0, W, THICK}, m);
             BAR.round();
-            drawRect(BAR, ACC.modifyA(g_level), sc<int>(BAR.h / 2.0), 2.F);
+            drawRect(BAR, ACC.modifyA(BA), sc<int>(BAR.h / 2.0), 2.F);
         }
 
         // Over the dragged window: hold to swap's dim and its label, "Stack".
@@ -394,7 +530,7 @@ namespace Hyprdrive::Mosaic {
                 }
             } else if (stage == RENDER_POST_WINDOW) {
                 const auto W = ctx.m_data.currentWindow.lock();
-                if (W && W == DRAGGED && g_drewOn == M->m_id && draggedNow() == W)
+                if (W && W == DRAGGED && g_drewOn == M->m_id && carriedNow() == W)
                     drawLabel(M, W); // after its main pass: on the window, under its popups' turn
             } else if (stage == RENDER_POST_WINDOWS) {
                 // Not drawn under the dragged window (it is not on this
@@ -433,19 +569,27 @@ namespace Hyprdrive::Mosaic {
     }
 
     void stackPointer() {
-        if (draggedNow() || g_dragged.lock() || g_level > 0.F || g_lit)
+        if (draggedNow() || g_dragged.lock() || g_level > 0.F || g_lit || g_warm.p > 0.0 || (stacksOn() && carriedNow()))
             update();
     }
 
     bool stackAnimating(const PHLMONITOR& monitor) {
-        return !g_group.empty() && monitor && monitor == g_monitor.lock() && (g_lit ? g_level < 1.F : g_level > 0.F);
+        return !g_group.empty() && monitor && monitor == g_monitor.lock() &&
+            ((g_lit ? g_level < 1.F : g_level > 0.F) || warmMovingNow(std::chrono::steady_clock::now()));
     }
 
     std::string stackReport() {
-        const auto D = g_dragged.lock(), O = g_over.lock(), L = g_litOver.lock();
-        return std::format("stack: on={} dragging={} over={} zone={} armed={} lit={} level={:.3f} group={} holdMs={:.0f}", stacksOn() ? 1 : 0, D ? appOf(D) : "-",
-                           O ? appOf(O) : "-", g_zone == MosaicStack::EZone::ABOVE ? "above" : g_zone == MosaicStack::EZone::BELOW ? "below" : "none", g_hold.armed ? 1 : 0,
-                           g_lit ? 1 : 0, g_level, g_group.size(), holdMs());
+        const auto   D = g_dragged.lock(), O = g_over.lock();
+        const auto   NOW  = std::chrono::steady_clock::now();
+        const double PROG = g_hold.armed ? 1.0 : g_hold.target ? MosaicStack::warmProgress(MosaicStack::heldMs(g_hold, NOW), holdMs()) : 0.0;
+        // progress: the hold's share done (1 = armed); warm: the warm-up's
+        // light shown (0..1, the plate at WARM_PEAK of it); plate: the light
+        // drawn (the armed level or the warm-up's, whichever is more).
+        return std::format("stack: on={} dragging={} zoomed={} over={} zone={} armed={} lit={} level={:.3f} group={} holdMs={:.0f} warmup={} progress={:.3f} "
+                           "warm={:.3f} plate={:.3f} scale={:.3f}",
+                           stacksOn() ? 1 : 0, D ? appOf(D) : "-", D && g_zoomed ? 1 : 0, O ? appOf(O) : "-",
+                           g_zone == MosaicStack::EZone::ABOVE ? "above" : g_zone == MosaicStack::EZone::BELOW ? "below" : "none", g_hold.armed ? 1 : 0, g_lit ? 1 : 0, g_level,
+                           g_group.size(), holdMs(), warmupOn() ? 1 : 0, PROG, g_warm.p, std::max(sc<double>(g_level), MosaicStack::warmPlate(g_warm.p)), g_scale);
     }
 
     void stackInit() {
@@ -471,7 +615,11 @@ namespace Hyprdrive::Mosaic {
         g_litOver.reset();
         g_dragBox.reset();
         g_lastPlate.reset();
-        g_lit   = false;
-        g_level = 0.F;
+        g_lit        = false;
+        g_level      = 0.F;
+        g_warm       = {};
+        g_warmFollow = false;
+        g_zoomed     = false;
+        g_scale      = 1.0;
     }
 }
