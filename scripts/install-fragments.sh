@@ -10,6 +10,13 @@
 #   scripts/install-fragments.sh DIR        fragments only, for tests
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# The checkout this install is of. `hyprdrive update` installs from an export
+# of the checkout's commit (a scratch directory, removed after) and names the
+# checkout here: install.json records it as the source, and the marketplace
+# test below compares it. Every file is still taken from ROOT, except what is
+# left pointing into the checkout after the install (the hyprdrive link, and
+# hdpanel, whose 40-panel.lua binds hd-layout-cycle beside itself).
+CHECKOUT=${HYPRDRIVE_CHECKOUT:-$ROOT}
 # $XDG_CONFIG_HOME, as the loader, the binds, the panel copy and uninstall
 # already did (review, 2026-11-09): with it set, these landed in ~/.config,
 # where nothing loaded them, and uninstall then missed them.
@@ -97,7 +104,7 @@ PLUGIN_DEST=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/dragos.hyprdrive
 # ui/Panel.qml. The panel is already installed -- it IS this
 # checkout -- and copying ui/ over the clone's root would dirty it
 # and break `omarchy plugin update`.
-if [ -d "$PLUGIN_DEST" ] && [ "$(cd "$PLUGIN_DEST" && pwd -P)" = "$(cd "$ROOT" && pwd -P)" ]; then
+if [ -d "$PLUGIN_DEST" ] && [ "$(cd "$PLUGIN_DEST" && pwd -P)" = "$(cd "$CHECKOUT" && pwd -P)" ]; then
     echo "omarchy plugin: $PLUGIN_DEST is this checkout (marketplace install) -- panel already in place"
 elif [ -d "$PLUGIN_SRC" ]; then
     # The Omarchy shell watches this directory with inotify and re-initialises
@@ -166,9 +173,10 @@ fi
 # `hyprdrive update` on PATH: the copy beside the panel's hdpanel (a
 # marketplace install's own checkout, or the copied panel), and install.json --
 # the version, this checkout, and the Hyprland minor it is built for
-# (HYPRLAND_VERSION: its release line) -- for it to read.
-if [ -d "$PLUGIN_DEST" ] && [ "$(cd "$PLUGIN_DEST" && pwd -P)" = "$(cd "$ROOT" && pwd -P)" ]; then
-    CLI_SRC=$ROOT/ui/bin/hyprdrive
+# (HYPRLAND_VERSION: its release line) -- for it to read. The link is to the
+# checkout's copy, never ROOT's: an update's ROOT is an export it removes after.
+if [ -d "$PLUGIN_DEST" ] && [ "$(cd "$PLUGIN_DEST" && pwd -P)" = "$(cd "$CHECKOUT" && pwd -P)" ]; then
+    CLI_SRC=$CHECKOUT/ui/bin/hyprdrive
 else
     CLI_SRC=$PLUGIN_DEST/bin/hyprdrive
 fi
@@ -177,13 +185,13 @@ if [ -x "$CLI_SRC" ]; then
     ln -sfn "$CLI_SRC" "$HOME/.local/bin/hyprdrive"
     echo "cli: $HOME/.local/bin/hyprdrive (hyprdrive update)"
 fi
-python3 - "$ROOT" "$HOME/.local" <<'PY'
+python3 - "$ROOT" "$HOME/.local" "$CHECKOUT" <<'PY'
 import json, os, pathlib, sys
-root, prefix = sys.argv[1:3]
+root, prefix, checkout = sys.argv[1:4]
 state = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "hyprdrive"
 state.mkdir(parents=True, exist_ok=True)
 version = json.loads((pathlib.Path(root) / "manifest.json").read_text()).get("version", "")
-record = {"version": version, "source": root, "prefix": prefix}
+record = {"version": version, "source": checkout, "prefix": prefix}
 try:
     record["hyprland"] = (pathlib.Path(root) / "HYPRLAND_VERSION").read_text().strip()
 except OSError:
@@ -201,8 +209,8 @@ PY
 # Omarchy's own omarchy-restart-shell (it refuses while the session is locked).
 # `hyprdrive update` sets HYPRDRIVE_SHELL_RESTART=0 and restarts it after the
 # plugin reload instead, so the new panel and the new plugin start together.
-if [ -d "$PLUGIN_DEST" ] && [ "$(cd "$PLUGIN_DEST" && pwd -P)" = "$(cd "$ROOT" && pwd -P)" ]; then
-    PANEL_CTL=$ROOT/ui/bin/hdpanel
+if [ -d "$PLUGIN_DEST" ] && [ "$(cd "$PLUGIN_DEST" && pwd -P)" = "$(cd "$CHECKOUT" && pwd -P)" ]; then
+    PANEL_CTL=$CHECKOUT/ui/bin/hdpanel
 else
     PANEL_CTL=$PLUGIN_DEST/bin/hdpanel
 fi

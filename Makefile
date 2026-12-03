@@ -41,6 +41,21 @@ PKGS := pixman-1 libdrm hyprland pangocairo libinput libudev wayland-server \
 SRC_DIRS := $(sort $(dir $(wildcard src/*/*.cpp src/*/*.hpp src/*/*/*.cpp src/*/*/*.hpp)))
 SRC_INC  := $(addprefix -I,$(SRC_DIRS:/=))
 SRCS := $(wildcard src/*/*.cpp src/*/*/*.cpp)
+# ONLY THE COMMITTED SOURCES (marketplace review, 2026-12-03): in a git
+# checkout of this tree, a .cpp git does not track is not compiled, so a stray
+# file left in a reused checkout cannot end up in the plugin -- make says which
+# it skipped (`git add` one to build it). A tree that is not its own git
+# checkout (a tarball, the export `hyprdrive update` builds in) compiles what
+# it holds, as before.
+GIT_TOP := $(shell git rev-parse --show-toplevel 2>/dev/null)
+ifeq ($(GIT_TOP),$(realpath $(CURDIR)))
+TRACKED_SRCS := $(shell git ls-files -- 'src/*/*.cpp' 'src/*/*/*.cpp' 2>/dev/null)
+UNTRACKED_SRCS := $(filter-out $(TRACKED_SRCS),$(SRCS))
+ifneq ($(UNTRACKED_SRCS),)
+$(warning not compiled, not tracked by git: $(UNTRACKED_SRCS))
+endif
+SRCS := $(filter $(TRACKED_SRCS),$(SRCS))
+endif
 OBJS := $(addprefix .build/,$(notdir $(SRCS:.cpp=.o)))
 DEPS := $(OBJS:.o=.d)
 vpath %.cpp $(SRC_DIRS)
@@ -119,6 +134,7 @@ check: hyprdrive.so $(IME)
 	python3 tests/search_prefs_panel_test.py
 	python3 tests/hdicons_test.py
 	python3 tests/update_cli_test.py
+	python3 tests/update_clean_build_test.py
 	python3 tests/fragment_test.py
 	python3 tests/shell_restart_test.py
 	python3 tests/keybind_editor_test.py

@@ -39,7 +39,9 @@ upgraded; a Hyprland with no line yet gets nothing.
 Installing = the README's own steps in your checkout (the one `make install` ran
 from; a fresh clone in ~/.local/share/hyprdrive/src when there is none): fetch,
 check out the release, build it from scratch, install, reload the plugin. A checkout with local
-changes is left alone.
+changes is left alone. The build is of the commit checked out and nothing else: its
+files are exported to a fresh directory and built there, so a file in the checkout
+that is not part of that commit is never compiled.
 
 NETWORK. Only HTTPS to api.github.com and raw.githubusercontent.com (no
 redirects followed, 6 s timeout, every response capped in size), and git
@@ -57,6 +59,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -521,6 +524,33 @@ def checkout_dir(info):
     return None
 
 
+def export_commit(src, sha):
+    """THE BUILD IS OF THE COMMIT, NOTHING ELSE (marketplace review,
+    2026-12-03: a reused checkout "can contain untracked files", and the
+    Makefile compiles every src/*/*.cpp it finds). Exactly sha's tracked files,
+    as `git archive` writes them, in a new empty directory under the cache: no
+    untracked or ignored file, no edit to a tracked one, no .build/ left by an
+    older build. The caller removes it. None when the export fails."""
+    try:
+        CACHE.mkdir(parents=True, exist_ok=True)
+        dest = pathlib.Path(tempfile.mkdtemp(prefix="update-build-", dir=CACHE))
+    except OSError as e:
+        print("Could not make a build directory: %s" % e)
+        return None
+    print("$ git -C %s archive %s | tar -x -C %s" % (shlex.quote(str(src)), sha, shlex.quote(str(dest))), flush=True)
+    try:
+        arch = subprocess.Popen(["git", "-C", str(src), "archive", "--format=tar", sha], stdout=subprocess.PIPE)
+        untar = subprocess.call(["tar", "-x", "-C", str(dest)], stdin=arch.stdout)
+        arch.stdout.close()
+        ok = arch.wait() == 0 and untar == 0
+    except OSError:
+        ok = False
+    if not ok:
+        shutil.rmtree(dest, ignore_errors=True)
+        return None
+    return dest
+
+
 def install(target_ref, label, yes, info, rebuild=False):
     """One at a time (#15, 2026-11-14: Update clicked again while the first was
     still building -- two builds in one checkout wipe each other's .build/ and
@@ -627,17 +657,36 @@ def install_locked(target_ref, label, yes, info, rebuild=False):
     # sources moved into src/), and make does not notice a Hyprland update (the
     # README's "Version mismatch"), so an incremental build can link objects
     # made against two Hyprlands. Updates are rare enough to afford it.
-    # make install builds and runs the checks itself: a `make all` before it ran
-    # every check twice (Clement, 2026-11-09).
-    clean = ["make", "clean"]
-    if FLAVOR == "omarchy":
-        # make install restarts the Omarchy shell when the panel changed; here
-        # that waits for the plugin reload below, so the new panel and the new
-        # plugin start together (and a reload not done keeps the old pair).
-        if run(clean, cwd=src) != 0 or run(["make", "install"], cwd=src, env={"HYPRDRIVE_SHELL_RESTART": "0"}) != 0:
+    #
+    # OF THE COMMIT ALONE (marketplace review, 2026-12-03): built and installed
+    # from an export of the commit checked out (export_commit), never in the
+    # checkout, whose untracked and ignored files -- a stray source, an older
+    # build's .build/ and its .d files, which make reads -- are never used.
+    # make runs only there; install.json still names the checkout as the
+    # source (HYPRDRIVE_CHECKOUT, scripts/install-fragments.sh), and on Omarchy
+    # a marketplace checkout is still recognised as the panel. make install
+    # builds and runs the checks itself: a `make all` before it ran every check
+    # twice (Clement, 2026-11-09).
+    sha = git(src, "rev-parse", "--verify", "HEAD^{commit}", capture=True)
+    if not sha or not re.fullmatch(r"[0-9a-f]{40,64}", sha):
+        return failed("%s has no commit checked out to build." % src)
+    build = export_commit(src, sha)
+    if build is None:
+        return failed("Could not export %s from %s to build it." % (sha[:12], src))
+    # The build's version stamp, which make would read from git (there is
+    # none in the export): the commit, never -dirty.
+    benv = {"SCROLLOVERVIEW_BUILD_VERSION": sha[:12], "HYPRDRIVE_CHECKOUT": str(src)}
+    try:
+        if FLAVOR == "omarchy":
+            # make install restarts the Omarchy shell when the panel changed; here
+            # that waits for the plugin reload below, so the new panel and the new
+            # plugin start together (and a reload not done keeps the old pair).
+            if run(["make", "install"], cwd=build, env=dict(benv, HYPRDRIVE_SHELL_RESTART="0")) != 0:
+                return build_failed("The build failed. If it says what is missing, install that and run `hyprdrive update` again.")
+        elif run(["make", "install", "PREFIX=" + prefix], cwd=build, env=benv) != 0:
             return build_failed("The build failed. If it says what is missing, install that and run `hyprdrive update` again.")
-    elif run(clean, cwd=src) != 0 or run(["make", "install", "PREFIX=" + prefix], cwd=src) != 0:
-        return build_failed("The build failed. If it says what is missing, install that and run `hyprdrive update` again.")
+    finally:
+        shutil.rmtree(build, ignore_errors=True)
     try:
         CHECK_CACHE.unlink()
     except OSError:
