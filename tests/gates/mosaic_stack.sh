@@ -40,7 +40,9 @@ ev 'hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true })'
 ev "hl.animation({ leaf = \"border\", enabled = true, speed = ${BORDER_SPEED:-5.39}, bezier = \"default\" })"
 go 1
 ON=true; [ "$CONTROL" = 1 ] && ON=false
-stacks() { cfg "{plugin={hyprdrive={mosaic={stack_columns=$1}}}}"; sleep 0.4; }
+# The warm-up off (mosaic:stack_warmup): this gate holds the old contract, nothing
+# shown before the hold completes (1, 2); mosaic_stack_warm has the warm-up.
+stacks() { cfg "{plugin={hyprdrive={mosaic={stack_columns=$1, stack_warmup=false}}}}"; sleep 0.4; }
 box() { win "st$1" '"\(.at[0]) \(.at[1]) \(.size[0]) \(.size[1])"' | tr -d '"'; }
 lay() { J clients | jq -r '[.[] | select(.workspace.id == 1) | "\(.class|ltrimstr("st"))=\(.at[0]),\(.at[1]),\(.size[0])x\(.size[1])"] | sort | join(" ")'; }
 st() { dbg mosaicstack | sed -n 's/.*\(stack: .*\)/\1/p' | head -1; }
