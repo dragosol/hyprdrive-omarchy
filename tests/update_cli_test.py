@@ -248,8 +248,10 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
     o.check = real_check
 
     # AN UPDATE BUILDS FROM SCRATCH (2026-11-09): what an older build left in
-    # .build/ stopped every update across 1.9.50, so make clean comes first.
-    # A real (empty) checkout, since install() asks git about it; run() is replaced.
+    # .build/ stopped every update across 1.9.50. It builds in a fresh export
+    # of the commit (2026-12-03), never in the checkout: tests/update_clean_build_test.py.
+    # A real checkout with one commit, since install() asks git about it and
+    # exports it; run() is replaced.
     import subprocess as _sp
     os.environ.pop("HYPRLAND_INSTANCE_SIGNATURE", None)  # nothing is reloaded here
     for mod in (load("native", home), load("omarchy", home)):  # fresh: install() is replaced above
@@ -257,18 +259,22 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
         _sp.run(["git", "-c", "init.defaultBranch=main", "init", "-q", str(co)], check=True)
         _sp.run(["git", "-C", str(co), "remote", "add", "origin", "https://github.com/%s.git" % mod.REPO], check=True)
         (co / "manifest.json").write_text('{"version": "9.9.9"}')
-        ran, real_run = [], mod.run
-        mod.run = lambda cmd, cwd=None, env=None: ran.append(cmd) or 0
+        _sp.run(["git", "-C", str(co), "add", "manifest.json"], check=True)
+        _sp.run(["git", "-C", str(co), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "fixture"], check=True)
+        ran, cwds, real_run = [], [], mod.run
+        mod.run = lambda cmd, cwd=None, env=None: ran.append(cmd) or cwds.append((cmd, cwd)) or 0
         rc = mod.install("", "x", True, {"source": str(co)}, rebuild=True)
         mod.run = real_run
-        makes = [c for c in ran if c[0] == "make"]
-        expect(rc == 0 and len(makes) > 1 and makes[0] == ["make", "clean"], "%s: an update runs make clean before it builds" % mod.FLAVOR)
+        makes = [(c, d) for c, d in cwds if c[0] == "make"]
+        expect(rc == 0 and len(makes) == 1 and makes[0][0][:2] == ["make", "install"] and makes[0][1] and pathlib.Path(makes[0][1]) != co
+               and not pathlib.Path(makes[0][1]).exists(), "%s: an update builds in a fresh export, removed after, never in the checkout (%r)" % (mod.FLAVOR, makes))
 
         # NO RELOAD INTO A REPLACED HYPRLAND (review, 2026-11-09): the unload
         # could not be undone this session. Otherwise: unload, load, reload,
         # and the config's errors shown. hyprctl itself is never run here.
         import types as _ty
-        mod.shutil = _ty.SimpleNamespace(which=lambda n: "/usr/bin/" + n)
+        import shutil as _shutil
+        mod.shutil = _ty.SimpleNamespace(which=lambda n: "/usr/bin/" + n, rmtree=_shutil.rmtree)
         os.environ["HYPRLAND_INSTANCE_SIGNATURE"] = "test"
         mod.hypr_env = lambda: None
         mod.run = lambda cmd, cwd=None, env=None: ran.append(cmd) or 0
