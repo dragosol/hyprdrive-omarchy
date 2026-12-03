@@ -28,7 +28,7 @@
 // dim and the label come in. Leaving fades it from where it is; coming back
 // while it still shows resumes there (MosaicStack::SWarm, warmHeldMs). Off,
 // nothing shows, and nothing is asked for, before the hold completes: a drag
-// that never holds 2 s draws and damages exactly what it did before. A drop
+// that never completes the hold draws and damages exactly what it did before. A drop
 // before the hold completes never stacks, warm or not.
 //
 // ZOOMED OUT the hit test, the zones and the light use the windows as the
@@ -105,7 +105,7 @@ namespace Hyprdrive::Mosaic {
 
         double holdMs() {
             if (!Hyprdrive::Config::g_pluginKeysRegistered)
-                return 2000.0;
+                return 1500.0;
             static auto& VAL = Hyprdrive::Config::valueRef<Hyprlang::INT>("plugin:hyprdrive:mosaic:stack_hold_ms");
             return std::clamp(sc<double>(*VAL), 500.0, 5000.0);
         }

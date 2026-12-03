@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# mosaic_stack -- Mosaic's stacks in columns: a Super+drag held under a window for 2 s lights the group and the drop stacks them in one column; shorter holds, moving away and dragging one out stay plain Mosaic.
+# mosaic_stack -- Mosaic's stacks in columns: a Super+drag held under a window for 1.5 s lights the group and the drop stacks them in one column; shorter holds, moving away and dragging one out stay plain Mosaic.
 # Protects (owner, 2026-11-26): "a toggle to enable stacking items in columns --
 #   mosaic clusters stuff normally ... but if a user begins dragging and holding
 #   windows under/above other windows for more than 2 seconds, those windows
 #   would be highlighted in a group and they can create a vertical stack. they
 #   can obviously cancel by moving away from the group or by re-arranging the
-#   windows in mosaic." (mosaic:stack_columns, off by default; MosaicStackModel.hpp)
+#   windows in mosaic." (mosaic:stack_columns, off by default; MosaicStackModel.hpp;
+#   mosaic:stack_hold_ms 1500 since 2026-12-03: "column timer should be 1.5s instead of 2")
 # Asserts (layout mosaic, 1920x1080; kitty windows a 600x300, b 600x300, c 500x250
 # -- classes sta/stb/stc, so no other gate's remembered sizes reach them -- opened in
 # that order, a column of all three fits the screen; every case starts from that same
 # fresh desktop; R = the same drag with mosaic:stack_columns OFF, plain Mosaic):
-#   1. c held 1.8 s in b's bottom zone and let go: nothing lit, the frame 0.8 s into
-#      the hold pixel-identical to R's, and the result exactly R's (every box)
-#   2. held 4 s: 0.8 s in, still nothing lit and the frame still R's; then the group
+#   1. c held 1.3 s in b's bottom zone and let go: nothing lit, the frame 1.1 s after
+#      the drag starts pixel-identical to R's, and the result exactly R's (every box)
+#   2. held 4 s: 1.1 s in, still nothing lit and the frame still R's; then the group
 #      lights (the light's level climbs through ~0.5 to 1); let go: b and c share one
 #      column (x ranges overlap), c directly under b (one gap), sizes kept
 #   3. a then held 4 s in b's top zone (b and c already a stack): the group lit is
@@ -70,7 +71,7 @@ drag() {
 drag_end() { wait "$DRAG_PID" 2>/dev/null; $R up Super >/dev/null; settle 4 geom; }
 # at MS -- sleep until MS after the drag started (ARRIVE: when its pointer is at the
 # target, ~0.6 s: the device, the press and a 6-step glide)
-ARRIVE=${ARRIVE:-700}; LONG=4000; SHORT=1800
+ARRIVE=${ARRIVE:-700}; LONG=4000; SHORT=1300
 at() { local t=$(( DRAG_T0 + ${1} * 1000000 )) n; n=$(date +%s%N); [ "$n" -lt "$t" ] && sleep "$(awk "BEGIN{print ($t-$n)/1e9}")"; return 0; }
 pic() { SHOT_SETTLE=0 shot "$1"; }
 F=${FRAMES:-$GOUT}
@@ -84,23 +85,23 @@ echo "fresh: $(lay)"
 
 # ---- R: the plain Mosaic results (stacks off)
 stacks false
-drag c $UNDERB_X $UNDERB_Y $LONG; at 1500; pic "$GOUT/r-1000.png"; drag_end; R_UNDER=$(lay)
+drag c $UNDERB_X $UNDERB_Y $LONG; at 1100; pic "$GOUT/r-1000.png"; drag_end; R_UNDER=$(lay)
 fresh; drag c $UNDERB_X $UNDERB_Y $LONG $MIDA_X $MIDA_Y 1500; drag_end; R_AWAY=$(lay)
 fresh; drag c 200 150 600; drag_end; R_OUT=$(lay)
 echo "R under: $R_UNDER"; echo "R away:  $R_AWAY"; echo "R out:   $R_OUT"
 
 stacks $ON
 # ---- 1. a short hold is a plain drop
-fresh; drag c $UNDERB_X $UNDERB_Y $SHORT; at 1500; pic "$GOUT/s1-1000.png"; L1=$(field lit); drag_end
-check "1: held 1.8 s: nothing lit" "$(is "$L1" 0)" "lit=$L1"
+fresh; drag c $UNDERB_X $UNDERB_Y $SHORT; at 1100; pic "$GOUT/s1-1000.png"; L1=$(field lit); drag_end
+check "1: held 1.3 s: nothing lit" "$(is "$L1" 0)" "lit=$L1"
 D1=$(pixdiff "$GOUT/r-1000.png" "$GOUT/s1-1000.png")
-check "1: the frame 0.8 s into the hold is the plain drag's, pixel for pixel" "$(is "${D1%% *}" 0)" "differing px, largest blob: $D1"
+check "1: the frame 1.1 s into the drag is the plain drag's, pixel for pixel" "$(is "${D1%% *}" 0)" "differing px, largest blob: $D1"
 check "1: the drop is exactly the plain Mosaic drop" "$(is "$(lay)" "$R_UNDER")" "$(lay)"
 
 # ---- 2. held 2.6 s under b: lit, then a column
-fresh; drag c $UNDERB_X $UNDERB_Y $LONG; at 1500; pic "$F/stack-1-before-hold.png"; L2a=$(field lit)
+fresh; drag c $UNDERB_X $UNDERB_Y $LONG; at 1100; pic "$F/stack-1-before-hold.png"; L2a=$(field lit)
 D2=$(pixdiff "$GOUT/r-1000.png" "$F/stack-1-before-hold.png")
-check "2: 0.8 s into a long hold: nothing lit yet" "$(is "$L2a" 0)" "lit=$L2a"
+check "2: 1.1 s into a long hold: nothing lit yet" "$(is "$L2a" 0)" "lit=$L2a"
 check "2: ... and the frame still the plain drag's" "$(is "${D2%% *}" 0)" "differing px, largest blob: $D2"
 mid=; full=; lv=0
 for _ in $(seq 60); do
@@ -110,7 +111,7 @@ for _ in $(seq 60); do
     sleep 0.03
 done
 GROUP=$(field group)
-check "2: past 2 s the group lights, through the middle (level $mid) to full" "$([ -n "$mid" ] && [ -n "$full" ] && echo 1)" "mid=$mid full=$full"
+check "2: past 1.5 s the group lights, through the middle (level $mid) to full" "$([ -n "$mid" ] && [ -n "$full" ] && echo 1)" "mid=$mid full=$full"
 check "2: the group is b (one window, not yet a stack)" "$(is "$GROUP" 1)" "group=$GROUP"
 drag_end; sleep 0.6; pic "$F/stack-4-after-drop.png"
 read -r bx by bw bh <<< "$(box b)"; read -r cx cy cw ch <<< "$(box c)"
