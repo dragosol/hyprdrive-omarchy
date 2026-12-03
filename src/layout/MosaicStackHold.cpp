@@ -584,6 +584,25 @@ namespace Hyprdrive::Mosaic {
                            g_group.size(), holdMs(), warmupOn() ? 1 : 0, PROG, g_warm.p, std::max(sc<double>(g_level), MosaicStack::warmPlate(g_warm.p)), g_scale);
     }
 
+    // OUT OF ITS STACK, beside its former column (CMosaicAlgorithm::leaveStack):
+    // the overview tile menu's "Remove from Stack".
+    bool inStack(const PHLWINDOW& w) {
+        if (!w || !stacksOn())
+            return false;
+        for (auto* A : g_instances)
+            if (A->workspace() == w->m_workspace)
+                return A->stackWindows(w).size() > 1;
+        return false;
+    }
+    bool unstack(const PHLWINDOW& w) {
+        if (!w)
+            return false;
+        for (auto* A : g_instances)
+            if (A->workspace() == w->m_workspace)
+                return A->leaveStack(w, true);
+        return false;
+    }
+
     void stackInit() {
         g_renderHook = Event::bus()->m_events.render.stage.listen([](eRenderStage stage) { onRenderStage(stage); });
     }

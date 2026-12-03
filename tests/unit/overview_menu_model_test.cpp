@@ -110,6 +110,7 @@ struct STileStub final : ITileOps {
     bool show() override { return rec("show"); }
     bool info() override { return rec("info"); }
     bool close() override { return rec("close"); }
+    bool unstack() override { return rec("unstack"); }
 };
 
 static STileFacts tile() {
@@ -410,6 +411,16 @@ int main() {
         CHECK(st.calls.empty());
         runTile(T_SHOW, M, st);
         CHECK(st.calls == std::vector<std::string>{"show"});
+        // In a Mosaic stack: Remove from Stack after Minimize; not in one, never asked.
+        auto K    = tile();
+        K.stacked = true;
+        CHECK(shape(tileItems(K)) ==
+              "#notes.txt - Editor | Go to Window | - | Move to Desktop | Move to Scratchpad | - | Fullscreen | Float | Minimize | Remove from Stack | - | Get Info | - | Close Window");
+        st.calls.clear();
+        runTile(T_UNSTACK, B, st);
+        CHECK(st.calls.empty());
+        runTile(T_UNSTACK, K, st);
+        CHECK(st.calls == std::vector<std::string>{"unstack"});
 
         // Move to Desktop: in place, the other desktops and a new one, Back.
         st.calls.clear();

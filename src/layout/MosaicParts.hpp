@@ -2190,8 +2190,15 @@ namespace Hyprdrive::Mosaic {
                 // (joinHeldStack's m_dropAt, which the canvas turns into its
                 // drop), instead of where it was let go. A resize never arms.
                 const auto TGT = m_entries[sc<size_t>(I)].target.lock();
-                if (RESIZED || !TGT || !joinHeldStack(TGT))
+                // Let go anywhere else, a window carried out of its stack
+                // leaves it (as a Super+drag on the desktop does: removeTarget),
+                // and goes where it was let go -- it used to stay in its column,
+                // which the drop then moved there whole.
+                if (RESIZED || !TGT || !joinHeldStack(TGT)) {
+                    if (!RESIZED)
+                        leaveStack(W, false);
                     m_canvasDrop = SCanvasDropAt{m_entries[sc<size_t>(I)].target, MosaicPack::SCanvasDrop{.x = C.x, .y = C.y, .oldW = m_canvas.w, .oldH = m_canvas.h}};
+                }
                 m_zDrag.reset();
                 m_zDragMoved = false;
                 m_zCorner    = Layout::CORNER_NONE;
@@ -2809,6 +2816,61 @@ namespace Hyprdrive::Mosaic {
                 m_entries[i].stack      = members[i].stack;
                 m_entries[i].stackOrder = members[i].order;
             }
+        }
+        // OUT OF ITS STACK (MosaicStack::leave; owner, 2026-12-03: "I also
+        // can't remove items from the stack easily"): `w` leaves its column,
+        // the rest close the gap, a column of one is no stack. `beside`
+        // ("Remove from Stack", Mosaic::unstack): it is put down right beside
+        // its former column, at the height it stood -- the drop hint a window
+        // let go there takes, so the packer places it as it would any window
+        // dropped next to the column. Otherwise the caller's drop places it (a
+        // window dragged out on the zoomed-out canvas, zoomRelease). True if
+        // it was in a stack.
+        bool leaveStack(const PHLWINDOW& w, bool beside) {
+            int I = -1;
+            for (size_t i = 0; i < m_entries.size(); ++i)
+                if (const auto T = m_entries[i].target.lock(); T && T->window() == w)
+                    I = sc<int>(i);
+            if (I < 0 || m_entries[sc<size_t>(I)].stack == 0)
+                return false;
+            const auto TARGET = m_entries[sc<size_t>(I)].target.lock();
+            // Where the rest of its column stands now.
+            std::optional<CBox> rest;
+            for (const auto& W : stackWindows(w)) {
+                const auto T = W && W != w ? W->layoutTarget() : nullptr;
+                if (!T)
+                    continue;
+                const CBox B = T->position();
+                if (!rest)
+                    rest = B;
+                else {
+                    const double X0 = std::min(rest->x, B.x), Y0 = std::min(rest->y, B.y);
+                    const double X1 = std::max(rest->x + rest->w, B.x + B.w), Y1 = std::max(rest->y + rest->h, B.y + B.h);
+                    rest            = CBox{X0, Y0, X1 - X0, Y1 - Y0};
+                }
+            }
+            std::vector<MosaicStack::SMember> members;
+            for (const auto& E : m_entries)
+                members.push_back({.stack = E.stack, .order = E.stackOrder});
+            std::vector<long long> keep;
+            if (m_tripHold && m_tripHold->entry.stack != 0)
+                keep.push_back(m_tripHold->entry.stack);
+            MosaicStack::leave(members, sc<size_t>(I), keep);
+            for (size_t i = 0; i < m_entries.size(); ++i) {
+                m_entries[i].stack      = members[i].stack;
+                m_entries[i].stackOrder = members[i].order;
+            }
+            trace(std::format("stack: {} leaves its stack{}", appOf(w), beside ? " (beside it)" : ""));
+            if (!beside)
+                return true;
+            forgetArrangement();
+            if (rest && TARGET) {
+                const CBox OWN = TARGET->position();
+                m_dropAt       = SDropAt{TARGET, Vector2D{rest->x + rest->w + innerGap() + OWN.w / 2.0, OWN.y + OWN.h / 2.0}};
+            }
+            m_revealPending = true;
+            recalculate();
+            return true;
         }
         // Every stack here dissolves (the setting went off). True if there was one.
         bool dissolveStacks() {
