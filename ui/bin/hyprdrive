@@ -470,12 +470,22 @@ def run(cmd, cwd=None, env=None):
 
 def shell_stale():
     """Whether the running Omarchy shell is showing an older settings panel
-    than the one installed: hdpanel beside this file decides (shell-stale)."""
-    hd = pathlib.Path(__file__).resolve().parent / "hdpanel"
+    than the one installed: the hdpanel installed with the plugin decides
+    (shell-stale), never the one beside this file (marketplace review,
+    2026-12-04: run from a checkout, that is whatever the checkout has now).
+    It is told where the panel the shell loads is: the copied panel, or ui/ in
+    the marketplace's checkout, whose QML/JS times it only reads."""
+    hd = plugin_so().parent / "hdpanel"
     if not hd.is_file():
         return False
+    env = dict(os.environ)
+    panel = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "omarchy/plugins" / PLUGIN_ID
+    for d in (panel, panel / "ui"):
+        if (d / "HyprdrivePanel.qml").is_file():
+            env["HYPRDRIVE_UI_DIR"] = str(d)
+            break
     try:
-        return subprocess.run([str(hd), "shell-stale"], capture_output=True, timeout=10).returncode == 0
+        return subprocess.run([str(hd), "shell-stale"], capture_output=True, timeout=10, env=env).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -710,6 +720,17 @@ def install_locked(target_ref, label, yes, info, rebuild=False, src=None):
     # none in the export): the commit, never -dirty.
     benv = {"SCROLLOVERVIEW_BUILD_VERSION": sha[:12], "HYPRDRIVE_CHECKOUT": str(src)}
     try:
+        # MOVED BEFORE THE INSTALL (marketplace review, 2026-12-04): the
+        # checkout still has the commit selected, or nothing is installed --
+        # no plugin, no keybinding rewritten. The install itself runs nothing
+        # from the checkout (scripts/install-fragments.sh), and the check
+        # after it stays: the checkout can still move while make runs.
+        now = resolve_commit(src, "HEAD")
+        if now != sha:
+            print("%s has %s checked out now, not %s, the commit selected to build:" % (src, now[:12] if now else "no commit", sha[:12]))
+            print("something else changed it before the install. Nothing was installed, and the checkout is left as it is.")
+            print("To build what is checked out now, run `%s`." % (again if first else "hyprdrive update --rebuild"))
+            return 1
         if FLAVOR == "omarchy":
             # make install restarts the Omarchy shell when the panel changed; here
             # that waits for the plugin reload below, so the new panel and the new

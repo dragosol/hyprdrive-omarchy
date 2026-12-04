@@ -24,9 +24,22 @@ ignored file, no older .build/ -- refuses an edited tracked file, holds
 against the same race, and README.md's install blocks run it, never make in a
 checkout they did not just clone (the developer section aside).
 
-Control (the CLI and README before the fix):
+NOTHING RUN FROM THE CHECKOUT (marketplace review, 2026-12-04: "the
+Marketplace install still invokes hdpanel refresh from the live checkout
+before the final commit check"): a checkout moved to another commit before
+the install is reported and nothing is installed; one moved while make runs
+is still reported after it. scripts/install-fragments.sh, run for real from
+an export of this tree for a marketplace checkout whose hdpanel,
+hd-layout-cycle and hyprdrive write a marker when run -- at one commit, and
+then moved to another whose hdpanel rewrites 40-panel.lua -- runs none of
+them: 40-panel.lua binds the hd-layout-cycle installed from the export, the
+hyprdrive link is the copy installed from it, install.json names the
+checkout, and nothing points into the checkout or the export. The CLI's
+shell-stale question goes to the installed hdpanel, not the one beside it.
+
+Control (the CLI, README and install before the fix):
 UPDATE_BUILD_TEST_CLI=/path/to/old/hyprdrive UPDATE_BUILD_TEST_README=/path/to/old/README.md
-python3 tests/update_clean_build_test.py -- it must fail."""
+UPDATE_BUILD_TEST_EXPORT_REV=<old commit> python3 tests/update_clean_build_test.py -- it must fail."""
 import contextlib
 import importlib.machinery
 import importlib.util
@@ -35,6 +48,8 @@ import json
 import os
 import pathlib
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -183,8 +198,9 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
         expect(left == [], "%s: no build directory is left behind (%r)" % (flavor, left))
 
         # 3b. THE RACE, an update: the release is selected and checked out,
-        # then something else checks out another commit before the build.
-        # The release selected is what is built, and the move is said.
+        # then something else checks out another commit before the install.
+        # Nothing is installed (no plugin, no keybinding rewritten), and the
+        # move is said.
         real_git = m.git
 
         def racing(where, when):
@@ -204,13 +220,15 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
             rc = m.install("v2.0.0", "x", True, info)
         m.git = real_git
         out = built()
-        expect("GOOD-2" in out and "GOOD-1" not in out and "version=" + SHA2[:12] in out,
-               "%s: race: the release selected is built, not the commit checked out after it (%r)" % (flavor, out))
-        expect(rc == 1 and "something else changed it" in said.getvalue(),
-               "%s: race: the moved checkout is reported, not a silent success (rc %s, %r)" % (flavor, rc, said.getvalue()))
+        expect(rc == 1 and out == "" and "Nothing was installed" in said.getvalue(),
+               "%s: race: a checkout moved before the install installs nothing (rc %s, %r, %r)" % (flavor, rc, out, said.getvalue()[-300:]))
+        expect("something else changed it" in said.getvalue() and SHA2[:12] in said.getvalue(),
+               "%s: race: the moved checkout is reported, not a silent success (%r)" % (flavor, said.getvalue()[-300:]))
         expect(g(co, "rev-parse", "HEAD") == SHA1, "%s: race: the checkout is left where the other change put it" % flavor)
+        left = sorted(p.name for p in cache.glob("update-build-*")) if cache.is_dir() else []
+        expect(left == [], "%s: race: no build directory is left behind (%r)" % (flavor, left))
 
-        # 3c. THE RACE, --rebuild: the commit checked out when it started is built.
+        # 3c. THE RACE, --rebuild: moved after it started, nothing installed.
         g(co, "checkout", "-q", "--detach", SHA2)
         (co / "installed.so").unlink(missing_ok=True)
         m.git = racing(co, lambda a: a[:1] == ("status",))
@@ -219,8 +237,26 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
             rc = m.install("", "x", True, info, rebuild=True)
         m.git = real_git
         out = built()
-        expect("GOOD-2" in out and "GOOD-1" not in out and rc == 1 and "something else changed it" in said.getvalue(),
-               "%s: race: --rebuild builds the commit it started from, and says the checkout moved (rc %s, %r)" % (flavor, rc, out))
+        expect(rc == 1 and out == "" and "Nothing was installed" in said.getvalue(),
+               "%s: race: --rebuild installs nothing from a checkout moved after it started (rc %s, %r)" % (flavor, rc, out))
+
+        # 3e. THE RACE WHILE MAKE RUNS: the commit selected is what is built
+        # and installed, and the check after the install still says the move.
+        g(co, "checkout", "-q", "--detach", SHA2)
+        (co / "installed.so").unlink(missing_ok=True)
+
+        def moving_make(cmd, cwd=None, env=None):
+            if cmd[:2] == ["make", "install"]:
+                g(co, "checkout", "-q", "--detach", SHA1)
+            return real_run(cmd, cwd, env)
+        m.run = moving_make
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            rc = m.install("", "x", True, info, rebuild=True)
+        m.run = real_run
+        out = built()
+        expect("GOOD-2" in out and "GOOD-1" not in out and rc == 1 and "something else changed it while this built" in said.getvalue(),
+               "%s: race: moved while make runs, the commit selected is built and the move said (rc %s, %r)" % (flavor, rc, out))
         g(co, "checkout", "-q", "--detach", SHA2)
 
         # 3d. THE README'S INSTALL, run for real: <checkout>/ui/bin/hyprdrive
@@ -278,8 +314,8 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
                 rc = m.cmd_install(["--yes"])
             m.git, m.own_checkout = real_git, real_own
             out = ibuilt()
-            expect("GOOD-2" in out and "GOOD-1" not in out and rc == 1 and "something else changed it" in said.getvalue(),
-                   "%s: race: install builds the commit it started from, and says the checkout moved (rc %s, %r)" % (flavor, rc, out))
+            expect(rc == 1 and out == "" and "Nothing was installed" in said.getvalue(),
+                   "%s: race: install installs nothing from a checkout moved after it started (rc %s, %r)" % (flavor, rc, out))
             with contextlib.redirect_stdout(io.StringIO()):
                 rc = m.cmd_install(["--yes"])  # this copy is in no checkout
             expect(rc == 1, "%s: install from a copy outside any checkout builds nothing (rc %s)" % (flavor, rc))
@@ -300,6 +336,121 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
         (co / "installed.so").unlink(missing_ok=True)
         rc = m.install("", "x", True, info, rebuild=True)
         expect(rc == 1 and not (co / "installed.so").exists(), "%s: a checkout with local changes is still left alone (rc %s)" % (flavor, rc))
+
+        # 5. shell-stale, asked after a reload: the hdpanel installed with the
+        # plugin answers, about the panel the shell loads -- never the hdpanel
+        # beside the CLI, which run from a checkout is the checkout's.
+        mark = home / ("ran-%s.txt" % flavor)
+        for where, tag in ((home / "hdpanel", "BESIDE"), (home / ".local/lib/hyprdrive/hdpanel", "INSTALLED")):
+            where.parent.mkdir(parents=True, exist_ok=True)
+            where.write_text("#!/bin/sh\necho %s \"$HYPRDRIVE_UI_DIR\" \"$@\" >> %s\nexit 0\n" % (tag, shlex.quote(str(mark))))
+            where.chmod(0o755)
+        panel_ui = home / ".config/omarchy/plugins/dragos.hyprdrive/ui"
+        panel_ui.mkdir(parents=True, exist_ok=True)
+        (panel_ui / "HyprdrivePanel.qml").write_text("")
+        mark.unlink(missing_ok=True)
+        stale = m.shell_stale()
+        ran = mark.read_text() if mark.is_file() else ""
+        expect(stale and ran == "INSTALLED %s shell-stale\n" % panel_ui,
+               "%s: shell-stale runs the installed hdpanel about the marketplace panel, never the one beside the CLI (%r)" % (flavor, ran))
+        shutil.rmtree(home / ".config/omarchy")
+
+# NOTHING THE INSTALL RUNS OR BINDS IS THE CHECKOUT'S (marketplace review,
+# 2026-12-04): scripts/install-fragments.sh, run for real from an export of
+# this tree, for a marketplace checkout (the Omarchy plugin directory) whose
+# helpers write a marker when run. First at a commit of its own, then moved
+# to another commit whose hdpanel also rewrites 40-panel.lua -- the race the
+# review describes, the checkout moved before the install's helpers run.
+FLAV = "omarchy" if 'FLAVOR = "omarchy"' in SRC.read_text() else "native"
+with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
+    tmp = pathlib.Path(tmp)
+    fhome = tmp / "home"
+    export = tmp / "export"
+    export.mkdir(parents=True)
+    rev = os.environ.get("UPDATE_BUILD_TEST_EXPORT_REV")
+    if rev:  # the control: the install as that commit had it
+        arch = subprocess.run(["git", "-C", str(ROOT), "archive", "--format=tar", rev], check=True, capture_output=True).stdout
+        subprocess.run(["tar", "-x", "-C", str(export)], input=arch, check=True)
+    else:
+        for name in ("scripts", "config", "ui"):
+            shutil.copytree(ROOT / name, export / name, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
+        for name in ("manifest.json", "HYPRLAND_VERSION"):
+            shutil.copy2(ROOT / name, export / name)
+    mark = tmp / "ran-from-checkout.txt"
+    stubs = tmp / "stubs"
+    stubs.mkdir()
+    for tool in ("hyprctl", "qs", "quickshell", "systemctl", "notify-send", "omarchy-plugin-reload-pause"):
+        (stubs / tool).write_text("#!/bin/sh\nexit 1\n")
+        (stubs / tool).chmod(0o755)
+    (stubs / "omarchy-restart-shell").write_text("#!/bin/sh\nexit 0\n")  # never the real one
+    (stubs / "omarchy-restart-shell").chmod(0o755)
+    fenv = {k: v for k, v in os.environ.items()
+            if not k.startswith(("HYPRLAND_", "WAYLAND_", "DBUS_", "XDG_", "HYPRDRIVE_", "OMARCHY_"))}
+    fenv.update(HOME=str(fhome), PATH="%s:/usr/bin:/bin" % stubs, HYPRDRIVE_INTEGRATION="omarchy")
+    checkout = fhome / ".config/omarchy/plugins/dragos.hyprdrive"
+    libdir = fhome / ".local/lib/hyprdrive"
+    frag = fhome / ".config/hypr/hyprdrive/40-panel.lua"
+
+    def helper(tag, rewrite=False):
+        body = "#!/bin/sh\necho \"%s $0 $*\" >> %s\n" % (tag, shlex.quote(str(mark)))
+        if rewrite:  # another revision's hdpanel: it rewrites the keybindings
+            body += ("mkdir -p %s && printf 'OTHER-REVISION hl.bind(\"SUPER + L\", hl.dsp.exec_cmd(\"%%s\"))\\n' "
+                     "\"$(dirname \"$0\")/hd-layout-cycle\" > %s\n" % (shlex.quote(str(frag.parent)), shlex.quote(str(frag))))
+        return body
+
+    (checkout / "ui/bin").mkdir(parents=True)
+    (checkout / "ui/HyprdrivePanel.qml").write_text("// the panel the shell loads\n")
+    for f in ("hdpanel", "hd-layout-cycle", "hyprdrive", "hdicons"):
+        (checkout / "ui/bin" / f).write_text(helper("A"))
+        (checkout / "ui/bin" / f).chmod(0o755)
+    g(checkout, "init", "-q")
+    g(checkout, "add", "-A")
+    g(checkout, "commit", "-q", "-m", "A")
+    # Mosaic on, so 40-panel.lua binds Super+L to hd-layout-cycle.
+    (fhome / ".local/state/hyprdrive").mkdir(parents=True)
+    (fhome / ".local/state/hyprdrive/panel.json").write_text(json.dumps({"keys": {"plugin:hyprdrive:mosaic:enabled": True}}))
+
+    def install_fragments(what):
+        mark.unlink(missing_ok=True)
+        frag.unlink(missing_ok=True)
+        r = subprocess.run(["bash", str(export / "scripts/install-fragments.sh")], env=dict(fenv, HYPRDRIVE_CHECKOUT=str(checkout)),
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        log = r.stdout + r.stderr
+        ran = mark.read_text() if mark.is_file() else ""
+        lua = frag.read_text() if frag.is_file() else ""
+        expect(r.returncode == 0, "%s: install-fragments (%s) succeeds (rc %s, %s)" % (FLAV, what, r.returncode, log[-600:]))
+        expect(ran == "", "%s: install-fragments (%s) runs nothing from the checkout (ran: %r)" % (FLAV, what, ran))
+        cycle = libdir / "hd-layout-cycle"
+        expect("OTHER-REVISION" not in lua and shlex.quote(str(cycle)) in lua,
+               "%s: install-fragments (%s): 40-panel.lua binds the hd-layout-cycle installed from the export (%r)" % (FLAV, what, lua[-500:]))
+        expect(str(checkout) not in lua and str(export) not in lua,
+               "%s: install-fragments (%s): 40-panel.lua names nothing in the checkout or the export" % (FLAV, what))
+        same = all((libdir / f).is_file() and (libdir / f).read_bytes() == (export / "ui/bin" / f).read_bytes()
+                   for f in ("hdpanel", "hd-layout-cycle"))
+        expect(same, "%s: install-fragments (%s): hdpanel and hd-layout-cycle are installed copies of the export's" % (FLAV, what))
+        cli = fhome / ".local/bin/hyprdrive"
+        target = pathlib.Path(os.path.realpath(cli)) if cli.is_symlink() else None
+        expect(target == libdir / "hyprdrive" and target.read_bytes() == (export / "ui/bin/hyprdrive").read_bytes(),
+               "%s: install-fragments (%s): the hyprdrive command is the copy installed from the export (%s)" % (FLAV, what, target))
+        try:
+            source = json.loads((fhome / ".local/state/hyprdrive/install.json").read_text()).get("source")
+        except (OSError, ValueError):
+            source = None
+        expect(source == str(checkout), "%s: install-fragments (%s): install.json names the checkout (%r)" % (FLAV, what, source))
+
+    # (a) the checkout's own helpers are never run
+    install_fragments("a marketplace checkout")
+    # (b) the race: the checkout moved to another commit before the install
+    # runs its helpers. That revision's hdpanel rewrites the keybindings when
+    # run; it is not run, and 40-panel.lua is this install's.
+    (checkout / "ui/bin/hdpanel").write_text(helper("B", rewrite=True))
+    (checkout / "ui/bin/hd-layout-cycle").write_text(helper("B"))
+    g(checkout, "commit", "-q", "-am", "B")
+    install_fragments("a checkout moved to another commit")
+    # Nothing points into the export, which the update removes after.
+    shutil.rmtree(export)
+    dangling = [str(p) for p in fhome.rglob("*") if p.is_symlink() and not p.exists()]
+    expect(dangling == [], "%s: install-fragments: nothing points into the export once it is gone (%r)" % (FLAV, dangling))
 
 # THE DOCUMENTED INSTALL (README.md): every bash block that builds runs the
 # CLI's install, never make in a checkout -- except right after a fresh

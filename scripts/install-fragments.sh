@@ -13,9 +13,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # The checkout this install is of. `hyprdrive update` installs from an export
 # of the checkout's commit (a scratch directory, removed after) and names the
 # checkout here: install.json records it as the source, and the marketplace
-# test below compares it. Every file is still taken from ROOT, except what is
-# left pointing into the checkout after the install (the hyprdrive link, and
-# hdpanel, whose 40-panel.lua binds hd-layout-cycle beside itself).
+# test below compares it. Every file is taken from ROOT, and nothing in the
+# checkout is run (marketplace review, 2026-12-04): the helpers this install
+# runs, binds and links are copies installed from ROOT (see INSTALLED HELPERS).
 CHECKOUT=${HYPRDRIVE_CHECKOUT:-$ROOT}
 # $XDG_CONFIG_HOME, as the loader, the binds, the panel copy and uninstall
 # already did (review, 2026-11-09): with it set, these landed in ~/.config,
@@ -104,7 +104,11 @@ PLUGIN_DEST=${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/dragos.hyprdrive
 # ui/Panel.qml. The panel is already installed -- it IS this
 # checkout -- and copying ui/ over the clone's root would dirty it
 # and break `omarchy plugin update`.
+MARKETPLACE=0
 if [ -d "$PLUGIN_DEST" ] && [ "$(cd "$PLUGIN_DEST" && pwd -P)" = "$(cd "$CHECKOUT" && pwd -P)" ]; then
+    MARKETPLACE=1
+fi
+if [ "$MARKETPLACE" = 1 ]; then
     echo "omarchy plugin: $PLUGIN_DEST is this checkout (marketplace install) -- panel already in place"
 elif [ -d "$PLUGIN_SRC" ]; then
     # The Omarchy shell watches this directory with inotify and re-initialises
@@ -170,21 +174,26 @@ PY
     fi
 fi
 
-# `hyprdrive update` on PATH: the copy beside the panel's hdpanel (a
-# marketplace install's own checkout, or the copied panel), and install.json --
-# the version, this checkout, and the Hyprland minor it is built for
-# (HYPRLAND_VERSION: its release line) -- for it to read. The link is to the
-# checkout's copy, never ROOT's: an update's ROOT is an export it removes after.
-if [ -d "$PLUGIN_DEST" ] && [ "$(cd "$PLUGIN_DEST" && pwd -P)" = "$(cd "$CHECKOUT" && pwd -P)" ]; then
-    CLI_SRC=$CHECKOUT/ui/bin/hyprdrive
-else
-    CLI_SRC=$PLUGIN_DEST/bin/hyprdrive
-fi
-if [ -x "$CLI_SRC" ]; then
-    mkdir -p "$HOME/.local/bin"
-    ln -sfn "$CLI_SRC" "$HOME/.local/bin/hyprdrive"
-    echo "cli: $HOME/.local/bin/hyprdrive (hyprdrive update)"
-fi
+# INSTALLED HELPERS (marketplace review, 2026-12-04: the install ran hdpanel
+# from the live checkout, so a concurrent checkout could run another revision
+# and rewrite the keybindings). hdpanel, hd-layout-cycle and the hyprdrive CLI
+# are copied from ROOT -- an update's export of the commit it built -- into
+# $LIBDIR, and what this install runs, binds and links is those copies: none
+# of it is in the checkout, and none of it goes with the export. Renamed into
+# place, as the plugin is: a running one keeps the file it opened.
+mkdir -p "$LIBDIR"
+for f in hdpanel hd-layout-cycle hyprdrive; do
+    install -m755 "$ROOT/ui/bin/$f" "$LIBDIR/.$f.$$"
+    mv -f "$LIBDIR/.$f.$$" "$LIBDIR/$f"
+done
+
+# `hyprdrive update` on PATH: the copy in $LIBDIR, and install.json -- the
+# version, this checkout, and the Hyprland minor it is built for
+# (HYPRLAND_VERSION: its release line) -- for it to read. It finds the
+# checkout to update from there (its source), never by where it is.
+mkdir -p "$HOME/.local/bin"
+ln -sfn "$LIBDIR/hyprdrive" "$HOME/.local/bin/hyprdrive"
+echo "cli: $HOME/.local/bin/hyprdrive -> $LIBDIR/hyprdrive (hyprdrive update)"
 python3 - "$ROOT" "$HOME/.local" "$CHECKOUT" <<'PY'
 import json, os, pathlib, sys
 root, prefix, checkout = sys.argv[1:4]
@@ -209,23 +218,38 @@ PY
 # Omarchy's own omarchy-restart-shell (it refuses while the session is locked).
 # `hyprdrive update` sets HYPRDRIVE_SHELL_RESTART=0 and restarts it after the
 # plugin reload instead, so the new panel and the new plugin start together.
-if [ -d "$PLUGIN_DEST" ] && [ "$(cd "$PLUGIN_DEST" && pwd -P)" = "$(cd "$CHECKOUT" && pwd -P)" ]; then
-    PANEL_CTL=$CHECKOUT/ui/bin/hdpanel
+#
+# hdpanel is the copy installed from ROOT: in $LIBDIR for a marketplace
+# install, never the checkout's (above), else the copied panel's. It is told
+# where the panel the shell loads is (HYPRDRIVE_UI_DIR: for shell-stale, which
+# only reads its QML/JS times) and what Super+L binds (HYPRDRIVE_LAYOUT_CYCLE:
+# the hd-layout-cycle installed beside it).
+if [ "$MARKETPLACE" = 1 ]; then
+    PANEL_CTL=$LIBDIR/hdpanel
+    PANEL_UI=$CHECKOUT/ui
+    PANEL_CYCLE=$LIBDIR/hd-layout-cycle
 else
     PANEL_CTL=$PLUGIN_DEST/bin/hdpanel
+    PANEL_UI=$PLUGIN_DEST
+    PANEL_CYCLE=$PLUGIN_DEST/bin/hd-layout-cycle
 fi
+# Passed to hdpanel alone, never exported: omarchy-restart-shell below starts
+# the shell from this environment.
+panel_ctl() {
+    HYPRDRIVE_UI_DIR=$PANEL_UI HYPRDRIVE_LAYOUT_CYCLE=$PANEL_CYCLE "$PANEL_CTL" "$@"
+}
 # This version's 40-panel.lua, from the settings already saved (hdpanel
 # refresh, which changes none of them): a switch a release turns on by default
 # -- Super+D's show desktop -- is bound without a visit to them.
 if [ -x "$PANEL_CTL" ]; then
-    if "$PANEL_CTL" refresh >/dev/null 2>&1; then
+    if panel_ctl refresh >/dev/null 2>&1; then
         echo "keybinds: 40-panel.lua rewritten from your settings (show desktop on Super+D unless you turned it off)"
     else
         echo "keybinds: could not rewrite 40-panel.lua (hdpanel refresh failed)" >&2
     fi
 fi
 if [ "${HYPRDRIVE_SHELL_RESTART:-1}" != 0 ] && [ -x "$PANEL_CTL" ] &&
-   command -v omarchy-restart-shell >/dev/null 2>&1 && why=$("$PANEL_CTL" shell-stale); then
+   command -v omarchy-restart-shell >/dev/null 2>&1 && why=$(panel_ctl shell-stale); then
     echo "shell restart: $why"
     if omarchy-restart-shell; then
         echo "shell restart: done -- the settings panel is the new one"

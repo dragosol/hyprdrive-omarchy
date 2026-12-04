@@ -350,7 +350,10 @@ MOSAIC_ON = PLUGIN + "mosaic:enabled"
 MOSAIC_DEFAULT = PLUGIN + "mosaic:default"
 # Super+L's script while Mosaic is on. It ships beside this file, so an
 # installed panel binds the installed copy and a dev checkout its own.
-LAYOUT_CYCLE = pathlib.Path(__file__).resolve().parent / "hd-layout-cycle"
+# $HYPRDRIVE_LAYOUT_CYCLE names it instead: the installer's refresh binds the
+# copy it installed from the commit it built (marketplace review, 2026-12-04).
+LAYOUT_CYCLE = pathlib.Path(os.environ.get("HYPRDRIVE_LAYOUT_CYCLE") or
+                            pathlib.Path(__file__).resolve().parent / "hd-layout-cycle")
 # Where omarchy-hyprland-workspace-layout-toggle (and hd-layout-cycle) persist
 # each workspace's layout. Omarchy hard-codes ~/.local/state, so this does too.
 OMARCHY_LAYOUTS = pathlib.Path(os.path.expanduser("~/.local/state/omarchy/workspace-layouts"))
