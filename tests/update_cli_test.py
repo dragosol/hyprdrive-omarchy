@@ -261,6 +261,8 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
         (co / "manifest.json").write_text('{"version": "9.9.9"}')
         _sp.run(["git", "-C", str(co), "add", "manifest.json"], check=True)
         _sp.run(["git", "-C", str(co), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "fixture"], check=True)
+        # The release the failure tests below install: resolved to its commit once, before the checkout.
+        _sp.run(["git", "-C", str(co), "tag", "v9.9.9"], check=True)
         ran, cwds, real_run = [], [], mod.run
         mod.run = lambda cmd, cwd=None, env=None: ran.append(cmd) or cwds.append((cmd, cwd)) or 0
         rc = mod.install("", "x", True, {"source": str(co)}, rebuild=True)

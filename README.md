@@ -315,22 +315,26 @@ search easter egg, GNOME Sushi for Space-to-preview in dock stacks.
 ### From the Omarchy plugin marketplace
 
 The marketplace installs the settings panel; the compositor plugin is then built
-from that same checkout -- this is the manual step.
+from the commit that checkout has -- this is the manual step.
 
 ```bash
 omarchy plugin add https://github.com/dragosol/hyprdrive-omarchy
-cd ~/.config/omarchy/plugins/dragos.hyprdrive
-make install
-hyprctl plugin load ~/.local/lib/hyprdrive/hyprdrive.so
-hyprctl reload
+~/.config/omarchy/plugins/dragos.hyprdrive/ui/bin/hyprdrive install
 ```
 
+`ui/bin/hyprdrive install` builds exactly the commit checked out there, from a
+fresh export of it (`git archive` into a new directory under
+`~/.cache/hyprdrive`, removed after: the same build `hyprdrive update` makes),
+never in the folder itself, so no file in it that is not part of that commit is
+compiled. It asks first, installs, and offers to load the plugin (or log out and
+back in).
+
 Enable the panel with `omarchy plugin enable dragos.hyprdrive` (or answer yes when
-`plugin add` asks). If `make install` stops because the checkout is for another
+`plugin add` asks). If the build stops because the checkout is for another
 Hyprland version, check out the branch it names (on Hyprland 0.56:
 `git fetch origin && git checkout new-release`) and run it again. To update:
-`omarchy plugin update dragos.hyprdrive`, then run `make clean && make install`
-in that folder again and log out and back in.
+`hyprdrive update` (below), or `omarchy plugin update dragos.hyprdrive` and then
+the same `ui/bin/hyprdrive install` in that folder again.
 
 ### From source
 
@@ -339,10 +343,7 @@ git clone https://github.com/dragosol/hyprdrive-omarchy.git ~/Projects/hyprdrive
 cd ~/Projects/hyprdrive-omarchy
 git checkout "$(git tag --list 'v*-hl57' --sort=-v:refname | head -1)"   # the latest release for Hyprland 0.57
 # Hyprland 0.56: git checkout "$(git tag --list 'v*' --sort=-v:refname | grep -v -- -hl57 | head -1)"
-make install
-hyprctl plugin load ~/.local/lib/hyprdrive/hyprdrive.so
-hyprctl reload
-hyprctl configerrors
+ui/bin/hyprdrive install   # builds the commit checked out, from a fresh export; offers to load it
 ```
 
 ### Update to the latest release
@@ -364,31 +365,28 @@ cd ~/Projects/hyprdrive-omarchy
 git fetch --tags
 git checkout "$(git tag --list 'v*-hl57' --sort=-v:refname | head -1)"   # Hyprland 0.57
 # Hyprland 0.56: git checkout "$(git tag --list 'v*' --sort=-v:refname | grep -v -- -hl57 | head -1)"
-make clean && make install   # builds, checks and installs; the running plugin is untouched
-hyprctl plugin unload ~/.local/lib/hyprdrive/hyprdrive.so
-hyprctl plugin load ~/.local/lib/hyprdrive/hyprdrive.so
-hyprctl reload
-hyprctl configerrors
+ui/bin/hyprdrive install   # builds, checks and installs; then offers to reload the plugin
 ```
 
-Build first, then reload (keep your hands off the trackpad for that second):
-`make install` replaces the plugin file without disturbing the copy that is
+It builds first, then reloads (keep your hands off the trackpad for that second):
+the install replaces the plugin file without disturbing the copy that is
 running, so nothing needs unloading or deleting beforehand, and a failed build
 leaves you with the plugin you had. If Hyprland itself was updated since you
-logged in, stop after `make install` and log out and back in instead: no plugin
+logged in, it does not reload: log out and back in instead, since no plugin
 can be loaded into a Hyprland whose binary was replaced.
 
 The Omarchy shell keeps running the settings panel it loaded when it started:
 its own plugin reload does not pick up changed files
 ([omacom/omarchy#6981](https://github.com/omacom/omarchy/issues/6981)). So
 `make install` restarts the shell when the panel changed, and `hyprdrive update`
-does after reloading the plugin; the bar disappears for a moment. Neither
-restarts it while the screen is locked: run `omarchy restart shell` later, as
-after `omarchy plugin update`. A panel from this release on also says itself when
-it is out of date, with a button for the restart.
+and `ui/bin/hyprdrive install` do after reloading the plugin; the bar disappears
+for a moment. None of them restarts it while the screen is locked: run
+`omarchy restart shell` later, as after `omarchy plugin update`. A panel from
+this release on also says itself when it is out of date, with a button for the
+restart.
 
 After a Hyprland update the plugin may refuse to load with `[he] Version mismatch`.
-Rebuild from scratch: `make clean && make install`.
+Rebuild it from scratch: `hyprdrive update --rebuild`.
 
 ## Removal
 
@@ -427,6 +425,9 @@ For development, on whatever is checked out:
 ```bash
 make install
 ```
+
+This builds the working tree as it is, edits and untracked files included. To
+install a release, use `ui/bin/hyprdrive install`, which builds the commit alone.
 
 `make install` copies `hyprdrive.so` and `agent-run` (the helper that types an
 agent prompt in, see Network use) to `~/.local/lib/hyprdrive/`, lays fragments

@@ -11,7 +11,21 @@ from an older build. The update -- a release fetched and checked out, and a
 commit's sources only, with the commit's content. Then export_commit alone:
 an edit to a tracked file and a staged file are not in the export.
 
-Control (the CLI before the fix): UPDATE_BUILD_TEST_CLI=/path/to/old/hyprdrive
+THE APPROVED OBJECT, NOT HEAD (marketplace review, 2026-12-04: HEAD read again
+after the release was chosen; "a concurrent checkout can make it build a
+different commit"): something else checks out another commit after the release
+is selected (update) or after the rebuild started -- the commit selected is
+still the one built, and the move is reported, not a silent success.
+
+THE README'S INSTALL (same review: the Marketplace section built in the
+existing checkout): <checkout>/ui/bin/hyprdrive install, run for real, builds
+the commit checked out from an export -- no untracked header or source, no
+ignored file, no older .build/ -- refuses an edited tracked file, holds
+against the same race, and README.md's install blocks run it, never make in a
+checkout they did not just clone (the developer section aside).
+
+Control (the CLI and README before the fix):
+UPDATE_BUILD_TEST_CLI=/path/to/old/hyprdrive UPDATE_BUILD_TEST_README=/path/to/old/README.md
 python3 tests/update_clean_build_test.py -- it must fail."""
 import contextlib
 import importlib.machinery
@@ -20,6 +34,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -31,6 +46,7 @@ realpython.pin()
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = pathlib.Path(os.environ.get("UPDATE_BUILD_TEST_CLI") or ROOT / "ui/bin/hyprdrive")
+README = pathlib.Path(os.environ.get("UPDATE_BUILD_TEST_README") or ROOT / "README.md")
 os.environ["HYPRDRIVE_HYPRLAND_VERSION"] = "0.56"
 os.environ.pop("HYPRLAND_INSTANCE_SIGNATURE", None)  # nothing is reloaded here
 os.environ.pop("SCROLLOVERVIEW_BUILD_VERSION", None)
@@ -46,11 +62,15 @@ def expect(ok, what):
         print("FAIL", what)
 
 
+def flavored(flavor):
+    return SRC.read_text().replace('FLAVOR = "native"', 'FLAVOR = "%s"' % flavor).replace('FLAVOR = "omarchy"', 'FLAVOR = "%s"' % flavor)
+
+
 def load(flavor, home):
     os.environ["HOME"] = str(home)
     for k in ("XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"):
         os.environ.pop(k, None)
-    text = SRC.read_text().replace('FLAVOR = "native"', 'FLAVOR = "%s"' % flavor).replace('FLAVOR = "omarchy"', 'FLAVOR = "%s"' % flavor)
+    text = flavored(flavor)
     path = pathlib.Path(home) / ("hd_%s.py" % flavor)
     path.write_text(text)
     spec = importlib.util.spec_from_loader("hd_" + flavor, importlib.machinery.SourceFileLoader("hd_" + flavor, str(path)))
@@ -74,6 +94,7 @@ MAKEFILE = """\
 all:
 \t@[ ! -e .build/stale.o ] || { echo "a stale .build/ in the build tree"; exit 1; }
 \t@ls src/*/*.cpp | sort > hyprdrive.so
+\t@ls src/*/*.hpp 2>/dev/null | sort >> hyprdrive.so
 \t@cat src/core/good.cpp >> hyprdrive.so
 \t@echo "version=$$SCROLLOVERVIEW_BUILD_VERSION" >> hyprdrive.so
 clean:
@@ -102,6 +123,7 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
         g(work, "add", "-A")
         g(work, "commit", "-q", "-m", "one")
         g(work, "tag", "v1.0.0")
+        SHA1 = g(work, "rev-parse", "HEAD")
         subprocess.run(["git", "clone", "-q", "--bare", str(work), str(origin)], check=True)
 
         co = home / ("checkout-" + flavor)
@@ -160,6 +182,108 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
         left = sorted(p.name for p in cache.glob("update-build-*")) if cache.is_dir() else []
         expect(left == [], "%s: no build directory is left behind (%r)" % (flavor, left))
 
+        # 3b. THE RACE, an update: the release is selected and checked out,
+        # then something else checks out another commit before the build.
+        # The release selected is what is built, and the move is said.
+        real_git = m.git
+
+        def racing(where, when):
+            def fake(src, *args, capture=False):
+                r = real_git(src, *args, capture=capture)
+                if when(args) and not fake.moved:
+                    fake.moved = True
+                    g(where, "checkout", "-q", "--detach", SHA1)  # the concurrent checkout
+                return r
+            fake.moved = False
+            return fake
+        g(co, "checkout", "-q", "--detach", "v1.0.0")
+        (co / "installed.so").unlink(missing_ok=True)
+        m.git = racing(co, lambda a: a[:2] == ("checkout", "--detach"))
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            rc = m.install("v2.0.0", "x", True, info)
+        m.git = real_git
+        out = built()
+        expect("GOOD-2" in out and "GOOD-1" not in out and "version=" + SHA2[:12] in out,
+               "%s: race: the release selected is built, not the commit checked out after it (%r)" % (flavor, out))
+        expect(rc == 1 and "something else changed it" in said.getvalue(),
+               "%s: race: the moved checkout is reported, not a silent success (rc %s, %r)" % (flavor, rc, said.getvalue()))
+        expect(g(co, "rev-parse", "HEAD") == SHA1, "%s: race: the checkout is left where the other change put it" % flavor)
+
+        # 3c. THE RACE, --rebuild: the commit checked out when it started is built.
+        g(co, "checkout", "-q", "--detach", SHA2)
+        (co / "installed.so").unlink(missing_ok=True)
+        m.git = racing(co, lambda a: a[:1] == ("status",))
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            rc = m.install("", "x", True, info, rebuild=True)
+        m.git = real_git
+        out = built()
+        expect("GOOD-2" in out and "GOOD-1" not in out and rc == 1 and "something else changed it" in said.getvalue(),
+               "%s: race: --rebuild builds the commit it started from, and says the checkout moved (rc %s, %r)" % (flavor, rc, out))
+        g(co, "checkout", "-q", "--detach", SHA2)
+
+        # 3d. THE README'S INSTALL, run for real: <checkout>/ui/bin/hyprdrive
+        # install in a checkout of the release holding an untracked header and
+        # source, an ignored source and an older .build/.
+        ico = home / ("install-" + flavor)
+        subprocess.run(["git", "clone", "-q", str(origin), str(ico)], check=True)
+        g(ico, "checkout", "-q", "--detach", "v2.0.0")
+        (ico / "ui/bin").mkdir(parents=True)
+        (ico / "ui/bin/hyprdrive").write_text(flavored(flavor))
+        (ico / "ui/bin/hyprdrive").chmod(0o755)
+        (ico / "src/core/evil.cpp").write_text("EVIL-UNTRACKED\n")
+        (ico / "src/core/evil.hpp").write_text("EVIL-HEADER\n")
+        (ico / "src/ignored").mkdir()
+        (ico / "src/ignored/evil.cpp").write_text("EVIL-IGNORED\n")
+        (ico / ".build").mkdir()
+        (ico / ".build/stale.o").write_text("old\n")
+        (ico / ".build/stale.d").write_text(D + "(shell echo EVIL-DEP > evil-dep.txt)\n")
+        ihome = home / ("ihome-" + flavor)
+        ihome.mkdir()
+        env = dict(os.environ, HOME=str(ihome))
+
+        def run_install(*args):
+            r = subprocess.run([sys.executable, str(ico / "ui/bin/hyprdrive"), "install", *args], env=env,
+                               capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            return r.returncode, r.stdout + r.stderr
+
+        def ibuilt():
+            p = ico / "installed.so"
+            return p.read_text() if p.is_file() else ""
+        rc, text = run_install("--yes")
+        out = ibuilt()
+        expect(rc == 0 and out.splitlines()[:1] == ["src/core/good.cpp"] and "evil" not in out and "EVIL" not in out and "GOOD-2" in out,
+               "%s: install builds the commit's files only, from an export (rc %s, %r, %s)" % (flavor, rc, out, text[-400:]))
+        expect("version=" + SHA2[:12] in out and "source=%s\n" % ico in out,
+               "%s: install: stamped with the commit, and names the checkout as the source (%r)" % (flavor, out))
+        expect(not (ico / "evil-dep.txt").exists() and (ico / ".build/stale.o").exists(),
+               "%s: install: make never ran in the checkout" % flavor)
+        expect(re.search(r"archive [0-9a-f]{40}", text) is not None, "%s: install: the export is of the commit read once (%r)" % (flavor, text[-400:]))
+        # An edited tracked file: refused, nothing built (the export would
+        # leave the edit out, which could surprise whoever made it).
+        (ico / "installed.so").unlink(missing_ok=True)
+        (ico / "src/core/good.cpp").write_text("EVIL-EDITED\n")
+        rc, text = run_install("--yes")
+        expect(rc == 1 and not ibuilt() and "local changes" in text, "%s: install: an edited tracked file is refused (rc %s, %r)" % (flavor, rc, text[-300:]))
+        g(ico, "checkout", "--", "src/core/good.cpp")
+        # The race, as for an update: the commit read at the start is built.
+        expect(hasattr(m, "cmd_install") and hasattr(m, "own_checkout"), "%s: the CLI has an install command" % flavor)
+        if hasattr(m, "cmd_install") and hasattr(m, "own_checkout"):
+            real_own = m.own_checkout
+            m.own_checkout = lambda: ico
+            m.git = racing(ico, lambda a: a[:1] == ("status",))
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                rc = m.cmd_install(["--yes"])
+            m.git, m.own_checkout = real_git, real_own
+            out = ibuilt()
+            expect("GOOD-2" in out and "GOOD-1" not in out and rc == 1 and "something else changed it" in said.getvalue(),
+                   "%s: race: install builds the commit it started from, and says the checkout moved (rc %s, %r)" % (flavor, rc, out))
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = m.cmd_install(["--yes"])  # this copy is in no checkout
+            expect(rc == 1, "%s: install from a copy outside any checkout builds nothing (rc %s)" % (flavor, rc))
+
         # 4. export_commit alone: an edited tracked file and a staged file are
         # not in what is built (an update refuses such a checkout anyway).
         (co / "src/core/good.cpp").write_text("EVIL-EDITED\n")
@@ -173,8 +297,34 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
             expect((dest / "src/core/good.cpp").read_text() == "GOOD-2\n", "%s: with the commit's content, not the edit" % flavor)
             import shutil
             shutil.rmtree(dest)
+        (co / "installed.so").unlink(missing_ok=True)
         rc = m.install("", "x", True, info, rebuild=True)
         expect(rc == 1 and not (co / "installed.so").exists(), "%s: a checkout with local changes is still left alone (rc %s)" % (flavor, rc))
+
+# THE DOCUMENTED INSTALL (README.md): every bash block that builds runs the
+# CLI's install, never make in a checkout -- except right after a fresh
+# `git clone` in the same block, and the developer section ("Building from a
+# checkout"), which builds the working tree by design.
+h2 = h3 = ""
+blocks = []
+for part in re.split(r"(^#{2,3} [^\n]*$|^```bash\n.*?^```$)", README.read_text(), flags=re.M | re.S):
+    if part.startswith("## "):
+        h2, h3 = part[3:].strip(), ""
+    elif part.startswith("### "):
+        h3 = part[4:].strip()
+    elif part.startswith("```bash"):
+        blocks.append((h2 + (" / " + h3 if h3 else ""), part))
+bad = []
+for sec, b in blocks:
+    if sec.startswith("Building from a checkout"):
+        continue
+    for line in b.splitlines():
+        if re.search(r"(^|&&|;)\s*make\s+(clean|install)\b", line) and "git clone" not in b.split(line)[0]:
+            bad.append((sec, line.strip()))
+expect(blocks and not bad, "README: no install block runs make in a reused checkout (%r)" % bad)
+named = [sec for sec, b in blocks if "ui/bin/hyprdrive install" in b]
+want = "Install / From the Omarchy plugin marketplace" if 'FLAVOR = "omarchy"' in SRC.read_text() else "Install / From source (recommended)"
+expect(want in named, "README: the %s block runs ui/bin/hyprdrive install (blocks naming it: %r)" % (want, named))
 
 if failed:
     sys.stdout.write(shown.getvalue())
