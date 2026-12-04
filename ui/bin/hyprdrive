@@ -13,6 +13,9 @@
                                     (the settings' button; exit 3: no terminal found)
   hyprdrive update --never-check    the settings stop looking for updates on their own
   hyprdrive update --allow-check    ...and start again
+  <checkout>/ui/bin/hyprdrive install [--yes]
+                                    build and install the commit checked out in that
+                                    checkout, from a fresh export (the README's install)
   hyprdrive version                 the installed version
   hyprdrive unload | disable        stop Hyprdrive in this session (Hyprland keeps running)
   hyprdrive load | enable           start it again (and re-apply your plugin settings)
@@ -41,7 +44,10 @@ from; a fresh clone in ~/.local/share/hyprdrive/src when there is none): fetch,
 check out the release, build it from scratch, install, reload the plugin. A checkout with local
 changes is left alone. The build is of the commit checked out and nothing else: its
 files are exported to a fresh directory and built there, so a file in the checkout
-that is not part of that commit is never compiled.
+that is not part of that commit is never compiled. The commit is read once, as the
+release is checked out, and that object is what is exported: a checkout moved by
+something else meanwhile changes nothing in the build, and is reported after it.
+`install` is the same build for the first install, of the checkout it is run from.
 
 NETWORK. Only HTTPS to api.github.com and raw.githubusercontent.com (no
 redirects followed, 6 s timeout, every response capped in size), and git
@@ -551,7 +557,18 @@ def export_commit(src, sha):
     return dest
 
 
-def install(target_ref, label, yes, info, rebuild=False):
+def resolve_commit(src, ref):
+    """ref's commit in src as a full SHA, read once (marketplace review,
+    2026-12-04: a HEAD read again after the release was chosen can be another
+    commit, if something else checks out meanwhile). ref: HEAD, a full SHA, or
+    a tag name. None when there is no such commit."""
+    if ref != "HEAD" and not SHA_RE.fullmatch(ref):
+        ref = "refs/tags/" + ref
+    sha = git(src, "rev-parse", "--verify", "--quiet", ref + "^{commit}", capture=True)
+    return sha if sha and re.fullmatch(r"[0-9a-f]{40,64}", sha) else None
+
+
+def install(target_ref, label, yes, info, rebuild=False, src=None):
     """One at a time (#15, 2026-11-14: Update clicked again while the first was
     still building -- two builds in one checkout wipe each other's .build/ and
     both fail). The lock is the kernel's, so it goes when this process does,
@@ -560,29 +577,41 @@ def install(target_ref, label, yes, info, rebuild=False):
         STATE.mkdir(parents=True, exist_ok=True)
         lock = open(STATE / "update.lock", "w")
     except OSError:  # no state directory to lock in: as before the lock
-        return install_locked(target_ref, label, yes, info, rebuild)
+        return install_locked(target_ref, label, yes, info, rebuild, src)
     with lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             print("A Hyprdrive update is already running (look for its terminal window). Nothing changed.")
             return 1
-        return install_locked(target_ref, label, yes, info, rebuild)
+        return install_locked(target_ref, label, yes, info, rebuild, src)
 
 
-def install_locked(target_ref, label, yes, info, rebuild=False):
+def install_locked(target_ref, label, yes, info, rebuild=False, src=None):
     """Check out target_ref, build, install, reload. rebuild: the checkout as
-    it is -- nothing fetched or checked out (`update --rebuild`)."""
-    src = checkout_dir(info)
+    it is -- nothing fetched or checked out (`update --rebuild`). src: the
+    checkout to build as it is (`install`, the first install), else the one
+    install.json names."""
+    first = src is not None  # `install`: the README's, from this checkout
+    again = "%s install" % shlex.quote(str(src / "ui/bin/hyprdrive")) if first else "hyprdrive update"
+    if src is None:
+        src = checkout_dir(info)
     if rebuild and src is None:
         print("No Hyprdrive checkout found to rebuild from. `hyprdrive update --github` clones and builds the newest release.")
         return 1
+    # THE COMMIT TO BUILD, READ ONCE (marketplace review, 2026-12-04): what is
+    # built is this object, exported as it is, never HEAD read again later.
+    sha = None
     if rebuild:
+        sha = resolve_commit(src, "HEAD")
+        if sha is None:
+            print("%s has no commit checked out to build." % src)
+            return 1
         # The version checked out now (what the settings are), not the last
         # one installed.
         try:
-            label = "the plugin from v%s" % json.loads((src / "manifest.json").read_text())["version"]
-        except (OSError, ValueError, KeyError, TypeError):
+            label = "the plugin from v%s" % json.loads(git(src, "show", sha + ":manifest.json", capture=True))["version"]
+        except (TypeError, ValueError, KeyError):
             label = "the plugin"
     if src is not None:
         dirty = git(src, "status", "--porcelain", "--untracked-files=no", capture=True)
@@ -591,12 +620,12 @@ def install_locked(target_ref, label, yes, info, rebuild=False):
             return 1
         if dirty:
             print("%s has local changes, so it is left alone:\n%s" % (src, dirty))
-            print("Commit or stash them, then run `hyprdrive update` again.")
+            print("Commit or stash them, then run `%s` again." % again)
             return 1
         print("Checkout: %s" % src)
     else:
         print("No Hyprdrive checkout found: one will be cloned into %s." % CLONE_DIR)
-    print(("Rebuilding %s." if rebuild else "Installing %s.") % label)
+    print(("Rebuilding %s." if rebuild and not first else "Installing %s.") % label)
     # Nothing is fetched, cloned or changed before this answer.
     if not ask("Go ahead?", yes):
         print("Nothing changed.")
@@ -615,7 +644,14 @@ def install_locked(target_ref, label, yes, info, rebuild=False):
             return 1
         if SHA_RE.fullmatch(target_ref) and git(src, "fetch", "origin", target_ref) != 0:
             return 1
-        if git(src, "checkout", "--detach", target_ref) != 0:
+        # The approved release's commit, resolved here once: the tag's commit,
+        # or exactly the SHA the marketplace approved. That object is checked
+        # out (on Omarchy the checkout is the settings panel) and exported.
+        sha = resolve_commit(src, target_ref)
+        if sha is None or (SHA_RE.fullmatch(target_ref) and sha != target_ref):
+            print("%s is not a commit in %s: nothing built." % (target_ref, src))
+            return 1
+        if git(src, "checkout", "--detach", sha) != 0:
             return 1
 
     def failed(what):
@@ -648,7 +684,7 @@ def install_locked(target_ref, label, yes, info, rebuild=False):
         # mismatch failed() exists to prevent -- so say what happened instead.
         if so_stamp() != before:
             print("The new plugin was installed, but a later install step failed (see above).")
-            print("Fix that, then run `make install` in %s again." % src)
+            print("Fix that, then run `%s` again." % ("%s install" % shlex.quote(str(src / "ui/bin/hyprdrive")) if first else "hyprdrive update --rebuild"))
             return 1
         return failed(what)
 
@@ -659,7 +695,7 @@ def install_locked(target_ref, label, yes, info, rebuild=False):
     # made against two Hyprlands. Updates are rare enough to afford it.
     #
     # OF THE COMMIT ALONE (marketplace review, 2026-12-03): built and installed
-    # from an export of the commit checked out (export_commit), never in the
+    # from an export of the commit (export_commit) resolved above, never in the
     # checkout, whose untracked and ignored files -- a stray source, an older
     # build's .build/ and its .d files, which make reads -- are never used.
     # make runs only there; install.json still names the checkout as the
@@ -667,9 +703,6 @@ def install_locked(target_ref, label, yes, info, rebuild=False):
     # a marketplace checkout is still recognised as the panel. make install
     # builds and runs the checks itself: a `make all` before it ran every check
     # twice (Clement, 2026-11-09).
-    sha = git(src, "rev-parse", "--verify", "HEAD^{commit}", capture=True)
-    if not sha or not re.fullmatch(r"[0-9a-f]{40,64}", sha):
-        return failed("%s has no commit checked out to build." % src)
     build = export_commit(src, sha)
     if build is None:
         return failed("Could not export %s from %s to build it." % (sha[:12], src))
@@ -682,15 +715,29 @@ def install_locked(target_ref, label, yes, info, rebuild=False):
             # that waits for the plugin reload below, so the new panel and the new
             # plugin start together (and a reload not done keeps the old pair).
             if run(["make", "install"], cwd=build, env=dict(benv, HYPRDRIVE_SHELL_RESTART="0")) != 0:
-                return build_failed("The build failed. If it says what is missing, install that and run `hyprdrive update` again.")
+                return build_failed("The build failed. If it says what is missing, install that and run `%s` again." % again)
         elif run(["make", "install", "PREFIX=" + prefix], cwd=build, env=benv) != 0:
-            return build_failed("The build failed. If it says what is missing, install that and run `hyprdrive update` again.")
+            return build_failed("The build failed. If it says what is missing, install that and run `%s` again." % again)
     finally:
         shutil.rmtree(build, ignore_errors=True)
     try:
         CHECK_CACHE.unlink()
     except OSError:
         pass
+    # MOVED UNDER THE BUILD (marketplace review, 2026-12-04): what was built is
+    # sha, whatever happened to the checkout meanwhile. If something else
+    # checked out another commit, the checkout (on Omarchy the settings panel)
+    # no longer matches the plugin installed: said, nothing reloaded, the
+    # checkout left as the other change put it.
+    now = resolve_commit(src, "HEAD")
+    if now != sha:
+        print("Installed the plugin built from %s, but %s has %s checked out now:" % (sha[:12], src, now[:12] if now else "no commit"))
+        print("something else changed it while this built. Nothing was reloaded, and the checkout is left as it is.")
+        if FLAVOR == "omarchy":
+            print("The settings panel is that checkout, so it may not match this plugin.")
+        print("To make them match again, either build what is checked out now: `hyprdrive update --rebuild`,")
+        print("or go back to what was built: `git -C %s checkout --detach %s`." % (shlex.quote(str(src)), sha))
+        return 1
     if shutil.which("hyprctl") and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         # NO RELOAD INTO A REPLACED HYPRLAND (review, 2026-11-09): after a
         # Hyprland upgrade under this session no plugin can load until the next
@@ -701,12 +748,13 @@ def install_locked(target_ref, label, yes, info, rebuild=False):
             print("at your next login; the running one stays until then.")
             return 0
         if ask("Reload the plugin now? (Keep your hands off the trackpad for a second.)", yes):
-            run(["hyprctl", "plugin", "unload", str(so)])
+            henv = hypr_env()
+            if henv is None or loaded(henv):  # a first install has nothing to unload
+                run(["hyprctl", "plugin", "unload", str(so)])
             run(["hyprctl", "plugin", "load", str(so)])
             run(["hyprctl", "reload"])
             run(["hyprctl", "configerrors"])
             restart_shell_if_stale()
-            henv = hypr_env()
             if henv is not None and not loaded(henv):
                 print("The new plugin did not load (see above). Log out and back in to start it.")
                 return 1
@@ -778,7 +826,7 @@ def cmd_power(verb):
         print("Hyprdrive is %s (%s)." % ("loaded" if on else "not loaded", so))
         return 0 if on else 3
     if verb in ("load", "reload") and not so.exists():
-        print("%s is not there: install Hyprdrive first (make install)." % so)
+        print("%s is not there: install Hyprdrive first (`ui/bin/hyprdrive install` in your checkout)." % so)
         return 1
     if hyprland_replaced():
         print("Hyprland was updated since you logged in, and a plugin cannot be loaded into it until you log out and back in.")
@@ -887,6 +935,47 @@ def cmd_update(args):
     return rc
 
 
+def own_checkout():
+    """The checkout this copy of the CLI is in (<checkout>/ui/bin/hyprdrive,
+    or a link to it), or None: a copy installed elsewhere is in none."""
+    top = pathlib.Path(__file__).resolve().parents[2]
+    return top if (top / ".git").exists() and (top / "Makefile").is_file() else None
+
+
+def line_mismatch(src, first=False):
+    """Why src cannot be built for the Hyprland on PATH, or None. first: for
+    `install`, which names the branch to check out instead of the update."""
+    line = running_hyprland()
+    if line and line not in LINES:
+        return "Hyprdrive has no release for Hyprland %s yet; nothing to build." % line
+    if src is not None and line and checkout_line(src) != line:
+        if first:
+            return ("%s is the Hyprdrive for Hyprland %s, and yours is %s: check out its branch"
+                    " (git fetch origin && git checkout %s) and run this again." % (src, checkout_line(src), line, branch_of(line)))
+        return ("%s is the Hyprdrive for Hyprland %s, and yours is %s: `hyprdrive update` switches to the one for %s."
+                % (src, checkout_line(src), line, line))
+    return None
+
+
+def cmd_install(args):
+    """THE README'S INSTALL (marketplace review, 2026-12-04): the commit checked
+    out in this checkout, read once, built from a fresh export of it -- the
+    update's own build -- never by make in the checkout, whose untracked or
+    ignored files never reach it. The reload is offered after, as an update's."""
+    if any(a != "--yes" for a in args):
+        print(__doc__)
+        return 2
+    src = own_checkout()
+    if src is None:
+        print("`install` builds the checkout it is in: run it there, as <checkout>/ui/bin/hyprdrive install.")
+        return 1
+    why = line_mismatch(src, first=True)
+    if why:
+        print(why)
+        return 1
+    return install("", "the plugin", "--yes" in args, install_info(), rebuild=True, src=src)
+
+
 def update(flags):
     if "--never-check" in flags:
         STATE.mkdir(parents=True, exist_ok=True)
@@ -906,13 +995,9 @@ def update(flags):
         # "Rebuild the plugin": they are newer than the plugin running). No
         # network: nothing is fetched.
         info = install_info()
-        src, line = checkout_dir(info), running_hyprland()
-        if line and line not in LINES:
-            print("Hyprdrive has no release for Hyprland %s yet; nothing to build." % line)
-            return 1
-        if src is not None and line and checkout_line(src) != line:
-            print("%s is the Hyprdrive for Hyprland %s, and yours is %s: `hyprdrive update` switches to the one for %s."
-                  % (src, checkout_line(src), line, line))
+        why = line_mismatch(checkout_dir(info))
+        if why:
+            print(why)
             return 1
         return install("", "the plugin", "--yes" in flags, info, rebuild=True)
 
@@ -1037,6 +1122,8 @@ def main(argv):
         return 0
     if argv[0] == "update":
         return cmd_update(argv[1:])
+    if argv[0] == "install":
+        return cmd_install(argv[1:])
     verb = {"load": "load", "enable": "load", "unload": "unload", "disable": "unload", "reload": "reload", "status": "status"}.get(argv[0])
     if verb and len(argv) == 1:
         return cmd_power(verb)

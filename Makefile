@@ -56,6 +56,16 @@ $(warning not compiled, not tracked by git: $(UNTRACKED_SRCS))
 endif
 SRCS := $(filter $(TRACKED_SRCS),$(SRCS))
 endif
+# THE MARKETPLACE CHECKOUT'S INSTALL is ui/bin/hyprdrive install (marketplace
+# review, 2026-12-04): it builds the commit checked out alone, from a fresh
+# export. make there builds the working tree as it is, and says so.
+ifneq ($(filter install,$(MAKECMDGOALS)),)
+ifeq ($(GIT_TOP),$(realpath $(CURDIR)))
+ifeq ($(realpath $(CURDIR)),$(realpath $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/omarchy/plugins/dragos.hyprdrive))
+$(warning this builds the marketplace checkout's working tree as it is; ui/bin/hyprdrive install builds its commit alone, from a fresh export)
+endif
+endif
+endif
 OBJS := $(addprefix .build/,$(notdir $(SRCS:.cpp=.o)))
 DEPS := $(OBJS:.o=.d)
 vpath %.cpp $(SRC_DIRS)
