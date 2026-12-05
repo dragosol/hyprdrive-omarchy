@@ -192,6 +192,14 @@ int main() {
         CHECK(argvFor(EAction::Restart, f) == V{B + "omarchy-system-reboot"});
         CHECK(argvFor(EAction::ShutDown, f) == V{B + "omarchy-system-shutdown"});
         CHECK(argvFor(EAction::Hibernate, f) == (V{B + "systemctl", "hibernate"}));
+        // Not Omarchy, no hyprlock, no idle daemon: loginctl is here, but
+        // lock-session would only ask logind and nothing would answer -- so
+        // nothing can lock (no row; a run runs nothing).
+        SFacts plain = f;
+        plain.omarchy = false;
+        CHECK(argvFor(EAction::Lock, plain).empty());
+        plain.lockHandler = true;
+        CHECK(argvFor(EAction::Lock, plain) == (V{B + "loginctl", "lock-session"}));
     }
     {
         // No systemctl (a non-systemd logind, elogind): loginctl for all of it.
@@ -199,7 +207,11 @@ int main() {
         stub(BIN, "loginctl");
         SFacts     f{.sessionId = "c2", .resolve = resolverFor(BIN)};
         const auto B = BIN.string() + "/";
+        // Lock through logind only while an idle daemon of this user answers it.
+        CHECK(argvFor(EAction::Lock, f).empty());
+        f.lockHandler = true;
         CHECK(argvFor(EAction::Lock, f) == (V{B + "loginctl", "lock-session"}));
+        f.lockHandler = false;
         CHECK(argvFor(EAction::Logout, f) == (V{B + "loginctl", "terminate-session", "c2"}));
         CHECK(argvFor(EAction::Restart, f) == (V{B + "loginctl", "reboot"}));
         CHECK(argvFor(EAction::ShutDown, f) == (V{B + "loginctl", "poweroff"}));
@@ -415,6 +427,35 @@ int main() {
         CHECK(runAndRead(EAction::ShutDown, "omarchy-system") == (V{B + "omarchy-system", "shutdown"}));
         // Nothing to run with: refused, nothing spawned.
         CHECK(!run(EAction::None));
+        // NOTHING HERE CAN LOCK (marketplace review, 2026-12-04): no Omarchy,
+        // no hyprlock, no idle daemon -- loginctl alone. No Lock row, and a
+        // Lock run (the row from before the daemon quit) spawns nothing and
+        // answers false, which keeps the overview up (activatePowerRow).
+        {
+            const fs::path ONLY = g_root / "loginctl-only";
+            stub(ONLY, "loginctl");
+            setenv("PATH", ONLY.c_str(), 1);
+            g_omarchy = false, g_lockHandler = false;
+            fs::remove(CANARY / "loginctl");
+            V ran;
+            CHECK(rows("lock").empty());
+            CHECK(!run(EAction::Lock, &ran));
+            CHECK(ran.empty());
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            CHECK(!fs::exists(CANARY / "loginctl"));
+            // The daemon back: the row is there again, and runs lock-session.
+            g_lockHandler = true;
+            CHECK(rows("lock").size() == 1 && rows("lock")[0].description == "loginctl lock-session");
+            const V WANT{ONLY.string() + "/loginctl", "lock-session"};
+            CHECK(argvFor(EAction::Lock, currentFacts(true)) == WANT); // a stub in the scratch tree, before it runs
+            if (argvFor(EAction::Lock, currentFacts(true)) == WANT) {
+                CHECK(run(EAction::Lock, &ran) && ran == WANT);
+                CHECK(readCanary(CANARY / "loginctl") == WANT);
+            }
+            g_lockHandler = false;
+            setenv("PATH", BIN.c_str(), 1);
+            g_omarchy = true;
+        }
 
         // The rows a query gets: kind Action, no command kept in the row,
         // the action, and this machine's command as the subtitle.

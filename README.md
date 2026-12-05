@@ -37,7 +37,9 @@ your Omarchy theme instead of shipping one of its own.
   lock, log out, restart, shut down or hibernate and that action comes up, run
   with Omarchy's own command (`omarchy-system-lock`, `omarchy-system logout`,
   `reboot`, `shutdown`) or systemctl / loginctl where there is none. All but
-  Lock ask for a second Enter first.
+  Lock ask for a second Enter first. Lock comes up only where something can
+  lock this session: Omarchy's command, hyprlock, or `loginctl lock-session`
+  while an idle daemon of yours (hypridle, swayidle) is there to answer it.
 
 - Workspace strip. Drag a tile onto a strip cell and the window teleports there,
   including an empty desktop, to give it one of its own.

@@ -10,7 +10,12 @@
 //
 //   Lock       omarchy-system-lock (Omarchy) -> loginctl lock-session when an
 //              idle daemon that answers it runs (hypridle, swayidle) ->
-//              hyprlock -> loginctl lock-session
+//              hyprlock. Nothing else: `loginctl lock-session` only asks
+//              logind to send Lock, and with no daemon of this user to answer
+//              it the screen stays as it was (marketplace review, 2026-12-04).
+//              So with none of the three there is no Lock row, and a Lock run
+//              that finds none (the daemon quit since) runs nothing and leaves
+//              the overview up.
 //   Log Out    omarchy-system logout (Omarchy 4) -> omarchy-system-logout
 //              (Omarchy 3) -> uwsm stop (a uwsm session) -> Hyprland's own
 //              exit through hyprctl -> loginctl terminate-session $XDG_SESSION_ID
@@ -239,7 +244,6 @@ namespace Hyprdrive::Power {
                     f.omarchy ? with("omarchy-system-lock", {}) : std::vector<std::string>{},
                     f.lockHandler ? with("loginctl", {"lock-session"}) : std::vector<std::string>{},
                     with("hyprlock", {}),
-                    with("loginctl", {"lock-session"}),
                 });
             case EAction::Logout:
                 return first({
