@@ -37,6 +37,20 @@
 //   LEARN_EXPIRE_DAYS (60) are forgotten; at most MAX_LEARNED (200) are kept,
 //   the least recently used going first.
 //
+//   WHAT LEARNING KEEPS (marketplace review, 2026-12-04): text typed for an
+//   agent is never stored. `/claude <prompt>` is a prompt outright, and
+//   whatever else is typed is offered to the logged-in agents as one too
+//   ("Ask Claude" with the text) -- so a pick of ANY result for it would
+//   have kept that text in this file long after the agent's own 0600 prompt
+//   file was deleted. Learning keeps a query only while it reads as a search
+//   (learnableQuery): at most LEARN_MAX_WORDS (3) words and LEARN_MAX_QUERY
+//   (32) bytes, normalised, and not starting with '/'. And a pick of an agent
+//   row ("agent:<prefix>": the text WAS its prompt) is never a lesson: it
+//   only takes one from the others learned for that query, as any pick does.
+//   Any other pick changes nothing; a `learn` line in the file that breaks
+//   these rules (one an older build wrote) is dropped when read, so the next
+//   write leaves it out.
+//
 //   NEVER SHOW: a hidden result, or every result of a hidden group, is never
 //   listed, typed or browsed. Hiding beats a pin; a pin beats learning.
 //
@@ -93,6 +107,9 @@ namespace Hyprdrive::SearchPrefs {
     inline constexpr size_t  MAX_PINS          = 100;
     inline constexpr size_t  MAX_HIDDEN        = 200;
     inline constexpr size_t  MAX_QUERY         = 128; // bytes of a stored query; longer ones are not stored
+    inline constexpr size_t  LEARN_MAX_QUERY   = 32;  // bytes of a query learning keeps (normalised)
+    inline constexpr size_t  LEARN_MAX_WORDS   = 3;   // words of a query learning keeps
+    inline constexpr std::string_view AGENT_ID = "agent:"; // an agent row's id (overviewRowPrefId)
     inline constexpr size_t  MAX_FIELD         = 4096;
     inline constexpr size_t  MIN_PREFIX        = 2;
     inline constexpr std::string_view HEADER   = "hyprdrive-search";
@@ -151,6 +168,18 @@ namespace Hyprdrive::SearchPrefs {
             out += (U < 0x80) ? static_cast<char>(std::tolower(U)) : C;
         }
         return out;
+    }
+
+    // WHAT LEARNING KEEPS (the rules above): a query, as normalise() makes
+    // it, that reads as a search and not as a prompt.
+    inline bool learnableQuery(std::string_view q) {
+        if (q.empty() || q.size() > LEARN_MAX_QUERY || q.front() == '/')
+            return false;
+        return static_cast<size_t>(std::ranges::count(q, ' ')) < LEARN_MAX_WORDS;
+    }
+    // A result a pick can teach: never an agent row (its text was a prompt).
+    inline bool learnableResult(std::string_view id) {
+        return !id.empty() && !id.starts_with(AGENT_ID);
     }
 
     // ---------------------------------------------------------------- tags
@@ -427,7 +456,10 @@ namespace Hyprdrive::SearchPrefs {
                 const auto LAST = parseInt(F[1]), N = parseInt(F[2]);
                 auto       Q = field(3), ID = field(4);
                 if (LAST && N && *N > 0 && Q && ID && !Q->empty() && !ID->empty()) {
-                    out.learned.push_back({normalise(*Q), std::move(*ID), static_cast<int>(std::min<int64_t>(*N, LEARN_COUNT_CAP)), *LAST});
+                    // One learning would not keep now (an older build's): read
+                    // as nothing, so the next write leaves it out.
+                    if (auto NQ = normalise(*Q); learnableQuery(NQ) && learnableResult(*ID))
+                        out.learned.push_back({std::move(NQ), std::move(*ID), static_cast<int>(std::min<int64_t>(*N, LEARN_COUNT_CAP)), *LAST});
                     ok = true;
                 }
             }
@@ -579,13 +611,15 @@ namespace Hyprdrive::SearchPrefs {
             case K::Unhide: std::erase_if(s.hidden, [&](const SHidden& h) { return h.id == op.id; }); return;
             case K::Pick: {
                 const auto Q = normalise(op.query);
-                if (Q.empty() || Q.size() > MAX_QUERY || op.id.empty() || isHidden(s, op.id))
+                if (!learnableQuery(Q) || op.id.empty() || isHidden(s, op.id))
                     return;
-                bool found = false;
+                // An agent row: the others lose one, nothing is kept for it.
+                const bool TEACHES = learnableResult(op.id);
+                bool       found   = !TEACHES;
                 for (auto& L : s.learned) {
                     if (L.query != Q)
                         continue;
-                    if (L.id == op.id) {
+                    if (TEACHES && L.id == op.id) {
                         L.count = std::min(L.count + 1, LEARN_COUNT_CAP);
                         L.last  = op.now;
                         found   = true;
@@ -694,7 +728,7 @@ namespace Hyprdrive::SearchPrefs {
         SMatch          bestM;
         int             bestI = -1;
         for (const auto& L : s.learned) {
-            if (L.count < LEARN_THRESHOLD)
+            if (L.count < LEARN_THRESHOLD || !learnableQuery(L.query) || !learnableResult(L.id))
                 continue;
             const auto M = match(L.query, T);
             const int  I = M.applies ? indexOf(L.id) : -1;
