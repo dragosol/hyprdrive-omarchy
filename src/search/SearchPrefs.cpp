@@ -21,6 +21,11 @@
 namespace Hyprdrive::SearchPrefs {
     namespace {
         constexpr auto POLL = std::chrono::milliseconds(500);
+        // The largest file read (marketplace review, 2026-12-04). Every cap
+        // full (100 pins, 200 hidden, 200 learned, 2000 tags) at the longest
+        // a real line is comes to well under 512 KiB; a real file is a few
+        // hundred bytes (362 here, 2026-12-04).
+        constexpr size_t MAX_FILE_BYTES = 1 << 20;
 
         struct SLive {
             SStore                                store;
@@ -30,6 +35,7 @@ namespace Hyprdrive::SearchPrefs {
             std::chrono::steady_clock::time_point checkedAt{};
             uint64_t                              generation = 1;
             std::vector<SOp>                      owed;      // edits the file does not have yet
+            const char*                           refused = nullptr; // why the file was not read (logged once), or null
             wl_event_source*                      timer = nullptr;
             bool                                  shutDown = false;
         };
@@ -50,17 +56,38 @@ namespace Hyprdrive::SearchPrefs {
             return {};
         }
 
-        // The file as it is on disk now (empty when there is none).
+        // The file as it is on disk now (empty when there is none). Read on
+        // the compositor thread, so only a regular file of at most
+        // MAX_FILE_BYTES, never waiting to open it (StoreFile::readBounded).
+        // Anything else -- a FIFO, a device, an oversized file -- is not
+        // read: the defaults (nothing pinned, hidden, learned or tagged) are
+        // used, marked `foreign` so that nothing is ever written over it, and
+        // the log says so once until it reads again.
         SStore readFile(const std::filesystem::path& p, bool& present, std::filesystem::file_time_type& stamp) {
             std::error_code ec;
             present = !p.empty() && std::filesystem::exists(p, ec);
             if (!present)
                 return {};
             stamp = std::filesystem::last_write_time(p, ec);
-            std::ifstream     file(p);
-            std::stringstream buf;
-            buf << file.rdbuf();
-            return parse(buf.str());
+            std::string text;
+            int         err = 0;
+            const auto  R   = Hyprdrive::StoreFile::readBounded(p.string(), MAX_FILE_BYTES, text, &err);
+            auto&       s   = live();
+            if (R == Hyprdrive::StoreFile::ERead::Missing) {
+                present = false;
+                return {};
+            }
+            if (R != Hyprdrive::StoreFile::ERead::Ok) {
+                if (!s.refused)
+                    std::fprintf(stderr, "[hyprdrive] search prefs: %s not read (%s%s%s); search uses the defaults and leaves the file alone\n", p.c_str(),
+                                 Hyprdrive::StoreFile::readName(R), err ? ": " : "", err ? std::strerror(err) : "");
+                s.refused = Hyprdrive::StoreFile::readName(R);
+                SStore none;
+                none.foreign = true;
+                return none;
+            }
+            s.refused = nullptr;
+            return parse(text);
         }
 
         void refresh(bool force = false) {
@@ -212,6 +239,6 @@ namespace Hyprdrive::SearchPrefs {
         const auto& S = store();
         return std::format("searchprefs: {} pins {} hidden {} learned {} tags {}{} owed {} gen {}{}", path(), S.pins.size(), S.hidden.size(), S.learned.size(), S.tags.size(),
                            S.skipped ? std::format(" ({} lines skipped)", S.skipped) : std::string{}, live().owed.size(), live().generation,
-                           S.foreign ? " (newer version: read-only)" : "");
+                           live().refused ? std::format(" (not read: {}; read-only)", live().refused) : S.foreign ? std::string{" (newer version: read-only)"} : std::string{});
     }
 }

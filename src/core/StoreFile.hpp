@@ -17,9 +17,11 @@
 // (auto_da_alloc) and btrfs both start writing a file's data when it is
 // renamed over an existing one.
 //
-// Pure POSIX: tests/unit/store_file_test.cpp runs it on the host.
+// Pure POSIX: tests/unit/store_file_test.cpp runs it on the host (and
+// readBounded, below, too).
 
 #include <cerrno>
+#include <cstdint>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <string>
@@ -61,5 +63,78 @@ namespace Hyprdrive::StoreFile {
         if (error)
             ::unlink(TMP.c_str());
         return error;
+    }
+
+    // A STORE FILE IS READ ONLY WHEN IT IS ONE (marketplace review,
+    // 2026-12-04). The compositor thread reads it, so a reader that takes
+    // "whatever the path gives until it ends" can be held there: a FIFO
+    // (or a symlink to one) blocks the open and the read, a device can stream
+    // forever, a huge file takes as long as it takes. Here the open never
+    // waits (O_NONBLOCK; it means nothing for a regular file), what it opened
+    // must be a regular file, and at most `cap` bytes are read -- a file
+    // larger than that (now, or grown while read) is refused whole, never
+    // half-read.
+    enum class ERead : uint8_t {
+        Ok,
+        Missing,    // no such file (or a dangling link)
+        NotRegular, // a FIFO, a device, a socket, a directory
+        TooLarge,   // more than `cap` bytes
+        Error,      // the open or a read failed (`*err` has its errno)
+    };
+
+    inline const char* readName(ERead r) {
+        switch (r) {
+            case ERead::Ok: return "ok";
+            case ERead::Missing: return "missing";
+            case ERead::NotRegular: return "not a regular file";
+            case ERead::TooLarge: return "too large";
+            case ERead::Error: return "unreadable";
+        }
+        return "?";
+    }
+
+    inline ERead readBounded(const std::string& path, size_t cap, std::string& out, int* err = nullptr) {
+        out.clear();
+        const int FD = ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
+        if (FD < 0) {
+            if (err)
+                *err = errno;
+            return errno == ENOENT || errno == ENOTDIR ? ERead::Missing : ERead::Error;
+        }
+        struct stat st {};
+        ERead       r = ERead::Ok;
+        if (::fstat(FD, &st) != 0) {
+            if (err)
+                *err = errno;
+            r = ERead::Error;
+        } else if (!S_ISREG(st.st_mode))
+            r = ERead::NotRegular;
+        else if (st.st_size < 0 || static_cast<unsigned long long>(st.st_size) > cap)
+            r = ERead::TooLarge;
+        if (r == ERead::Ok) {
+            out.reserve(static_cast<size_t>(st.st_size));
+            char buf[16384];
+            while (true) {
+                const ssize_t N = ::read(FD, buf, sizeof(buf));
+                if (N > 0) {
+                    if (out.size() + static_cast<size_t>(N) > cap) {
+                        r = ERead::TooLarge;
+                        break;
+                    }
+                    out.append(buf, static_cast<size_t>(N));
+                } else if (N == 0)
+                    break;
+                else if (errno != EINTR) {
+                    if (err)
+                        *err = errno;
+                    r = ERead::Error;
+                    break;
+                }
+            }
+        }
+        ::close(FD);
+        if (r != ERead::Ok)
+            out.clear();
+        return r;
     }
 }
