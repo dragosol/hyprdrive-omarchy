@@ -59,6 +59,11 @@ OM::STileFacts COverview::tileFacts(const PHLWINDOW& window) const {
     t.neverScratchpad = Hyprdrive::Dock::windowNeverScratchpad(window);
     t.info       = Hyprdrive::Dock::windowHasInfo(window);
     t.stacked    = !t.minimized && !t.scratchpad && Hyprdrive::Mosaic::inStack(window);
+    // Move to Current Desktop: as a search result's Move Window to This
+    // Desktop decides it -- the shown desktop is an ordinary one, and the
+    // window is not out on it.
+    const auto SHOWN = MON->m_activeWorkspace;
+    t.here = SHOWN && !SHOWN->m_isSpecialWorkspace && (t.minimized || t.scratchpad || window->m_workspace != SHOWN);
 
     // Where it is: the header's hint, and the desktop "Move to Desktop" leaves out.
     const auto ROW  = Hyprdrive::Rows::of(MON);
@@ -110,6 +115,19 @@ struct COverview::STileOps final : OM::ITileOps {
                 Hyprdrive::Minimize::restore(w);
             if (w->m_workspace != dst)
                 (void)::Config::Actions::moveToWorkspace(dst, true, w);
+            ov.onWorkspaceChange();
+            return true;
+        }
+        // As a search result's Move Window to This Desktop: off the minimize
+        // stash first, then onto the desktop the monitor shows, silently.
+        bool moveHere() override {
+            const auto SHOWN = mon->m_activeWorkspace;
+            if (!SHOWN || SHOWN->m_isSpecialWorkspace)
+                return false;
+            if (Hyprdrive::Minimize::isMinimized(w))
+                Hyprdrive::Minimize::restore(w);
+            if (w->m_workspace != SHOWN)
+                (void)::Config::Actions::moveToWorkspace(SHOWN, true, w);
             ov.onWorkspaceChange();
             return true;
         }

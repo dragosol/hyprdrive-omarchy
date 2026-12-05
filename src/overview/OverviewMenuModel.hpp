@@ -289,10 +289,13 @@ namespace Hyprdrive::OverviewMenu {
         bool        neverScratchpad = false; // its app is on Get Info's "Never Move to Scratchpad" list
         bool        info       = false; // its app has a desktop id: Get Info has something to show
         bool        stacked    = false; // in a Mosaic stack (mosaic:stack_columns): Remove from Stack
+        bool        here       = false; // not out on the desktop the monitor shows (another desktop, minimized, a
+                                         // scratchpad) and that desktop is an ordinary one: Move to Current Desktop
         std::vector<SOtherDesk> others; // the row's desktops it is not on, in order
     };
 
     inline constexpr const char* T_GO         = "tile:go";
+    inline constexpr const char* T_MOVE_HERE  = "tile:move-here";
     inline constexpr const char* T_MOVE_MENU  = "tile:move";
     inline constexpr const char* T_MOVE_TO    = "tile:moveto:";
     inline constexpr const char* T_MOVE_NEW   = "tile:move-new";
@@ -309,6 +312,10 @@ namespace Hyprdrive::OverviewMenu {
     //   <title>                       Desktop 2
     //   Go to Window                          ↵
     //   ---
+    //   Move to Current Desktop        (owner, 2026-12-05: "move to current desktop
+    //                                   when available on filtered windows": a
+    //                                   filtered grid holds every desktop's matches;
+    //                                   offered when it is not out on the one shown)
     //   Move to Desktop                       ›
     //   Move to Scratchpad   (not on one already; greyed for a Never app)
     //   ---
@@ -329,6 +336,8 @@ namespace Hyprdrive::OverviewMenu {
         out.push_back(header(t.title, t.where));
         out.push_back(row("Go to Window", T_GO, Glyph::WINDOW, "↵"));
         out.push_back(separator());
+        if (t.here)
+            out.push_back(row("Move to Current Desktop", T_MOVE_HERE, Glyph::HERE));
         out.push_back(row("Move to Desktop", T_MOVE_MENU, Glyph::MOVE, "›"));
         if (!t.scratchpad) {
             auto sp     = row("Move to Scratchpad", T_SCRATCHPAD, Glyph::STASH);
@@ -372,6 +381,7 @@ namespace Hyprdrive::OverviewMenu {
         virtual ~ITileOps() = default;
         virtual bool goTo()                 = 0; // focus it; the overview closes
         virtual bool moveTo(long long desk) = 0;
+        virtual bool moveHere()             = 0; // onto the desktop the monitor shows; the view stays
         virtual bool moveToNew()            = 0; // the dock's Move to Empty Workspace
         virtual bool scratchpad()           = 0;
         virtual bool fullscreen()           = 0; // toggles; the dock's: brought up first, so the overview closes
@@ -389,6 +399,8 @@ namespace Hyprdrive::OverviewMenu {
             return {};
         if (action == T_GO)
             ops.goTo();
+        else if (action == T_MOVE_HERE && t.here)
+            ops.moveHere();
         else if (action == T_MOVE_MENU)
             return OverlayMenu::stayWith(tileMoveItems(t));
         else if (action == A_BACK)

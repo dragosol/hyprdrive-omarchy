@@ -102,6 +102,7 @@ struct STileStub final : ITileOps {
     }
     bool goTo() override { return rec("go"); }
     bool moveTo(long long d) override { return rec("to " + std::to_string(d)); }
+    bool moveHere() override { return rec("here"); }
     bool moveToNew() override { return rec("to new"); }
     bool scratchpad() override { return rec("scratchpad"); }
     bool fullscreen() override { return rec("fullscreen"); }
@@ -438,6 +439,20 @@ int main() {
         CHECK(runTile(T_GO, STileFacts{}, st).rows.empty() && st.calls.size() == 1); // a gone window: nothing
         // The keyboard lands on Go to Window first (the header is not a stop).
         CHECK(OverlayMenu::step(tileItems(B), {}, OverlayMenu::EStep::Down) == (OverlayMenu::STarget{1, -1}));
+
+        // Move to Current Desktop: only for a window not out on the desktop
+        // shown (a filtered grid's match from another desktop), above Move to
+        // Desktop; asked for only then.
+        st.calls.clear();
+        CHECK(!byAction(tileItems(B), T_MOVE_HERE));
+        runTile(T_MOVE_HERE, B, st);
+        CHECK(st.calls.empty());
+        auto H = tile();
+        H.here = true;
+        CHECK(shape(tileItems(H)) ==
+              "#notes.txt - Editor | Go to Window | - | Move to Current Desktop | Move to Desktop | Move to Scratchpad | - | Fullscreen | Float | Minimize | - | Get Info | - | Close Window");
+        CHECK(!runTile(T_MOVE_HERE, H, st).stay);
+        CHECK(st.calls == std::vector<std::string>{"here"});
     }
 
 
