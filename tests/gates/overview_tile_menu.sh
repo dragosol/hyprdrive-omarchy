@@ -35,8 +35,13 @@
 #       Float still acts on that window
 #   16. two monitors: a tile on HEADLESS-2 opens its menu there (the plate on
 #       HEADLESS-2), and Minimize acts on it
+#   17. (owner, 2026-12-05: "move to current desktop when available on filtered
+#       windows") the grid filtered by "tc": tc's tile (desktop 2) is in it, its
+#       menu has Move to Current Desktop; clicking it: tc on desktop 1, the
+#       overview up; tc's menu then has no Move to Current Desktop (and step 1's
+#       ta, on the desktop shown, never had one)
 # Control (--control): overview:tile_menu = false from the start -- 1, 5-13
-#   fail (no menu). Recorded 2026-12-01 on feat/ime: control FAILS as it must.
+#   and 17 fail (no menu). Recorded 2026-12-01 on feat/ime: control FAILS as it must.
 source "$(dirname "$0")/lib.sh"
 gate_begin otm
 SU rm -rf "$GOUT/state" 2>/dev/null; rm -rf "$GOUT/state" 2>/dev/null   # a kept log dir of an earlier run holds its state
@@ -72,6 +77,7 @@ check "1: a right click on ta's tile: an overlay menu" "$(menu_up && echo 1)" "$
 for r in "Go to Window" "Move to Desktop" "Move to Scratchpad" "Fullscreen" "Float" "Minimize" "Close Window"; do
     check "1: ... with $r" "$([ -n "$(row_of "$r")" ] && echo 1)" "$M"
 done
+check "1: ... and no Move to Current Desktop (ta is on the desktop shown)" "$([ -n "$M" ] && [ -z "$(row_of 'Move to Current Desktop')" ] && echo 1)" "$M"
 check "1: ... the overview still open" "$(is "$(ovs)" 1)" "$(line)"
 check "1: ... ta's tile hovered, the menu's" "$(is "$(hov) $(mtile)" "ta ta")" "$(mline HEADLESS-1 | grep -o 'hoverTile.*')"
 shot "$GOUT/tile-menu.png"
@@ -183,6 +189,20 @@ move_to "$(addr_of tm)" 3; sleep 0.8
 click_row "Float"; sleep 0.6
 check "15: tm moved to 3 under its menu: Float still acts on it" "$([ "$U" = 1 ] && [ "$(win tm .floating)" = true ] && [ "$(win tm .workspace.id)" = 3 ] && echo 1)" "menu was up [$U] $(geom)"
 $R tap Escape >/dev/null; sleep 0.3; $R tap Escape >/dev/null; sleep 0.6
+
+# 17
+go 1; sleep 0.6; open_ov
+$R type tc >/dev/null; until_s 4 '[ "$(sq)" = tc ]'; sleep 1
+check "17: filtered by tc: tc's tile (on $(wsname tc)) in the grid" "$([ "$(wsname tc)" = 2 ] && [ -n "$(tile_of tc)" ] && echo 1)" "q=$(sq) $(dbg tile tc) $(geom)"
+rclick tc; M17=$(menu)
+check "17: ... its menu: Move to Current Desktop" "$([ -n "$(row_of 'Move to Current Desktop')" ] && echo 1)" "$M17"
+shot "$GOUT/move-here.png"
+click_row "Move to Current Desktop"; sleep 0.8
+check "17: Move to Current Desktop: tc on desktop 1" "$(is "$(wsname tc)" 1)" "$(geom)"
+check "17: ... the overview stays" "$(is "$(ovs)" 1)" "$(line)"
+rclick tc
+check "17: tc's menu now: no Move to Current Desktop" "$(menu_up && [ -z "$(row_of 'Move to Current Desktop')" ] && echo 1)" "$(menu)"
+$R tap Escape >/dev/null; sleep 0.3; $R tap Escape >/dev/null; sleep 0.3; $R tap Escape >/dev/null; sleep 0.6
 
 # 16
 $R mon2 >/dev/null 2>&1; sleep 2
