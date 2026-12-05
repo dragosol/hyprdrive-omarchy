@@ -456,6 +456,62 @@ int main() {
         CHECK(pre.pins == f.pins && pre.hidden == f.hidden && pre.learned == f.learned);
     }
 
+    // WHAT LEARNING KEEPS (marketplace review, 2026-12-04): text typed for an
+    // agent never reaches the file. Before: any query up to MAX_QUERY bytes,
+    // `/claude <prompt>` included, was kept with the result picked for it.
+    {
+        // A search is kept: words, up to three, up to 32 bytes.
+        CHECK(learnableQuery("fire") && learnableQuery("visual studio code") && learnableQuery(std::string(LEARN_MAX_QUERY, 'a')));
+        // A prompt is not: an agent command, a sentence, a long line.
+        CHECK(!learnableQuery("") && !learnableQuery("/claude") && !learnableQuery("/claude fix it"));
+        CHECK(!learnableQuery("fix the flaky test") && !learnableQuery(std::string(LEARN_MAX_QUERY + 1, 'a')));
+        CHECK(learnableResult("app:firefox.desktop") && learnableResult("web:google") && !learnableResult("agent:claude") && !learnableResult(""));
+
+        const char* PROMPT = "/claude my api key is hunter2 rotate it";
+        const char* LONG   = "please summarise the meeting notes from today";
+        SStore      s;
+        // Picks of other results for an agent command, or for a sentence the
+        // agents were offered: nothing kept, the text nowhere in the file.
+        for (int i = 0; i < 3; ++i) {
+            apply(s, pick(PROMPT, "app:kitty", T0 + i));
+            apply(s, pick(PROMPT, "file:/home/u/notes.txt", T0 + i));
+            apply(s, pick(LONG, "web:google", T0 + i));
+            apply(s, pick(LONG, "app:obsidian", T0 + i));
+        }
+        CHECK(s.learned.empty());
+        CHECK(serialize(s).find("hunter2") == std::string::npos && serialize(s).find("meeting") == std::string::npos);
+        // The agent row itself, for a short query: no lesson either.
+        apply(s, pick("fix tests", "agent:claude", T0));
+        apply(s, pick("fix tests", "agent:claude", T0 + 1));
+        CHECK(s.learned.empty());
+        // ...but it is a change of mind about what was learned: one less.
+        apply(s, pick("term", "app:kitty", T0));
+        apply(s, pick("term", "app:kitty", T0 + 1));
+        CHECK(s.learned.size() == 1 && s.learned[0].count == 2);
+        apply(s, pick("term", "agent:claude", T0 + 2));
+        CHECK(s.learned.size() == 1 && s.learned[0].id == "app:kitty" && s.learned[0].count == 1);
+        // An app search still learns, as before.
+        apply(s, pick("Fire", "app:firefox", T0 + 3));
+        apply(s, pick("fire", "app:firefox", T0 + 4));
+        const auto RK = rank(s, "fire", rows({{"app:firefox-dev", "apps"}, {"app:firefox", "apps"}}), true);
+        CHECK(RK.boosted == 1 && RK.why == EBoost::Learned);
+
+        // A file an older build wrote: its prompt lines are read as nothing
+        // (not damaged lines), the rest as before, and the next write drops them.
+        const auto OLD = parse(std::string(HEADER) + " 1\n"
+                                                     "learn\t1800000000\t3\t/claude rotate the key\tapp:kitty\n"
+                                                     "learn\t1800000000\t3\tplease summarise the meeting notes\tweb:google\n"
+                                                     "learn\t1800000000\t3\tfix tests\tagent:claude\n"
+                                                     "learn\t1800000000\t3\tterm\tapp:kitty\n");
+        CHECK(OLD.learned.size() == 1 && OLD.learned[0].query == "term" && OLD.skipped == 0);
+        CHECK(serialize(OLD).find("rotate") == std::string::npos && serialize(OLD).find("summarise") == std::string::npos &&
+              serialize(OLD).find("agent:") == std::string::npos);
+        // And a store built some other way never ranks by one.
+        SStore built;
+        built.learned.push_back({"/claude x", "app:kitty", 5, T0});
+        CHECK(rank(built, "/claude x", rows({{"app:foot", "apps"}, {"app:kitty", "apps"}}), true).boosted == -1);
+    }
+
     std::printf("search_prefs_test: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }
