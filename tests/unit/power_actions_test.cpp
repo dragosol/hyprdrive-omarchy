@@ -224,6 +224,18 @@ int main() {
         CHECK(argvFor(EAction::Logout, f).empty());
         f.sessionId = "";
         CHECK(argvFor(EAction::Logout, f).empty());
+        // The idle daemon counts only for this compositor's session.
+        using namespace std::string_view_literals;
+        const auto ENV = "PATH=/usr/bin\0HYPRLAND_INSTANCE_SIGNATURE=abc_1\0WAYLAND_DISPLAY=wayland-1\0"sv;
+        CHECK(sameSession(ENV, "abc_1", "wayland-9"));
+        CHECK(!sameSession(ENV, "abc_2", "wayland-1"));        // another Hyprland's daemon
+        CHECK(!sameSession(ENV, "abc", ""));                   // a prefix is not the signature
+        CHECK(sameSession(ENV, "", "wayland-1"));              // no signature here: the display
+        CHECK(!sameSession(ENV, "", "wayland-2"));
+        CHECK(!sameSession(ENV, "", ""));                      // nothing known here: not ours
+        CHECK(!sameSession("PATH=/usr/bin\0"sv, "abc_1", "wayland-1")); // a daemon with neither
+        CHECK(!sameSession("XHYPRLAND_INSTANCE_SIGNATURE=abc_1"sv, "abc_1", ""));
+        CHECK(sameSession("HYPRLAND_INSTANCE_SIGNATURE=abc_1"sv, "abc_1", "")); // last entry, no trailing NUL
         CHECK(plainSessionId("3") && plainSessionId("c12") && !plainSessionId("a b") && !plainSessionId("$(id)") && !plainSessionId(std::string(65, '1')));
     }
     {

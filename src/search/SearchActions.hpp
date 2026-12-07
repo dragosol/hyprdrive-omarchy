@@ -22,7 +22,8 @@ inline bool overviewSearchPaneUp(Search::CSession& S) {
 void overviewQueryEdited(Search::CSession& S); // OverviewOpen.cpp
 void armPowerAskTimer();                         // SearchInput.cpp
 
-// A POWER OR SESSION ROW (PowerActions.hpp). Lock runs at once. Log Out,
+// A POWER OR SESSION ROW (PowerActions.hpp). Lock runs at once, and the
+// overview stays up until the session locks. Log Out,
 // Restart, Shut Down and Hibernate ask first: this press turns the row into
 // "Press Enter again to ..." -- and the keyboard onto that row, so the next
 // Enter is aimed at it and the overview stays up -- and only a second press on
@@ -50,6 +51,14 @@ inline bool activatePowerRow(Search::CSession& S, int index, Hyprdrive::Power::E
             overview->damage();
             overview->requestInputFrame();
         }
+        return false;
+    }
+    // Lock leaves the overview up: the session lock closes it (onSessionLock)
+    // once the screen IS locked, so a command that started but locked
+    // nothing leaves it where it was (marketplace review, 2026-12-05).
+    if (action == Hyprdrive::Power::EAction::Lock) {
+        if (Hyprdrive::Power::run(action))
+            Log::logger->log(Log::INFO, "[hyprdrive] power: Lock started; the overview closes when the session locks");
         return false;
     }
     return Hyprdrive::Power::run(action);

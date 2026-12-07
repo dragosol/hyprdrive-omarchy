@@ -15,7 +15,11 @@
 //              it the screen stays as it was (marketplace review, 2026-12-04).
 //              So with none of the three there is no Lock row, and a Lock run
 //              that finds none (the daemon quit since) runs nothing and leaves
-//              the overview up.
+//              the overview up. The idle daemon counts only when it belongs to
+//              this compositor's session (sameSession), and a Lock that runs
+//              leaves the overview up too: the session lock itself closes it
+//              (onSessionLock), so a command that locks nothing leaves the
+//              overview where it was (marketplace review, 2026-12-05).
 //   Log Out    omarchy-system logout (Omarchy 4) -> omarchy-system-logout
 //              (Omarchy 3) -> uwsm stop (a uwsm session) -> Hyprland's own
 //              exit through hyprctl -> loginctl terminate-session $XDG_SESSION_ID
@@ -47,6 +51,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unistd.h>
@@ -209,6 +214,33 @@ namespace Hyprdrive::Power {
         std::string sessionId;           // $XDG_SESSION_ID
         FResolve    resolve;
     };
+
+    // AN IDLE DAEMON OF THIS SESSION (marketplace review, 2026-12-05): one that
+    // answers logind's Lock for this compositor, not one this user runs for
+    // another session. `environ` is the daemon's /proc/<pid>/environ (NUL
+    // separated); it belongs here when its HYPRLAND_INSTANCE_SIGNATURE is this
+    // compositor's, or -- with no signature known here -- its WAYLAND_DISPLAY is
+    // ours. Neither known here: not ours.
+    inline bool sameSession(std::string_view environ, std::string_view signature, std::string_view waylandDisplay) {
+        const auto VALUE = [&](std::string_view key) -> std::optional<std::string_view> {
+            size_t at = 0;
+            while (at < environ.size()) {
+                size_t end = environ.find('\0', at);
+                if (end == std::string_view::npos)
+                    end = environ.size();
+                const auto E = environ.substr(at, end - at);
+                if (E.size() > key.size() && E.starts_with(key) && E[key.size()] == '=')
+                    return E.substr(key.size() + 1);
+                at = end + 1;
+            }
+            return std::nullopt;
+        };
+        if (!signature.empty())
+            return VALUE("HYPRLAND_INSTANCE_SIGNATURE") == signature;
+        if (!waylandDisplay.empty())
+            return VALUE("WAYLAND_DISPLAY") == waylandDisplay;
+        return false;
+    }
 
     // A logind session id is short and plain; anything else is not passed on.
     inline bool plainSessionId(std::string_view id) {
