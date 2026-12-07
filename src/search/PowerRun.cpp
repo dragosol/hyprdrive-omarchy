@@ -42,11 +42,15 @@ namespace Hyprdrive::Power {
                 std::cerr << "[hyprdrive] " << line << std::endl;
         }
 
-        // An idle daemon OF THIS USER that runs its lock command on logind's
-        // Lock signal (another user's hypridle answers another session).
+        // An idle daemon OF THIS USER AND THIS SESSION that runs its lock
+        // command on logind's Lock signal (another user's hypridle answers
+        // another session, and so does this user's, started for another
+        // compositor: sameSession).
         bool scanLockHandler() {
             std::error_code ec;
-            const uid_t     ME = getuid();
+            const uid_t     ME   = getuid();
+            const char*     SIG  = std::getenv("HYPRLAND_INSTANCE_SIGNATURE");
+            const char*     WDPY = std::getenv("WAYLAND_DISPLAY");
             for (const auto& E : std::filesystem::directory_iterator("/proc", ec)) {
                 const auto NAME = E.path().filename().string();
                 if (NAME.empty() || NAME.front() < '0' || NAME.front() > '9')
@@ -58,7 +62,14 @@ namespace Hyprdrive::Power {
                 std::string   comm;
                 if (!std::getline(f, comm))
                     continue;
-                if (comm == "hypridle" || comm == "swayidle")
+                if (comm != "hypridle" && comm != "swayidle")
+                    continue;
+                // Its environment: a few KiB; at most 64 KiB is read.
+                std::ifstream env(E.path() / "environ", std::ios::binary);
+                std::string   blob(64 * 1024, '\0');
+                env.read(blob.data(), static_cast<std::streamsize>(blob.size()));
+                blob.resize(static_cast<size_t>(std::max<std::streamsize>(0, env.gcount())));
+                if (sameSession(blob, SIG ? SIG : "", WDPY ? WDPY : ""))
                     return true;
             }
             return false;

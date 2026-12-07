@@ -28,7 +28,9 @@
 #   6. moving the selection off the row (Tab, to the tiles) cancels it; nothing ran
 #   7. the timeout (4 s) cancels it by itself; the next Enter asks again
 #   8. a click asks, a second click runs ("reboot" -> systemctl reboot)
-#   9. "lock", Enter: runs at once (hyprlock, or loginctl lock-session with an idle daemon)
+#   9. "lock", Enter: runs at once (hyprlock, or loginctl lock-session with an idle daemon
+#      of this session); a command that locks nothing leaves the overview up, one
+#      that locks (sessionlock.py) closes it through the session lock, then unlocks
 #  10. "log out", Enter, Enter: the hyprctl stub got Hyprland's exit -- and the
 #      rig is still up (the stub did not pass it on)
 #  11. "lockscreen wallpaper": no power row at all
@@ -178,12 +180,44 @@ else
 fi
 close_all
 
-# 9. Lock runs at once
+# 9. Lock runs at once, and the overview waits for the session lock
+#    (marketplace review, 2026-12-05): the session lock closes it, so
+#    a. a lock command that locks nothing (the plain stub) leaves it up;
 open_with lock; guard Lock
-$R tap Return >/dev/null; until_s 3 '[ "$(sk overviews)" = 0 ]'; sleep 0.3
-# hyprlock when no idle daemon of hyprtest's runs, loginctl lock-session when one does.
+$R tap Return >/dev/null
+# Given 2 s to close (it closed at once before), it must not: a fresh snap each time.
+until_s 2 '[ "$(sk overviews)" = 0 ]'; snap
+# hyprlock when no idle daemon of this session runs, loginctl lock-session when one does.
 LOCKED=$( { [ "$(last)" = "$E_LOCK1" ] || [ "$(last)" = "$E_LOCK2" ]; } && echo 1 || echo 0)
-check "9: Lock runs on the first Enter (hyprlock, or loginctl lock-session)" "$(is "$(sk overviews) $LOCKED" "0 1")" "overviews $(sk overviews), last run: $(last)"
+check "9: Lock runs on the first Enter; nothing locked, so the overview stays up" "$(is "$LOCKED $(sk overviews)" "1 1")" "last run: $(last), overviews $(sk overviews)"
+close_all
+#    b. one that locks (tests/gates/sessionlock.py, ext-session-lock-v1): the
+#       session locks and that closes the overview; then unlocked again.
+locked() { dbg lockstate | grep -o 'locked=[0-9]' | cut -d= -f2; }
+LEV=$GOUT/lockev; mkdir -p "$LEV" "$GOUT/py"; chmod 777 "$LEV" "$GOUT/py"
+cp "$GATES_DIR/lockclient.py" "$GATES_DIR/sessionlock.py" "$GOUT/"; chmod 644 "$GOUT/lockclient.py" "$GOUT/sessionlock.py"
+if SU python3 -m pywayland.scanner -i /usr/share/wayland/wayland.xml \
+    /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml \
+    /usr/share/wayland-protocols/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml \
+    /usr/share/wayland-protocols/unstable/relative-pointer/relative-pointer-unstable-v1.xml \
+    /usr/share/wayland-protocols/staging/ext-session-lock/ext-session-lock-v1.xml \
+    -o "$GOUT/py/lcproto" >/dev/null 2>&1; then
+    LL=$LEV/lock.log; : > "$LL"; chmod 666 "$LL"
+    LOCKBIN=$E_LOCK1; cp_stub=$(SU cat "$LOCKBIN")
+    printf '#!/bin/sh\n{ printf "%%s" "$0"; for a in "$@"; do printf "|%%s" "$a"; done; printf "\\n"; } >> "%s/canary/%s.log"\nexec env PYTHONPATH=%s/py python3 %s/sessionlock.py %s\n' \
+        "$FH" "${LOCKBIN##*/}" "$GOUT" "$GOUT" "$LL" | SU tee "$LOCKBIN" >/dev/null
+    open_with lock; guard Lock
+    $R tap Return >/dev/null
+    wait_for 6 "grep -q '^locked' $LL"; until_s 3 '[ "$(sk overviews)" = 0 ]'
+    check "9: a Lock that locks: the session is locked and that closed the overview" "$(is "$(locked) $(sk overviews)" "1 0")" "lockstate $(dbg lockstate | grep -o 'locked=.*'), locker: $(tail -2 "$LL" | tr '\n' ' ')"
+    LPID=$(sed -n 's/^pid //p' "$LL" | head -1)
+    [ -n "$LPID" ] && SU kill -USR1 "$LPID" 2>/dev/null
+    wait_for 5 "grep -q '^unlocked' $LL"; wait_for 3 "[ \"\$(locked)\" = 0 ]"; sleep 0.8
+    check "9: unlocked again" "$(is "$(locked)" 0)" "lockstate $(dbg lockstate | grep -o 'locked=.*')"
+    printf '%s\n' "$cp_stub" | SU tee "$LOCKBIN" >/dev/null
+else
+    check "9: the session-lock client's protocols were generated (pywayland as the rig user)" 0 "pywayland scanner failed"
+fi
 close_all
 
 # 10. Log Out
