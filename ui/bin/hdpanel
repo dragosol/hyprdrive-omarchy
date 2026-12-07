@@ -204,7 +204,7 @@ KEY_META = [
     _k(PLUGIN + "search:translate", "bool", "search", False),
     _k(PLUGIN + "search:browse_on_click", "bool", "search", False),
     _k(PLUGIN + "search:easter_egg", "bool", "search", False),
-    _k(PLUGIN + "search:learn", "bool", "search", True),
+    _k(PLUGIN + "search:learn", "bool", "search", False),
     _k(PLUGIN + "search:tags", "bool", "search", True),
     _k(PLUGIN + "search:show_apps", "bool", "search", True),
     _k(PLUGIN + "search:show_menu", "bool", "search", True),

@@ -163,7 +163,7 @@ Prefix: `plugin:hyprdrive:search:`
 | `results_text_scale` | float | `1` | 0.8 .. 1.5 | the search results' text size when search:results_text_size is custom; 1 = the default size |
 | `browse_on_click` | bool | `false` |  | clicking the overview's search pill with nothing typed opens the results: the menu, folder shortcuts and AI & Tools rows |
 | `power_actions` | bool | `true` |  | typing lock, log out, restart, shut down or hibernate in the overview search offers that action, with this system's command; all but Lock ask for a second Enter |
-| `learn` | bool | `true` |  | overview search learns from what you pick: a result you run instead of the first one, twice for the same query, comes first for it |
+| `learn` | bool | `false` |  | overview search learns from what you pick: a result you run instead of the first one, twice for the same query, comes first for it (off by default: it keeps what you typed) |
 | `tags` | bool | `true` |  | search tags: a result's right-click menu can Add Tag, and typing a tag lists the result even when its name does not match (off keeps the tags, unused) |
 | `show_apps` | bool | `true` |  | overview search lists apps |
 | `show_menu` | bool | `true` |  | overview search lists the system menu's entries (the Omarchy menu on Omarchy) |

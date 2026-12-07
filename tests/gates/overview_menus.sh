@@ -66,7 +66,8 @@ gate_begin ovm
 source "$GATES_DIR/search.lib"
 SN= # snap's dump: overviews() snaps in a subshell, so a check's detail reads a fresh one
 search_start
-[ "$CONTROL" = 1 ] && cfg '{plugin={hyprdrive={search={learn=false}}}}'
+# search:learn is off by default (1.9.71.4): on here, off for the control.
+if [ "$CONTROL" = 1 ]; then cfg '{plugin={hyprdrive={search={learn=false}}}}'; else cfg '{plugin={hyprdrive={search={learn=true}}}}'; fi
 # The search's store is in the gate's own state dir (search_start's XDG_STATE_HOME).
 STORE_STATE=$GOUT/state
 STORE=$STORE_STATE/hyprdrive/search
