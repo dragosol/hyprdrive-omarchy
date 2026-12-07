@@ -227,10 +227,11 @@ static void registerConfigValuesFor() {
                                   true));
     // WHAT SEARCH LEARNS AND SHOWS (owner, 2026-11-26). The pins, the hidden
     // results and what was learned live in $XDG_STATE_HOME/hyprdrive/search
-    // (SearchPrefs.hpp); these are the switches. All on: what search did
-    // before, plus learning.
+    // (SearchPrefs.hpp); these are the switches. Learning is OFF by default
+    // (marketplace review, 2026-12-05): what is typed is also offered to the
+    // AI agents as a prompt, so keeping it is the user's choice.
     addKey(makeShared<CBoolValue>(KEY("search:learn"),
-                                  "overview search learns from what you pick: a result you run instead of the first one, twice for the same query, comes first for it", true));
+                                  "overview search learns from what you pick: a result you run instead of the first one, twice for the same query, comes first for it (off by default: it keeps what you typed)", false));
     // SEARCH TAGS (owner, 2026-12-01: "add an option to add search tags to
     // results so I can search by the tag too"). Off: the menu's tag rows go
     // and tags find nothing -- the tags themselves stay in the store.
