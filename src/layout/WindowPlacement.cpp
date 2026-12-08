@@ -169,6 +169,7 @@ namespace Hyprdrive::WindowPlacement {
             f.passing       = XT == EXType::Passing;
             f.floating      = w->m_isFloating;
             f.tagged        = w->m_ruleApplicator && w->m_ruleApplicator->m_tagKeeper.isTagged("hyprdrive-float");
+            f.overFullscreen = w->m_ruleApplicator && w->m_ruleApplicator->m_tagKeeper.isTagged("hyprdrive-over-fullscreen");
             f.ruleFloat     = w->m_ruleApplicator && w->m_ruleApplicator->static_.floating.value_or(false);
             Vector2D size;
             f.fixedSize = OwnSizeTile::fixedSize(w, size);
@@ -236,6 +237,11 @@ namespace Hyprdrive::WindowPlacement {
                     own = tile(w, o.ownSize);
                 // His float, remembered across a remap: it maps floating again.
                 if (o.kind == EOutcome::Float && o.why == EWhy::Intent && INTENT == EIntent::Float)
+                    w->m_isFloating = true;
+                // Over a fullscreen app by its tag: floating, so Hyprland's map
+                // lets it over the app (m_allowedOverFullscreen) and a focus
+                // brings it to the top instead of ending the fullscreen.
+                if (o.kind == EOutcome::Float && o.why == EWhy::OverFullscreen)
                     w->m_isFloating = true;
                 remember(w, o, own);
             }

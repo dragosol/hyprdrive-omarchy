@@ -57,6 +57,10 @@ namespace Hyprdrive::PlacementModel {
         bool fixedSize = false; // min == max (OwnSizeTile::fixedSize)
         bool child     = false; // a parent window (xdg parent, X11 transient-for)
         bool modal     = false;
+        // The hyprdrive-over-fullscreen tag (a window rule): over a fullscreen
+        // app it floats right there, on top, instead of going beside it --
+        // Sushi's quick-look previews (user, 2026-12-08).
+        bool overFullscreen = false;
     };
 
     struct SPlaceFacts {
@@ -111,6 +115,8 @@ namespace Hyprdrive::PlacementModel {
     constexpr SOutcome decide(const SWindowFacts& w, EIntent intent, const SPlaceFacts& p, bool prompted) {
         if (!w.placeable)
             return {.kind = EOutcome::Leave, .why = EWhy::NotPlaceable};
+        if (p.fullscreenApp && w.overFullscreen)
+            return {.kind = EOutcome::Float, .why = EWhy::OverFullscreen};
         if (p.fullscreenApp && !p.stay && !(w.passing && p.sameApp))
             return {.kind = EOutcome::Beside, .why = EWhy::OverFullscreen, .prompted = prompted};
         if (w.passing)

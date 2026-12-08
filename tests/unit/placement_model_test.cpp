@@ -36,12 +36,12 @@ static int g_checks = 0, g_failed = 0;
 
 static SWindowFacts factsOf(unsigned m) {
     return {.placeable = !!(m & 1), .passing = !!(m & 2), .floating = !!(m & 4), .ruleFloat = !!(m & 8), .tagged = !!(m & 16), .fixedSize = !!(m & 32),
-            .child = !!(m & 64), .modal = !!(m & 128)};
+            .child = !!(m & 64), .modal = !!(m & 128), .overFullscreen = !!(m & 256)};
 }
 
 // Every combination, each ruling stated on its own.
 static void rulings() {
-    for (unsigned m = 0; m < 256; ++m)
+    for (unsigned m = 0; m < 512; ++m)
         for (int i = 0; i < 3; ++i)
             for (unsigned p = 0; p < 16; ++p)
                 for (int pr = 0; pr < 2; ++pr) {
@@ -52,6 +52,11 @@ static void rulings() {
                     // Not placeable: never touched.
                     if (!W.placeable)
                         CHECK(O.kind == EOutcome::Leave);
+                    // The over-fullscreen tag: over a fullscreen app it floats in place, whatever the option.
+                    if (W.placeable && P.fullscreenApp && W.overFullscreen)
+                        CHECK(O.kind == EOutcome::Float && O.why == EWhy::OverFullscreen);
+                    if (W.placeable && P.fullscreenApp && W.overFullscreen)
+                        continue;
                     // Beside over a fullscreen app, whatever the option, floats and dialogs included...
                     if (W.placeable && P.fullscreenApp && !P.stay && !(W.passing && P.sameApp))
                         CHECK(O.kind == EOutcome::Beside && O.prompted == !!pr);
@@ -191,8 +196,11 @@ static void place(SWorld& w, std::mt19937& rng, bool prompted) {
     if (O.kind == EOutcome::Tile)
         win.floating = false;
     win.overApp = win.desk == w.appDesk;
-    // (Only what may stay over it: never placeable, or the app's own passing window.)
-    CHECK(!win.overApp || O.kind == EOutcome::Leave);
+    // (Only what may stay over it: never placeable, the app's own passing
+    // window, or one tagged to float over it.)
+    CHECK(!win.overApp || O.kind == EOutcome::Leave || (O.kind == EOutcome::Float && O.why == EWhy::OverFullscreen && win.facts.overFullscreen));
+    if (O.kind == EOutcome::Float && O.why == EWhy::OverFullscreen)
+        win.floating = true;
     w.wins.push_back(win);
 }
 
@@ -227,7 +235,7 @@ static void invariants(const SWorld& w) {
     for (const auto& W : w.wins) {
         CHECK(W.desk != w.appDesk || W.overApp); // the app alone on its desktop
         if (W.floating && w.desks.contains(W.desk) && w.desks.at(W.desk) && W.facts.placeable && !W.facts.passing)
-            CHECK(W.intent == EIntent::Float || W.facts.tagged || W.facts.ruleFloat);
+            CHECK(W.intent == EIntent::Float || W.facts.tagged || W.facts.ruleFloat || (W.overApp && W.facts.overFullscreen));
     }
 }
 
