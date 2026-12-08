@@ -232,6 +232,11 @@ dragging to pan. The overview's desktop strip shows the whole canvas zoomed out.
 
 **Hot corner** (off by default; panel -> Overview): rest the pointer in a screen
 corner to open the overview, and again to close it, with an optional ripple.
+
+**Switch to the last window** (off by default; panel -> Keybinds): Alt+Tab goes
+back to the window you were in before this one, on whichever desktop it is, and
+a second press comes back. Off, Omarchy's Alt+Tab stays.
+
 **Hold to swap** (panel -> Overview): in the overview, drag a window over another
 and hold it there; let go and the two trade places.
 
