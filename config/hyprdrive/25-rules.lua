@@ -20,8 +20,11 @@ o.window({ class = [[^(org\.gnome\.NautilusPreviewer)$]] }, {
     tag = "+hyprdrive-float",
 })
 -- A preview is not an app either: the `hyprdrive-nodock` tag keeps it out of
--- the dock (it had no desktop entry to name it there; user, 2026-12-07).
+-- the dock (it had no desktop entry to name it there; user, 2026-12-07), and
+-- `hyprdrive-over-fullscreen` lets it float over a fullscreen app on its own
+-- desktop instead of opening on the next one (user, 2026-12-08).
 o.window({ class = [[^(org\.gnome\.NautilusPreviewer)$]] }, { tag = "+hyprdrive-nodock" })
+o.window({ class = [[^(org\.gnome\.NautilusPreviewer)$]] }, { tag = "+hyprdrive-over-fullscreen" })
 
 -- Restate default-opacity after plugin load so mapped windows keep a rule.
 -- Values match ~/.config/hypr/windows.lua (0.985 focused / 0.85 unfocused).
