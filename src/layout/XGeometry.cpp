@@ -80,17 +80,24 @@ namespace Hyprdrive::XGeometry {
             return std::abs(std::round(a) - std::round(b)) > 1.0;
         }
 
+        // What hangs on our X connection, dropped: the connection, its decoy,
+        // the refocus timer, the storm book. Not the event listeners -- this
+        // ran as connection() (re)connected, and when it was shutdown() it
+        // dropped them too: window.fullscreen never told X again after the
+        // first connect (rig, 2026-12-08).
+        void resetConnection();
+
         xcb_connection_t* connection() {
             if (g_conn && !xcb_connection_has_error(g_conn))
                 return g_conn;
-            shutdown();
+            resetConnection();
             // Hyprland exports XWayland's display once it is up.
             const char* DISPLAY = getenv("DISPLAY");
             if (!g_pXWayland || !DISPLAY || !*DISPLAY)
                 return nullptr;
             g_conn = xcb_connect(DISPLAY, nullptr);
             if (xcb_connection_has_error(g_conn)) {
-                shutdown();
+                resetConnection();
                 return nullptr;
             }
             return g_conn;
@@ -349,7 +356,7 @@ namespace Hyprdrive::XGeometry {
             const auto XS = Hyprdrive::Priv::xsurface(w);
             if (!XS || XS->m_overrideRedirect)
                 return;
-            const bool MAX = clientMode(w) == XStateRequest::eMode::MAXIMIZED;
+            const bool MAX = XStateRequest::tellsMaximized(XS->m_mapped, clientMode(w));
             if (XS->m_maximized == MAX)
                 return;
             XS->m_maximized = MAX;
@@ -357,7 +364,7 @@ namespace Hyprdrive::XGeometry {
             g_pXWayland->m_wm->sendState(XS);
         }
 
-        CHyprSignalListener g_fsTellHook;
+        CHyprSignalListener g_fsTellHook, g_closeTellHook, g_openTellHook;
 
         void hkHandleClientMessage(CXWM* wm, xcb_client_message_event_t* e) {
             if (!wm || !e || e->format != 32 || !stateAtoms() || !g_clientMessageHook) {
@@ -466,6 +473,22 @@ namespace Hyprdrive::XGeometry {
         // Every mode change a keybind, the dock, a pill or a gesture makes
         // reaches X too (a client message's own is told in the hook).
         g_fsTellHook = Event::bus()->m_events.window.fullscreen.listen([](PHLWINDOW w) { tellMaximized(w); });
+        // Unmapped (closed, or withdrawn -- Wine withdraws a game's window and
+        // maps it again): not maximized any more. Hyprland 0.56 resets the
+        // client mode with the map but never this flag, and its XWM writes it
+        // into _NET_WM_STATE again as the window maps (handleMapRequest's
+        // sendState), so a window that remapped FSMODE_NONE was told
+        // MAXIMIZED (WoW, 2026-12-08). Nothing sent here: the unmap's own
+        // sendState deletes the property (withdrawn).
+        g_closeTellHook = Event::bus()->m_events.window.close.listen([](PHLWINDOW w) {
+            if (!w || !w->backend().isX11())
+                return;
+            if (const auto XS = Hyprdrive::Priv::xsurface(w))
+                XS->m_maximized = false;
+        });
+        // Mapped (again): X told the mode it maps in -- a rule's or a
+        // remembered maximize included.
+        g_openTellHook = Event::bus()->m_events.window.open.listen([](PHLWINDOW w) { tellMaximized(w); });
     }
 
     uint32_t atom(const char* name) {
@@ -522,18 +545,26 @@ namespace Hyprdrive::XGeometry {
         return s;
     }
 
+    namespace {
+        void resetConnection() {
+            g_storms.clear();
+            if (g_refocusTimer)
+                wl_event_source_remove(g_refocusTimer);
+            g_refocusTimer = nullptr;
+            g_refocusWindow.reset();
+            if (g_conn && g_decoy != XCB_NONE)
+                xcb_destroy_window(g_conn, g_decoy);
+            g_decoy = XCB_NONE;
+            if (g_conn)
+                xcb_disconnect(g_conn);
+            g_conn = nullptr;
+        }
+    }
+
     void shutdown() {
         g_fsTellHook.reset();
-        g_storms.clear();
-        if (g_refocusTimer)
-            wl_event_source_remove(g_refocusTimer);
-        g_refocusTimer = nullptr;
-        g_refocusWindow.reset();
-        if (g_conn && g_decoy != XCB_NONE)
-            xcb_destroy_window(g_conn, g_decoy);
-        g_decoy = XCB_NONE;
-        if (g_conn)
-            xcb_disconnect(g_conn);
-        g_conn = nullptr;
+        g_closeTellHook.reset();
+        g_openTellHook.reset();
+        resetConnection();
     }
 }

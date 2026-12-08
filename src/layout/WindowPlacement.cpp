@@ -208,6 +208,13 @@ namespace Hyprdrive::WindowPlacement {
         void onOpenEarly(const PHLWINDOW& w) {
             if (!w || !g_pCompositor || g_pCompositor->m_isShuttingDown)
                 return;
+            // Mapped again (an X11 window Wine withdrew and maps once more,
+            // its size hints changed): its own-size tile is decided afresh --
+            // owned again below at its new fixed size, or a window like any
+            // other when it no longer fixes one. OwnSizeTile lets go at the
+            // unmap already; this keeps the map from ever inheriting a tile.
+            if (OwnSizeTile::owned(w))
+                OwnSizeTile::release(w, "mapped again: decided afresh");
             const char*        WHY      = Intent::judge(w);
             const bool         PROMPTED = WHY != nullptr;
             Intent::opened(w);
