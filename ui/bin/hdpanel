@@ -337,11 +337,16 @@ BIND_SWITCHES = {
     # default"): ShowDesktop.hpp. Omarchy does not bind Super+D; a config that
     # does lends it while this is on.
     "show_desktop": True,   # Super+D slides the desktop's windows out of view and back
+    # Off by default (user, 2026-12-08: "proper alt+tab to switch between last
+    # two"): Hyprland's own focus history (hl.dsp.focus last), the window you
+    # were in before this one, on any desktop. Off, Omarchy's Alt+Tab stays.
+    "last_window": False,   # Alt+Tab switches to the last window
     "mosaic_cycle": True,   # with Mosaic on: Super+L cycles three layouts
     "mosaic_focus": True,   # with Mosaic on: Super(+Shift)+arrows focus/swap by position
 }
 MINIMIZE_CHORD = "SUPER + H"
 SHOW_DESKTOP_CHORD = "SUPER + D"
+LAST_WINDOW_CHORD = "ALT + TAB"
 # What 30-keybinds.lua looks for: present, the panel owns the Super+scroll bind
 # and the shipped default steps aside.
 BINDS_OWNED = "-- hyprdrive:binds owned"
@@ -921,6 +926,7 @@ def keybinds_lua(store):
     scroll_on, mods, hot_keys, _, _ = keybinds_state(store)
     minimize = bind_chords(store)["minimize"]
     show_desktop = bind_chords(store)["show_desktop"]
+    last_window = bind_chords(store)["last_window"]
     lines = [
         "",
         BINDS_OWNED + " -- the Keybinds section's binds. 30-keybinds.lua's Super+scroll",
@@ -944,6 +950,11 @@ def keybinds_lua(store):
             "",
             "-- Show the desktop: its windows slide out of view and back (%s)." % show_desktop,
         ] + guarded_binds([(show_desktop, "hl.plugin.hyprdrive.show_desktop()", "Show desktop")])
+    if switches["last_window"]:
+        lines += [
+            "",
+            "-- Switch to the last window you used, on any desktop (%s)." % last_window,
+        ] + guarded_binds([(last_window, "hl.dsp.focus({ last = true })", "Switch to the last window")])
     if hot_keys:
         lines += [
             "",
@@ -1004,6 +1015,8 @@ def keybind_rows(store, live):
                  "chord": chords["minimize"], "defaultChord": CHORD_DEFAULTS["minimize"]})
     rows.append({"id": "show_desktop", "enabled": switches["show_desktop"], "chords": find("Show desktop"),
                  "chord": chords["show_desktop"], "defaultChord": CHORD_DEFAULTS["show_desktop"]})
+    rows.append({"id": "last_window", "enabled": switches["last_window"], "chords": find("Switch to the last window"),
+                 "chord": chords["last_window"], "defaultChord": CHORD_DEFAULTS["last_window"]})
     rows.append({"id": "mosaic_cycle", "enabled": switches["mosaic_cycle"], "active": mosaic_on,
                  "chords": find("Cycle workspace layout"),
                  "chord": chords["mosaic_cycle"], "defaultChord": CHORD_DEFAULTS["mosaic_cycle"]})
@@ -1252,12 +1265,14 @@ def cmd_capture(args):
 CHORD_DEFAULTS = {
     "minimize": MINIMIZE_CHORD,
     "show_desktop": SHOW_DESKTOP_CHORD,
+    "last_window": LAST_WINDOW_CHORD,
     "mosaic_cycle": "SUPER + L",
 }
 # Which row a bind of ours is, by the description 40-panel.lua gave it.
 OWN_DESCS = {
     "Minimize window": "minimize",
     "Show desktop": "show_desktop",
+    "Switch to the last window": "last_window",
     "Cycle workspace layout": "mosaic_cycle",
     "Next desktop (empty ones too)": "scroll_desktops",
     "Previous desktop (empty ones too)": "scroll_desktops",
@@ -1271,6 +1286,7 @@ SWAP_DESCS = {desc for _, _, desc in SWAP_BINDS}
 ROW_NAMES = {
     "minimize": "Minimize",
     "show_desktop": "Show desktop",
+    "last_window": "Switch to the last window",
     "mosaic_cycle": "Layout cycle",
     "mosaic_focus": "Mosaic-aware focus and swap",
     "scroll_desktops": "Scroll through desktops",
