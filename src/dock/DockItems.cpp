@@ -37,6 +37,11 @@ bool interesting(const PHLWINDOW& window, const SInterestCfg& cfg) {
     if (!window || !window->mapped())
         return false;
 
+    // The hyprdrive-nodock tag (a window rule, like hyprdrive-float): never a
+    // dock item, e.g. Sushi's quick-look previews (user, 2026-12-07).
+    if (window->m_ruleApplicator && window->m_ruleApplicator->m_tagKeeper.isTagged("hyprdrive-nodock"))
+        return false;
+
     if (!cfg.isolate)
         return true;
 
