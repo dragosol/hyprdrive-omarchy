@@ -50,6 +50,11 @@ int main() {
 
     // FULLSCREEN + MAXIMIZED in one message: the maximize half is judged
     // against the mode the fullscreen half leaves.
+    // _NET_WM_STATE's MAXIMIZED: the client mode, only while mapped. The
+    // remap case (WoW 2026-12-08): maximized, withdrawn, mapped again NONE.
+    expect(tellsMaximized(true, eMode::MAXIMIZED), "mapped + maximized: told maximized");
+    expect(!tellsMaximized(true, eMode::NONE) && !tellsMaximized(true, eMode::FULLSCREEN), "mapped, not maximized: not told");
+    expect(!tellsMaximized(false, eMode::MAXIMIZED), "unmapped (withdrawn) while maximized: not told");
     expect(afterFullscreen({.action = ADD, .fullscreen = true}, eMode::NONE) == eMode::FULLSCREEN, "add fs -> fs");
     expect(afterFullscreen({.action = REMOVE, .fullscreen = true}, eMode::FULLSCREEN) == eMode::NONE, "remove fs on fs -> none");
     expect(afterFullscreen({.action = REMOVE, .fullscreen = true}, eMode::MAXIMIZED) == eMode::MAXIMIZED, "remove fs on max -> max");

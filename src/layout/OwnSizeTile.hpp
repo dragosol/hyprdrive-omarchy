@@ -56,4 +56,9 @@ namespace Hyprdrive::OwnSizeTile {
 
     // `w` sits in its tile at its own size, by this module.
     bool owned(const PHLWINDOW& w);
+
+    // Nothing of ours stays on `w`: not pseudotiled, no min size, no
+    // no_max_size (floated again, resizable again, unmapped, or mapped again
+    // -- Placement decides a remap afresh). `why` is for the trace.
+    void release(const PHLWINDOW& w, const char* why);
 }

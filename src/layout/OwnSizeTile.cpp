@@ -10,6 +10,7 @@
 #include <hyprland/src/desktop/state/FocusState.hpp>
 #include <hyprland/src/desktop/types/OverridableVar.hpp>
 #include <hyprland/src/desktop/view/Window.hpp>
+#include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/layout/target/Target.hpp>
 #include <hyprland/src/layout/space/Space.hpp>
 #include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
@@ -39,6 +40,7 @@ namespace Hyprdrive::OwnSizeTile {
         CFunctionHook*            g_hook          = nullptr;
         CFunctionHook*            g_configureHook = nullptr;
         std::vector<PHLWINDOWREF> g_owned;
+        CHyprSignalListener       g_close;
 
         void trace(const std::string& s) {
             if (!DebugPaths::flagOn("hyprdrive-mosaic.on"))
@@ -80,15 +82,9 @@ namespace Hyprdrive::OwnSizeTile {
             trace(std::format("{} tiles at its own size {:.0f}x{:.0f}", w->m_class, size.x, size.y));
         }
 
-        // Floated again: nothing of ours stays on it.
-        void release(const PHLWINDOW& w) {
-            std::erase_if(g_owned, [&](const PHLWINDOWREF& r) { return !r || r.lock() == w; });
-            if (const auto T = w->layoutTarget())
-                T->setPseudo(false);
-            w->m_ruleApplicator->noMaxSize().unset(Desktop::Types::PRIORITY_SET_PROP);
-            w->m_ruleApplicator->minSize().unset(Desktop::Types::PRIORITY_SET_PROP);
-            trace(std::format("{} floats again", w->m_class));
-        }
+        // The window being let go of as it unmaps (onClose): place() leaves
+        // its tile alone, so setPseudo's recalc sends no configure to it.
+        const Desktop::View::CWindow* g_closing = nullptr;
 
         ActionResult hkFloatWindow(eTogglableAction action, std::optional<PHLWINDOW> w) {
             // Super+T on a hovered overview tile or dock preview floats THAT
@@ -119,7 +115,7 @@ namespace Hyprdrive::OwnSizeTile {
 
             // Floated by this call -- or the tile turned it away after all.
             if (WINDOW && WINDOW->m_isFloating && owned(WINDOW))
-                release(WINDOW);
+                release(WINDOW, "floats again");
             return RESULT;
         }
 
@@ -142,7 +138,7 @@ namespace Hyprdrive::OwnSizeTile {
                 if (fixedSize(W, size))
                     own(W, size);
                 else
-                    release(W);
+                    release(W, "can be resized now: let go of");
                 if (const auto T = W->layoutTarget(); T && T->space())
                     T->space()->recalculate();
                 trace(std::format("{} asked for {:.0f}x{:.0f}: the tile follows", W->m_class, box.w, box.h));
@@ -242,9 +238,20 @@ namespace Hyprdrive::OwnSizeTile {
         return w && std::ranges::any_of(g_owned, [&](const PHLWINDOWREF& r) { return r && r.lock() == w; });
     }
 
+    void release(const PHLWINDOW& w, const char* why) {
+        std::erase_if(g_owned, [&](const PHLWINDOWREF& r) { return !r || r.lock() == w; });
+        if (const auto T = w->layoutTarget())
+            T->setPseudo(false);
+        w->m_ruleApplicator->noMaxSize().unset(Desktop::Types::PRIORITY_SET_PROP);
+        w->m_ruleApplicator->minSize().unset(Desktop::Types::PRIORITY_SET_PROP);
+        trace(std::format("{} {}", w->m_class, why));
+    }
+
     void place(void* target, const Layout::STargetBox& box, uint8_t flags, PlaceFn next) {
         auto* const T = sc<Layout::ITarget*>(target);
         const auto  W = T && !g_owned.empty() ? T->window() : PHLWINDOW{};
+        if (W && W.get() == g_closing)
+            return;
         if (!W || T->floating() || !T->isPseudo() || !owned(W) || Fullscreen::controller()->isFullscreen(W)) {
             next(target, box, flags);
             return;
@@ -277,6 +284,20 @@ namespace Hyprdrive::OwnSizeTile {
             g_hook = nullptr;
         // Only with the toggle hooked: no own-size tile exists without it.
         if (g_hook) {
+            // Unmapped -- closed, or an X11 window withdrawn (Wine does that to
+            // a game's window and maps the SAME window again, its size hints
+            // changed): nothing of ours stays on it. Left on, the pseudo flag
+            // outlived the remap and Hyprland's map set its pseudo size to the
+            // last box less 10x10, a little smaller every remap, with the old
+            // min size still on (WoW, 2026-12-08: 1802x1127 -> 1762x1087).
+            // A remap is decided again (Placement, window.openEarly).
+            g_close = Event::bus()->m_events.window.close.listen([](PHLWINDOW w) {
+                if (!owned(w))
+                    return;
+                g_closing = w.get();
+                release(w, "unmapped: let go of");
+                g_closing = nullptr;
+            });
             g_configureHook = FunctionHooks::firstMatch("OwnSizeTile", ON_X11_CONFIGURE, rc<void*>(hkOnX11Configure));
             if (g_configureHook && !g_configureHook->hook())
                 g_configureHook = nullptr;
@@ -297,6 +318,7 @@ namespace Hyprdrive::OwnSizeTile {
         for (const auto& W : tiled)
             (void)::Config::Actions::floatWindow(::Config::Actions::TOGGLE_ACTION_ENABLE, W);
         g_owned.clear();
+        g_close.reset();
         g_hook          = nullptr;
         g_configureHook = nullptr;
     }

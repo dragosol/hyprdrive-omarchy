@@ -70,6 +70,15 @@ namespace Hyprdrive::XStateRequest {
         }
     }
 
+    // What _NET_WM_STATE says of MAXIMIZED_VERT/HORZ (XGeometry's
+    // tellMaximized): the window's client mode, while its X surface is mapped.
+    // An unmapped one is maximized for nobody: the flag Hyprland's XWM sends
+    // as the window maps again must not be the one it had before it went
+    // (WoW, 2026-12-08: remapped FSMODE_NONE, told MAXIMIZED).
+    constexpr bool tellsMaximized(bool mapped, eMode client) {
+        return mapped && client == eMode::MAXIMIZED;
+    }
+
     // One window's recent flips: a flip is a client message that changed its
     // client mode. Times are milliseconds on any monotonic clock.
     class CStormGuard {

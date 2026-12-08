@@ -83,7 +83,10 @@ namespace Hyprdrive::XGeometry {
     //    (XStateRequest.hpp);
     //  - m_maximized follows the window's client mode, and the state is sent
     //    again when it changes -- after a client message, and on every
-    //    window.fullscreen event (keybinds, the dock, a pill, a gesture);
+    //    window.fullscreen event (keybinds, the dock, a pill, a gesture) and
+    //    window.open; it is cleared at window.close, so a window withdrawn
+    //    and mapped again (Wine does it to a game's window) is not told
+    //    MAXIMIZED from before (2026-12-08);
     //  - a window whose own messages change its mode more than 6 times in a
     //    second has its maximize/fullscreen requests ignored for 4 s (logged
     //    once). What the user does never goes through a client message, so it
