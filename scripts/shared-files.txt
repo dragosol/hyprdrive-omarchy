@@ -47,3 +47,10 @@ src/search/PowerActions.hpp
 src/search/PowerRun.cpp
 src/search/PowerRun.hpp
 tests/unit/power_actions_test.cpp
+# #21: a float key's range as a Lua config reads it, and the tests of it and of
+# 30-keybinds.lua's factory gestures; the Config.cpp parser both trees use
+src/core/LuaRange.hpp
+tests/unit/lua_range_test.cpp
+tests/schema_ranges_test.py
+tests/keybinds_gesture_test.py
+scripts/lib/configkeys.py

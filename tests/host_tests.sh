@@ -146,6 +146,10 @@
 #                     record of the argv it was run with (nothing real runs).
 #   grid_solve_test   GridSolve.hpp: the grid's creation order and one solve per
 #                     drawn frame (a mid-draw re-solve is kept as the control).
+#   lua_range_test    LuaRange.hpp (#21): every float key in Config.cpp accepts
+#                     its own end values as a Lua config writes them (0.9, not
+#                     0.9F) through Hyprland's range check, and refuses values
+#                     clearly outside.
 #
 # Anything that needs a running Hyprland is a GATE (tests/gates/), not a host
 # test.
@@ -252,6 +256,7 @@ run terminate_log_test tests/unit/terminate_log_test.cpp src/debug/TerminateLog.
 run demangle_test tests/unit/demangle_test.cpp
 run overview_gesture_decision_test tests/unit/overview_gesture_decision_test.cpp
 run hot_corner_test tests/unit/hot_corner_test.cpp
+run lua_range_test tests/unit/lua_range_test.cpp
 run desktop_step_test tests/unit/desktop_step_test.cpp
 run row_test tests/unit/row_test.cpp
 run desktop_plan_test tests/unit/desktop_plan_test.cpp

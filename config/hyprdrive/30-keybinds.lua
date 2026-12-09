@@ -36,13 +36,24 @@ if hyprdrive_loaded() then
     if owned then
         owned:close()
     else
-        hl.plugin.hyprdrive.gesture({ fingers = 3, direction = "up" })
+        -- Already there is not an error (#21): when these run a second time
+        -- against the same set of gestures (an Omarchy login on Hyprland 0.57
+        -- showed it), Hyprland refuses the repeat ("Previous UP shadows new
+        -- UP"), and that error used to stop the rest of this file. Any other
+        -- refusal still does (tests/keybinds_gesture_test.py).
+        local function hd_gesture(spec)
+            local ok, err = pcall(function() hl.plugin.hyprdrive.gesture(spec) end)
+            if not ok and not tostring(err):find("shadow", 1, true) then
+                error(err, 0)
+            end
+        end
+        hd_gesture({ fingers = 3, direction = "up" })
         -- Down zooms a canvas desktop out (the overview's swipe elsewhere).
         -- A plugin older than canvas_zoom (not reloaded since this file was
         -- installed) refuses it: the plain overview swipe then, not an error
         -- that stops the rest of this file.
-        if not pcall(function() hl.plugin.hyprdrive.gesture({ fingers = 3, direction = "down", action = "canvas_zoom" }) end) then
-            hl.plugin.hyprdrive.gesture({ fingers = 3, direction = "down" })
+        if not pcall(function() hd_gesture({ fingers = 3, direction = "down", action = "canvas_zoom" }) end) then
+            hd_gesture({ fingers = 3, direction = "down" })
         end
     end
 
