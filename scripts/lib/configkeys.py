@@ -100,6 +100,11 @@ def parse(path):
         default, opts = _split_default(rest)
         lo = re.search(r"\.min\s*=\s*([-\w.]+)", opts)
         hi = re.search(r"\.max\s*=\s*([-\w.]+)", opts)
+        # A float key's range is luaRange(lo, hi) (Config.cpp, #21): the same
+        # bounds, std::nullopt for an open end.
+        lr = re.search(r"luaRange\(\s*([-\w.:]+)\s*,\s*([-\w.:]+)\s*\)", opts)
+        if lr:
+            lo, hi = (None if g == "std::nullopt" else re.match(r"(.*)", g) for g in lr.groups())
         t = TYPE.get(kind, kind)
         out.append(Key(section=section, name=name, type=t,
                        default=pretty_default(default, t), raw_default=default.strip(),

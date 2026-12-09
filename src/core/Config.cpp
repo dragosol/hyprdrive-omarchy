@@ -1,4 +1,6 @@
 #include "ConfigParts.hpp"
+#include <optional>
+#include "LuaRange.hpp"
 #include "MotionClock.hpp"
 #include "TextScale.hpp"
 #include "UiScale.hpp"
@@ -24,6 +26,20 @@ std::vector<SP<::Config::Values::IValue>> g_modernValues, g_legacyValues;
 const char* KEY(const std::string_view tail) {
     const auto* PREFIX = g_legacyPass ? Hyprdrive::Compat::LEGACY_KEY_PREFIX : Hyprdrive::Compat::KEY_PREFIX;
     return g_keyNames.emplace_back(std::string{PREFIX} + std::string{tail}).c_str();
+}
+
+// A FLOAT KEY'S RANGE (#21): every float key is registered through this, never
+// a bare SFloatValueOptions. Each bound is widened one float step outwards
+// (LuaRange.hpp), so a Lua config's value AT a bound -- the settings panel's
+// `scale = 0.9` -- is accepted; Hyprland compared that double against 0.9F
+// (0.89999998) and refused it.
+::Config::Values::SFloatValueOptions luaRange(std::optional<float> lo, std::optional<float> hi) {
+    ::Config::Values::SFloatValueOptions o;
+    if (lo)
+        o.min = Hyprdrive::LuaRange::widenMin(*lo);
+    if (hi)
+        o.max = Hyprdrive::LuaRange::widenMax(*hi);
+    return o;
 }
 
 // A formatted description, kept alive the way KEY keeps names: values keep
@@ -60,7 +76,7 @@ static void registerConfigValuesFor() {
     // which is why max is 0.9: at K = 1 the derivative touches zero and the
     // cards stall dead under a moving finger.
     addKey(makeShared<CFloatValue>(KEY("gesture_detent"), "magnetic detent strength on the 3-finger workspace drag; 0 = linear", 0.35F,
-                                   SFloatValueOptions{.min = 0.F, .max = 0.9F}));
+                                   luaRange(0.F, 0.9F)));
     addKey(makeShared<CIntValue>(KEY("gesture_detent_label"), "show the workspace name pill on the card the workspace drag is settling on", 1,
                                  SIntValueOptions{.min = 0, .max = 1}));
     // Fired once per boundary crossed, through CProcess::runAsync -- never a
@@ -79,13 +95,13 @@ static void registerConfigValuesFor() {
     addKey(makeShared<CGradientValue>(KEY("col_highlight"),
                                       "colour of the selection/hover highlights; unset falls back to general:col.active_border",
                                       CHyprColor{0.F, 0.F, 0.F, 0.F}));
-    addKey(makeShared<CFloatValue>(KEY("scale"), "overview scale", 0.82F, SFloatValueOptions{.min = 0.1F, .max = 0.9F}));
+    addKey(makeShared<CFloatValue>(KEY("scale"), "overview scale", 0.82F, luaRange(0.1F, 0.9F)));
     // GLOBAL ANIMATION SPEED. 1 = shipped timings, higher = slower, and it
     // reaches EVERYTHING through animElapsedMs: the overview's open/close, the
     // dock's hover panel, the minimize flight, tooltips, the bounce, the launch
     // zoom. For watching a frame at a time, and for the stress rig.
     addKey(makeShared<CFloatValue>(KEY("anim_scale"), "global animation slowdown; 1 = normal, 10 = ten times slower, 0 = snap", 1.F,
-                                   SFloatValueOptions{.min = 0.F, .max = 100.F}));
+                                   luaRange(0.F, 100.F)));
 
     // The overview used to borrow `windowsMove` for its own open and close,
     // which meant one curve for both directions and no way to shape either
@@ -95,9 +111,9 @@ static void registerConfigValuesFor() {
     // The defaults are the house motion rule: an entrance decelerates, an exit
     // accelerates and is ~25% shorter, and neither overshoots.
     addKey(makeShared<CFloatValue>(KEY("open_speed"), "overview open duration, tenths of a second", 2.6F,
-                                   SFloatValueOptions{.min = 0.1F, .max = 20.F}));
+                                   luaRange(0.1F, 20.F)));
     addKey(makeShared<CFloatValue>(KEY("close_speed"), "overview close duration, tenths of a second", 1.9F,
-                                   SFloatValueOptions{.min = 0.1F, .max = 20.F}));
+                                   luaRange(0.1F, 20.F)));
     addKey(makeShared<CIntValue>(KEY("workspace_gap"), "gap between overview workspaces", 40, SIntValueOptions{.min = 0}));
     addKey(makeShared<CStringValue>(KEY("layout"), "overview layout", Hyprlang::STRING{"vertical"}));
     // The overview search's dictionary and translator (user, 2026-09-22). OFF by
@@ -158,7 +174,7 @@ static void registerConfigValuesFor() {
                                     "(general:text_scale)",
                                     Hyprlang::STRING{"default"}));
     addKey(makeShared<CFloatValue>(KEY("general:text_scale"), "the text size used when general:text_size is custom; 1 = Hyprdrive's own sizes", 1.F,
-                                   SFloatValueOptions{.min = 0.7F, .max = 1.15F}));
+                                   luaRange(0.7F, 1.15F)));
     // THE SEARCH RESULTS' TEXT SIZE (TextScale::resultsScale; #19, owner
     // 2026-11-24). The results card only, never the pill; it multiplies with
     // general:text_size, and the card's rows grow with it.
@@ -167,7 +183,7 @@ static void registerConfigValuesFor() {
                                     "(115%), larger (130%) or custom (search:results_text_scale); the rows and the preview pane grow with it",
                                     Hyprlang::STRING{"default"}));
     addKey(makeShared<CFloatValue>(KEY("search:results_text_scale"), "the search results' text size when search:results_text_size is custom; 1 = the default size",
-                                   1.F, SFloatValueOptions{.min = 0.8F, .max = 1.5F}));
+                                   1.F, luaRange(0.8F, 1.5F)));
     addKey(makeShared<CBoolValue>(KEY("general:open_tiled"),
                                   "windows float only when you float them: a window the app opens floating (a dialog, a fixed-size window, Wine and Proton's too) is "
                                   "tiled, on every desktop -- Mosaic desktops always do this; float rules, the hyprdrive-float tag, splash screens and tool palettes "
@@ -254,7 +270,7 @@ static void registerConfigValuesFor() {
                                     Hyprlang::STRING{""}));
     addKey(makeShared<CIntValue>(KEY("input:scroll_event_delay"), "minimum delay (ms) between discrete scroll steps (wheel workspace nav and trackpad focus stepping)", 200, SIntValueOptions{.min = 0}));
     addKey(makeShared<CFloatValue>(KEY("input:touchpad_scroll_factor"), "overview touchpad scroll factor", 1.F,
-                                   SFloatValueOptions{.min = 0.F}));
+                                   luaRange(0.F, std::nullopt)));
     addKey(makeShared<CIntValue>(KEY("input:left_handed"), "overview left handed mouse buttons, 2 follows input:left_handed", 2,
                                  SIntValueOptions{.min = 0, .max = 2}));
     addKey(makeShared<CIntValue>(KEY("input:scrolling_mode"), "overview mouse wheel behavior", 0,
@@ -265,7 +281,7 @@ static void registerConfigValuesFor() {
                                  SIntValueOptions{.min = 0}));
     addKey(makeShared<CFloatValue>(KEY("drag_mini_scale"),
                                    "size of the drag proxy while it hovers another workspace, as a fraction of its tile size", 0.45F,
-                                   SFloatValueOptions{.min = 0.05F, .max = 1.F}));
+                                   luaRange(0.05F, 1.F)));
     addKey(makeShared<CIntValue>(KEY("drag_mini_ms"), "ms for the drag proxy to shrink to, or grow back from, mini scale", 150,
                                  SIntValueOptions{.min = 0}));
     addKey(makeShared<CIntValue>(KEY("drag_recentre_ms"),
@@ -295,7 +311,7 @@ static void registerConfigValuesFor() {
                                  SIntValueOptions{.min = 8, .max = 512}));
     addKey(makeShared<CFloatValue>(KEY("dock:height_fraction"),
                                    "hyprgnomedock: max fraction of the monitor's long axis the dock may span", 0.90F,
-                                   SFloatValueOptions{.min = 0.05F, .max = 1.F}));
+                                   luaRange(0.05F, 1.F)));
     addKey(makeShared<CIntValue>(KEY("dock:corner_radius"), "hyprgnomedock: pill corner radius", 24,
                                  SIntValueOptions{.min = 0}));
     // 400ms, both directions: GNOME's MINIMIZE_WINDOW_ANIMATION_TIME, extracted
@@ -334,7 +350,7 @@ static void registerConfigValuesFor() {
                                   "the dock keeps away while a fullscreen game or the screensaver is shown (implied by hide_over_fullscreen)", true));
     addKey(makeShared<CFloatValue>(KEY("dock:pressure_threshold"),
                                    "hyprgnomedock: px of motion pushed into the bottom edge before the dock reveals (D2D pressure-threshold)", 100.F,
-                                   SFloatValueOptions{.min = 0.F, .max = 2000.F}));
+                                   luaRange(0.F, 2000.F)));
     // FALSE where the reference is true, and the divergence is deliberate: the
     // pressure feed is the RELATIVE motion path, and an absolute pointer never
     // emits one, so `true` is a dock that never comes out on that hardware. See
@@ -469,7 +485,7 @@ static void registerConfigValuesFor() {
                                   "hyprgnomedock: a hotkey press reveals a hidden dock while the overlay is up (D2D hotkeys-show-dock)", true));
     addKey(makeShared<CFloatValue>(KEY("dock:shortcut_timeout"),
                                    "hyprgnomedock: seconds the number overlay stays up (D2D shortcut-timeout)", 2.F,
-                                   SFloatValueOptions{.min = 0.F, .max = 10.F}));
+                                   luaRange(0.F, 10.F)));
 
     // X35. The dock's non-app items. `show_mounts` is the MASTER switch in the
     // reference -- `_ensureLocations` never constructs `Removables` while it is
@@ -563,7 +579,7 @@ static void registerConfigValuesFor() {
     addKey(makeShared<CBoolValue>(KEY("motion_blur:enabled"), "motion blur on hyprdrive's animations (false = every site off; samples keys untouched)", true));
     for (const auto& SITE : FlightBlur::SITES) {
         addKey(makeShared<CFloatValue>(KEY(std::format("motion_blur:{}:strength", SITE.name)), stableText(std::format("motion blur: {} -- share of the motion smeared (0 = off)", SITE.label)),
-                                       SITE.strength, SFloatValueOptions{.min = 0.F, .max = 1.F}));
+                                       SITE.strength, luaRange(0.F, 1.F)));
         addKey(makeShared<CStringValue>(KEY(std::format("motion_blur:{}:fade", SITE.name)), stableText(std::format("motion blur: {} -- early, full, late, linear or constant", SITE.label)),
                                         Hyprlang::STRING{SITE.fade}));
     }
@@ -588,7 +604,7 @@ static void registerConfigValuesFor() {
     // the pill almost invisible.
     addKey(makeShared<CFloatValue>(KEY("dock:background_opacity"),
                                    "hyprgnomedock: pill alpha (-1 = Omarchy default-opacity)", -1.F,
-                                   SFloatValueOptions{.min = -1.F, .max = 1.F}));
+                                   luaRange(-1.F, 1.F)));
     // X29. The dock's frost is blur-my-shell's `[dash-to-dock]`, not the desktop's
     // window blur: sigma 30, brightness 0.60, live (static-blur false), and no
     // grain. Hyprland's dual-kawase has no sigma at all, so size/passes are not
@@ -611,27 +627,27 @@ static void registerConfigValuesFor() {
                                  SIntValueOptions{.min = -1, .max = 10}));
     addKey(makeShared<CFloatValue>(KEY("dock:blur_brightness"),
                                    "hyprgnomedock: blur brightness (blur-my-shell brightness; -1 = follow decoration:blur:brightness)", -1.F,
-                                   SFloatValueOptions{.min = -1.F, .max = 2.F}));
+                                   luaRange(-1.F, 2.F)));
     addKey(makeShared<CFloatValue>(KEY("dock:blur_noise"),
                                    "hyprgnomedock: blur grain; the reference has none (-1 = follow decoration:blur:noise)", -1.F,
-                                   SFloatValueOptions{.min = -1.F, .max = 1.F}));
+                                   luaRange(-1.F, 1.F)));
     // blur-my-shell applies a gaussian and a brightness and nothing else. Leaving
     // Hyprland's contrast at 0.89 and vibrancy at 0.5 in place put an affine term
     // and a saturation boost on top of that, which is a different look -- and it
     // made the measured brightness unrecoverable (it fitted 1.26 with a -51 offset).
     addKey(makeShared<CFloatValue>(KEY("dock:blur_contrast"),
                                    "hyprgnomedock: blur contrast; the reference applies none (-1 = follow decoration:blur:contrast)", -1.F,
-                                   SFloatValueOptions{.min = -1.F, .max = 2.F}));
+                                   luaRange(-1.F, 2.F)));
     addKey(makeShared<CFloatValue>(KEY("dock:blur_vibrancy"),
                                    "hyprgnomedock: blur vibrancy; the reference applies none (-1 = follow decoration:blur:vibrancy)", -1.F,
-                                   SFloatValueOptions{.min = -1.F, .max = 1.F}));
+                                   luaRange(-1.F, 1.F)));
     addKey(makeShared<CBoolValue>(KEY("live_layer_frost"),
                                   "evaluate dock/bar frost against the overview backdrop instead of the stale optimized blur FB", true));
     addKey(makeShared<CBoolValue>(KEY("smooth_frames"),
                                   "render ahead when the GPU runs late: holds render:new_render_scheduling on for the session and restores yours when off; a late frame then costs one refresh, not half the frame rate", false));
     addKey(makeShared<CFloatValue>(KEY("prefilter_below"),
                                    "mipmap-prefilter a tile's texture when it is minified below this fraction (0 = never)", 0.55F,
-                                   SFloatValueOptions{.min = 0.F, .max = 1.F}));
+                                   luaRange(0.F, 1.F)));
     addKey(makeShared<CBoolValue>(KEY("mission_control"), "lay the focused workspace out as a mission-control grid", true));
     addKey(makeShared<CIntValue>(KEY("mission_control_gap"), "gap between mission-control grid tiles, px at full size (ui_scale scales it)", 40, SIntValueOptions{.min = 0}));
     addKey(makeShared<CIntValue>(KEY("mission_control_reflow_ms"), "ms for a grid tile to travel to a new slot", 300, SIntValueOptions{.min = 0}));
