@@ -18,6 +18,36 @@ static std::pair<std::string, std::string> splitOverviewArg(const std::string& a
     return {arg.substr(FIRST, SEPARATOR - FIRST), arg.substr(TARGET, LAST - TARGET + 1)};
 }
 
+// SUPER TAKES THE SCRATCHPAD DOWN WITH IT (owner, 2026-12-11: "pressing
+// super should close scratchpad (with the close animation) as it opens
+// overview ... or as it closes overview (if overview was open before I opened
+// scratchpad)"). The toggle door only -- Super and any bind on the dispatcher;
+// a gesture or the hot corner opening the overview leaves a scratchpad up.
+// Hidden BEFORE the overview opens or closes, so Hyprland's focus has already
+// left the scratchpad's window: the overview remembers it at open and focuses
+// it again at close, and focusing a window on a special workspace shows it
+// again. The overview draws a special still fading out on top
+// (overviewShownSpecialOn), so it is asked first, while the scratchpad is
+// still up, to remember it: the close animation plays over the overview.
+// general:scratchpad_close_with_overview, on by default.
+namespace OverviewDetail {
+    PHLWORKSPACE overviewShownSpecialOn(const PHLMONITOR& monitor);
+}
+static void hideScratchpadsForOverviewToggle() {
+    static auto& ON = Hyprdrive::Config::valueRef<Hyprlang::INT>("plugin:hyprdrive:general:scratchpad_close_with_overview");
+    if (*ON == 0)
+        return;
+    for (const auto& M : State::monitorState()->monitors()) {
+        if (!M || !M->m_enabled)
+            continue;
+        const auto SHOWN = Hyprdrive::Scratchpad::shownOn(M);
+        if (!SHOWN)
+            continue;
+        OverviewDetail::overviewShownSpecialOn(M);
+        Hyprdrive::Scratchpad::hide(SHOWN);
+    }
+}
+
 static std::vector<PHLMONITOR> overviewTargetMonitors(const std::string& target) {
     if (target == "all")
         return State::monitorState()->monitors();
@@ -277,6 +307,7 @@ SDispatchResult onOverviewDispatcher(std::string arg) {
         return OVERVIEW && !OVERVIEW->isClosing();
     });
     if (ACTION == "toggle" && ALL_OPEN) {
+        hideScratchpadsForOverviewToggle();
         for (const auto& monitor : MONITORS) {
             if (const auto overview = scrollOverviewForMonitor(monitor))
                 overview->close();
@@ -304,6 +335,8 @@ SDispatchResult onOverviewDispatcher(std::string arg) {
     // in-memory and stay instant, provider rows land when the provider is up.
     SearchBackend::init();
 
+    if (ACTION == "toggle" && !hyprdriveSessionLocked())
+        hideScratchpadsForOverviewToggle();
     for (const auto& monitor : MONITORS) {
         if (!openOverview(monitor)) {
             // Refused under the session lock (hyprdriveSessionLocked) is not a

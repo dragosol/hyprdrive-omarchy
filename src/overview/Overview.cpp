@@ -274,7 +274,9 @@ void COverview::applyWorkspaceAnimationOverrides() {
 
     savedWorkspaceAnimationConfigs.clear();
 
-    for (const std::string name : {"workspaces", "workspacesIn", "workspacesOut"}) {
+    // Saved specialWorkspace* FIRST: restore puts them back before
+    // `workspaces`, whose restore then hands its values down to them again.
+    for (const std::string name : {"specialWorkspace", "specialWorkspaceIn", "specialWorkspaceOut", "workspaces", "workspacesIn", "workspacesOut"}) {
         const auto CONFIG = Config::animationTree()->getAnimationPropertyConfig(name);
         if (!CONFIG)
             continue;
@@ -284,8 +286,31 @@ void COverview::applyWorkspaceAnimationOverrides() {
         saved.config  = *CONFIG;
     }
 
-    for (const auto& saved : savedWorkspaceAnimationConfigs)
-        Config::animationTree()->setConfigForNode(saved.name, false, 1.F, "default", "");
+    // THE SCRATCHPAD KEEPS ITS OWN ANIMATION (owner, 2026-12-11: Super closes
+    // the scratchpad "with the close animation" as the overview opens).
+    // specialWorkspace is a child of `workspaces`: a config that does not set
+    // it (Omarchy's does not) inherits `workspaces`, so turning `workspaces`
+    // off below turned the scratchpad's slide and fade off too -- its close
+    // warped to the end in the first frame, and one opened over the overview
+    // popped in. It is pinned to the values it has now for as long as the
+    // overview is up.
+    if (const auto SW = Config::animationTree()->getAnimationPropertyConfig("specialWorkspace"); SW && !SW->overridden) {
+        if (const auto VALUES = SW->pValues.lock(); VALUES && VALUES != SW) {
+            SW->internalBezier  = VALUES->internalBezier;
+            SW->internalSpeed   = VALUES->internalSpeed;
+            SW->internalEnabled = VALUES->internalEnabled;
+            SW->internalStyle   = VALUES->internalStyle;
+        }
+        SW->overridden = true;
+        SW->pValues    = SW;
+        for (const std::string name : {"specialWorkspaceIn", "specialWorkspaceOut"})
+            if (const auto CHILD = Config::animationTree()->getAnimationPropertyConfig(name); CHILD && !CHILD->overridden)
+                CHILD->pValues = SW;
+    }
+
+    for (const std::string name : {"workspaces", "workspacesIn", "workspacesOut"})
+        if (Config::animationTree()->getAnimationPropertyConfig(name))
+            Config::animationTree()->setConfigForNode(name, false, 1.F, "default", "");
 
     workspaceAnimationsOverridden = true;
 }
@@ -345,6 +370,13 @@ void COverview::forceWorkspaceAlphaVisible(const PHLWORKSPACE& workspace) {
         return;
 
     if (workspace->m_alpha->value() == 1.F && workspace->m_alpha->goal() == 1.F && !workspace->m_alpha->isBeingAnimated())
+        return;
+    // A scratchpad on its way out (Super hid it as the overview opened,
+    // OverviewOpen.cpp hideScratchpadsForOverviewToggle) keeps its fade: the
+    // overview draws it leaving on top (overviewShownSpecialOn), and warping
+    // it to 1 here cut that close animation to nothing. Once the fade is over
+    // it is a workspace at 0 like any other, and the next call brings it back.
+    if (Hyprdrive::Compat::isSpecial(workspace) && workspace->m_alpha->isBeingAnimated() && workspace->m_alpha->goal() == 0.F)
         return;
 
     workspace->m_alpha->setValueAndWarp(1.F);

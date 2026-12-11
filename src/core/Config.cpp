@@ -151,6 +151,12 @@ static void registerConfigValuesFor() {
                                   "a window made fullscreen in a scratchpad that holds other windows leaves it for a desktop of its own: the empty desktop nearest "
                                   "yours, else a new one right after yours. Off: it goes fullscreen in the scratchpad",
                                   true));
+    // SUPER CLOSES THE SCRATCHPAD (OverviewOpen.cpp
+    // hideScratchpadsForOverviewToggle; owner, 2026-12-11). On by default.
+    addKey(makeShared<CBoolValue>(KEY("general:scratchpad_close_with_overview"),
+                                  "the overview's toggle (Super) hides a shown scratchpad, with its close animation, as it opens or closes the overview. Off: "
+                                  "the scratchpad stays up over the overview and after it",
+                                  true));
     // INPUT METHODS IN HYPRDRIVE'S FIELDS (Ime.hpp; hyprdrive-omarchy#20). On
     // by default: with no input method running it changes nothing. Off: the
     // fields read the keys themselves, as before.

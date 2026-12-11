@@ -176,6 +176,7 @@ KEY_META = [
     _k(PLUGIN + "general:open_tiled", "bool", "general", False),
     _k(PLUGIN + "general:scratchpad_bar_exit", "bool", "general", True),
     _k(PLUGIN + "general:scratchpad_fullscreen_desktop", "bool", "general", True),
+    _k(PLUGIN + "general:scratchpad_close_with_overview", "bool", "general", True),
     # Input methods in Hyprdrive's own fields (src/core/Ime.hpp).
     _k(PLUGIN + "general:input_method", "bool", "general", True),
     # The bar button (ui/Panel.qml), the tray icon on Omarchy. `reload`: the
