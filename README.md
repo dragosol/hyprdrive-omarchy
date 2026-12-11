@@ -224,6 +224,10 @@ dragging to pan. The overview's desktop strip shows the whole canvas zoomed out.
   scratchpad, it leaves it for a desktop of its own: the empty desktop nearest
   yours, or a new one right after yours (`general:scratchpad_fullscreen_desktop`,
   on).
+- **Super closes the scratchpad:** pressing Super with a scratchpad up hides
+  it, with its close animation, as the overview opens; a scratchpad opened
+  from the overview hides as Super closes the overview
+  (`general:scratchpad_close_with_overview`, on).
 - **No stray empty desktops:** when monitors, scale or layout change, the empty
   desktops in between are removed and the later ones move down.
 - **Wine, Proton and Steam** windows show their real name and icon.
