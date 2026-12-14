@@ -686,6 +686,10 @@ static void registerConfigValuesFor() {
                                     Hyprlang::STRING{"1"}));
     addKey(makeShared<CBoolValue>(KEY("strip_cleanup_button"),
                                   "hold Super over the overview's desktop strip: a Clean Up Empty Desktops button under it removes that monitor's empty desktops between the others", true));
+    addKey(makeShared<CBoolValue>(KEY("strip_cleanup_takes_current"),
+                                  "the Clean Up Empty Desktops button also works while you are on an empty desktop: it moves you to the nearest desktop with windows "
+                                  "(the earlier one on a tie) and cleans that one up with the rest. Off: the desktop you are on stays",
+                                  true));
     addKey(makeShared<CBoolValue>(KEY("tap_super"), "tapping SUPER alone toggles the overview", true));
     addKey(makeShared<CIntValue>(KEY("tap_super_timeout_ms"), "longest press-to-release still counted as a SUPER tap (0 = no limit)",
                                  250, SIntValueOptions{.min = 0}));

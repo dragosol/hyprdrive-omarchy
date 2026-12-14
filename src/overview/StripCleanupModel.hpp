@@ -23,22 +23,53 @@ namespace Hyprdrive::StripCleanup {
         bool      shown     = false; // the monitor shows it
     };
 
-    // The empty desktops a click removes: empty, not the one shown (that is
-    // where the user is: it stays, after the others), and BEFORE the row's last
+    // The empty desktops a click removes: empty, and BEFORE the row's last
     // desktop with windows -- a hole the populated ones close. Empty ones past
     // the last populated one are not holes: the trailing spare the overview
     // always offers is one of them, and the compaction would not move them
     // either, so a button for them would do nothing. Visitors never count.
-    inline size_t removable(const std::vector<SDesk>& desks) {
+    // The one shown counts only with `takeShown` (overview:
+    // strip_cleanup_takes_current, user 2026-12-14: "clear empty desktops
+    // should work even if im on an empty desktop. should switch me to the
+    // nearest desktop"): the click first moves the user to nearestPopulated.
+    // Without it, the shown desktop is where the user is: it stays.
+    inline size_t removable(const std::vector<SDesk>& desks, bool takeShown = false) {
         long long last = 0;
         for (const auto& D : desks)
             if (D.slot > 0 && D.populated)
                 last = std::max(last, D.slot);
         size_t n = 0;
         for (const auto& D : desks)
-            if (D.slot > 0 && D.slot < last && !D.populated && !D.shown)
+            if (D.slot > 0 && D.slot < last && !D.populated && (takeShown || !D.shown))
                 ++n;
         return n;
+    }
+
+    // Where a click on the button moves a user who is on an EMPTY desktop of
+    // the row: the desktop with windows nearest to it by place, the earlier
+    // one on a tie. -1: the shown desktop has windows, is not in the row, or
+    // the row has no desktop with windows (nothing to move to).
+    inline int nearestPopulated(const std::vector<SDesk>& desks) {
+        long long at = 0;
+        for (const auto& D : desks)
+            if (D.shown && D.slot > 0 && !D.populated)
+                at = D.slot;
+        if (at == 0)
+            return -1;
+        int       best = -1;
+        long long bestD = 0, bestSlot = 0;
+        for (size_t i = 0; i < desks.size(); ++i) {
+            const auto& D = desks[i];
+            if (D.slot <= 0 || !D.populated)
+                continue;
+            const long long DIST = D.slot > at ? D.slot - at : at - D.slot;
+            if (best < 0 || DIST < bestD || (DIST == bestD && D.slot < bestSlot)) {
+                best     = static_cast<int>(i);
+                bestD    = DIST;
+                bestSlot = D.slot;
+            }
+        }
+        return best;
     }
 
     // Whether the button wants to be up this frame.

@@ -66,6 +66,10 @@ static void removableEmpties() {
     CHECK(SC::removable(desks(R, {{1, true, false}, {2, false, true}, {3, true, false}, {4, false, false}})) == 0);
     // ...but an empty one beside it is.
     CHECK(SC::removable(desks(R, {{1, true, false}, {2, false, true}, {3, false, false}, {4, true, false}})) == 1);
+    // overview:strip_cleanup_takes_current: the shown empty one between counts too...
+    CHECK(SC::removable(desks(R, {{1, true, false}, {2, false, true}, {3, true, false}, {4, false, false}}), true) == 1);
+    // ...but never a shown empty one past the last populated (the spare's side).
+    CHECK(SC::removable(desks(R, {{1, true, false}, {2, true, false}, {3, false, true}}), true) == 0);
     // Nothing populated: nothing between.
     CHECK(SC::removable(desks(R, {{1, false, true}, {2, false, false}})) == 0);
     // Visitors (outside an Omarchy block) never count, either way.
@@ -73,6 +77,23 @@ static void removableEmpties() {
     CHECK(SC::removable(desks(B, {{11, true, true}, {12, false, false}, {13, true, false}, {5, false, false}, {40, true, false}})) == 1);
     // Overflow desktops are row members past the block: an empty slot in the block before one is a hole.
     CHECK(SC::removable(desks(B, {{11, true, true}, {12, false, false}, {B.idOf(11), true, false}})) == 1);
+}
+
+static void nearestDesktop() {
+    const Row R{};
+    // On empty 2 between populated 1 and 3: the earlier one on a tie.
+    CHECK(SC::nearestPopulated(desks(R, {{1, true, false}, {2, false, true}, {3, true, false}})) == 0);
+    // On empty 3, populated 1 and 4: 4 is nearer.
+    CHECK(SC::nearestPopulated(desks(R, {{1, true, false}, {2, false, false}, {3, false, true}, {4, true, false}})) == 3);
+    // On the trailing empty 5 after holes: the last populated, 2.
+    CHECK(SC::nearestPopulated(desks(R, {{1, true, false}, {2, true, false}, {3, false, false}, {4, false, false}, {5, false, true}})) == 1);
+    // On a desktop with windows: nowhere to move.
+    CHECK(SC::nearestPopulated(desks(R, {{1, true, true}, {2, false, false}, {3, true, false}})) == -1);
+    // Nothing populated: nowhere.
+    CHECK(SC::nearestPopulated(desks(R, {{1, false, true}, {2, false, false}})) == -1);
+    // A visitor (outside the block) is never the target.
+    const Row B = Row::block(1, 10);
+    CHECK(SC::nearestPopulated(desks(B, {{11, true, false}, {12, false, false}, {13, false, true}, {14, false, false}, {5, true, false}})) == 0);
 }
 
 static void whenItShows() {
@@ -187,6 +208,7 @@ static void clickThroughThePlanner() {
 
 int main() {
     removableEmpties();
+    nearestDesktop();
     whenItShows();
     placement();
     bump();

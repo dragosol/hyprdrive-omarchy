@@ -7,6 +7,7 @@
 #define WLR_USE_UNSTABLE
 
 #include "StripLayout.hpp"
+#include "StripCleanupModel.hpp"
 #include "MotionTimings.hpp"
 #include "MotionTween.hpp"
 #include "BarTint.hpp"
@@ -880,6 +881,8 @@ class COverview : public IOverview {
     bool                             stripCleanupButton(bool pressed);
     bool                             stripCleanupClick();
     size_t                           stripRemovableEmpties() const;
+    static bool                      stripCleanupTakesShown();
+    std::vector<Hyprdrive::StripCleanup::SDesk> stripCleanupDesks(const PHLMONITOR& monitor, std::vector<size_t>* index) const;
     // The Clean Up click's reflow: its progress (1 when none is running), and
     // whether a cell is an empty desktop (drawn under the others meanwhile).
     float                            stripCleanupReflowT() const;

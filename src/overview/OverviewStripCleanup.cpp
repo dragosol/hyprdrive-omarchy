@@ -86,15 +86,30 @@ size_t COverview::stripRemovableEmpties() const {
     const auto MON = pMonitor.lock();
     if (!MON)
         return 0;
-    const auto              ROW = Hyprdrive::Rows::of(MON);
+    return SC::removable(stripCleanupDesks(MON, nullptr), stripCleanupTakesShown());
+}
+
+bool COverview::stripCleanupTakesShown() {
+    return Hyprdrive::Config::getValue<bool>("plugin:hyprdrive:strip_cleanup_takes_current");
+}
+
+// The row's desktops as the strip's cells have them; `index`: the image each
+// came from.
+std::vector<SC::SDesk> COverview::stripCleanupDesks(const PHLMONITOR& MON, std::vector<size_t>* index) const {
     std::vector<SC::SDesk> desks;
+    if (!MON)
+        return desks;
+    const auto ROW = Hyprdrive::Rows::of(MON);
     desks.reserve(images.size());
-    for (const auto& I : images) {
+    for (size_t i = 0; i < images.size(); ++i) {
+        const auto& I = images[i];
         if (!I || !Hyprdrive::DesktopOrder::ordinary(I->pWorkspace))
             continue;
         desks.push_back({.slot = ROW.slot(I->pWorkspace->m_id), .populated = populated(I->pWorkspace), .shown = MON->m_activeWorkspace == I->pWorkspace});
+        if (index)
+            index->push_back(i);
     }
-    return SC::removable(desks);
+    return desks;
 }
 
 bool COverview::stripCleanupWanted(PHLMONITOR monitor, const CBox& plate) {
@@ -350,6 +365,16 @@ bool COverview::stripCleanupClick() {
         return false;
     if (stripRemovableEmpties() == 0)
         return false;
+
+    // On an empty desktop (overview:strip_cleanup_takes_current): first to
+    // the nearest desktop with windows, so the one left is cleaned up with
+    // the rest. In place, as a strip click switches (focusOverviewWorkspace).
+    if (stripCleanupTakesShown()) {
+        std::vector<size_t> index;
+        const auto          DESKS = stripCleanupDesks(MON, &index);
+        if (const int TO = SC::nearestPopulated(DESKS); TO >= 0 && sc<size_t>(TO) < index.size() && images[index[TO]])
+            focusOverviewWorkspace(images[index[TO]]->pWorkspace, index[TO]);
+    }
 
     // Where the cells that go are now, for their exit.
     const auto        ROW = Hyprdrive::Rows::of(MON);

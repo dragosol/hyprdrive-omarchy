@@ -48,6 +48,9 @@ your Omarchy theme instead of shipping one of its own.
   others, a **Clean Up Empty Desktops** button appears under it, by the
   pointer. Click it and the desktops with windows close ranks on that monitor
   (`strip_cleanup_button`, on by default).
+  On an empty desktop it works too: it moves you to the nearest desktop with
+  windows and removes the empty one with the rest
+  (`strip_cleanup_takes_current`, on by default).
 
   **Right-click a desktop** in the strip for its menu (the dock's menu, opened
   there): Move Left / Move Right, New Desktop After This, Move Windows to
