@@ -84,6 +84,8 @@ var sections = [
           desc: "Live thumbnails of every desktop along the top." },
         { type: "toggle", key: P + "strip_cleanup_button", label: "Clean Up button", when: "stripOn",
           desc: "Hold Super over the desktop strip and a Clean Up Empty Desktops button appears under it: the desktops with windows close ranks, the empty ones between them go." },
+        { type: "toggle", key: P + "strip_cleanup_takes_current", label: "Clean up the desktop I'm on", when: "stripOn",
+          desc: "On an empty desktop, Clean Up moves you to the nearest desktop with windows and removes the empty one too. Off: the desktop you're on stays." },
         { type: "toggle", key: P + "hot_corner:enabled", label: "Hot corner",
           desc: "Rest the pointer in a screen corner to open the overview, and again to close it, without touching the keyboard." },
         { type: "choice", key: P + "hot_corner:corner", label: "Corner", when: "hotCornerOn",

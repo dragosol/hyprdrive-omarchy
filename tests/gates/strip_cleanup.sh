@@ -23,7 +23,14 @@
 #      1 = block 0 with windows on 1 3, output 2 = block 1 with 11 12 15; the
 #      button on output 2's strip -> 11 12 13 there, output 1's 1 3 untouched
 #      (one row only); a reload then: zero changeworkspaceid (no fight), 11 12 13 kept
-# Control (--control): overview:strip_cleanup_button off -- 2, 3, 4, 6, B, C fail.
+#   D. on an empty desktop (overview:strip_cleanup_takes_current, owner
+#      2026-12-14: "clear empty desktops should work even if im on an empty
+#      desktop. should switch me to the nearest desktop"): windows on 1 2 4,
+#      3 shown (the only hole): the button is up; a click -> 1 2 3, shown 2
+#      (2 and 4 tie: the earlier). Windows on 1 2 5, 6 shown (past them, holes
+#      3 4): a click -> 1 2 3, shown 3 (5's window, the nearest).
+#   E. the setting off: on empty 3 between 1 2 4 there is no button.
+# Control (--control): overview:strip_cleanup_button off -- 2, 3, 4, 6, B, C, D fail.
 source "$(dirname "$0")/lib.sh"
 gate_begin scl
 rig_start
@@ -107,6 +114,49 @@ fs "$A" unset; wait_for 4 "[ \"\$(pop)\" = '1 2 3 4' ]"; sleep 0.3
 check "B: out of fullscreen: home on 1, the room given back: 1 2 3 4" "$(is "$(pop) $(win w1b .workspace.id)" '1 2 3 4 1')" "$(ids)"
 check "B: ... each window on its rank" "$(is "$(win w2 .workspace.id)$(win w5 .workspace.id)$(win w6 .workspace.id)" 234)" "$(geom)"
 rig_stop
+
+# D. on an empty desktop
+dclick() { # opens the overview, Super over the strip, onto the button, click
+    $R overview >/dev/null; sleep 1.2
+    set -- $(boxf plate); local px=${1:-0} py=${2:-0} pw=${3:-0} ph=${4:-0}; local cy=$(( py + ph / 2 )) x1=$(( px + pw / 2 ))
+    $R ptr move "$x1" "$cy" >/dev/null; $R down Super >/dev/null; sleep 0.6
+    DWANT=$(field want); DREM=$(field removable)
+    set -- $(boxf box); local tx=$(( ${1:-0} + ${3:-0} / 2 )) ty=$(( ${2:-0} + ${4:-0} / 2 ))
+    $R ptr path 15 "$x1" "$cy" "$tx" "$ty" >/dev/null; sleep 0.4
+    $R ptr click left >/dev/null; sleep 1.5; $R up Super >/dev/null
+}
+rig_start
+[ "$CONTROL" = 1 ] && cfg '{plugin={hyprdrive={strip_cleanup_button=false}}}'
+for n in 1 2 4; do go $n; kw "w$n" 900 600; done
+go 3; sleep 0.6
+dclick
+check "D: on empty 3 (the only hole): the button is up" "$(is "$DWANT $DREM" '1 1')" "want $DWANT removable $DREM"
+check "D: ... a click: populated 1 2 3, shown 2 (the earlier of 2 and 4)" "$(is "$(pop) $(shown)" '1 2 3 2')" "$(ids), shown $(shown)"
+check "D: ... w4 moved to 3" "$(is "$(win w4 .workspace.id)" 3)" "$(geom)"
+$R overview >/dev/null; sleep 0.8
+rig_stop
+rig_start
+[ "$CONTROL" = 1 ] && cfg '{plugin={hyprdrive={strip_cleanup_button=false}}}'
+for n in 1 2 5; do go $n; kw "w$n" 900 600; done
+go 6; sleep 0.6
+dclick
+check "D: on empty 6 past holes 3 4: a click -> 1 2 3, shown 3 (w5's)" "$(is "$(pop) $(shown) $(win w5 .workspace.id)" '1 2 3 3 3')" "$(ids), shown $(shown)"
+$R overview >/dev/null; sleep 0.8
+rig_stop
+
+# E. the setting off: the desktop you are on stays, so no button for it alone
+if [ "$CONTROL" != 1 ]; then
+    rig_start
+    cfg '{plugin={hyprdrive={strip_cleanup_takes_current=false}}}'
+    for n in 1 2 4; do go $n; kw "w$n" 900 600; done
+    go 3; sleep 0.6
+    $R overview >/dev/null; sleep 1.2
+    set -- $(boxf plate); CY=$(( ${2:-0} + ${4:-0} / 2 )); X1=$(( ${1:-0} + ${3:-0} / 2 ))
+    $R ptr move "$X1" "$CY" >/dev/null; $R down Super >/dev/null; sleep 0.6
+    check "E: setting off, on empty 3 between 1 2 4: no button" "$(is "$(field want)$(field removable)" 00)" "$(sc)"
+    $R up Super >/dev/null; $R overview >/dev/null; sleep 0.8
+    rig_stop
+fi
 
 # C. Omarchy's blocks: only the row of the strip the button is on
 RIG=$ROOT/tests/rig/headless
