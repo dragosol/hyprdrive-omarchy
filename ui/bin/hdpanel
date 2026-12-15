@@ -119,6 +119,12 @@ FULLSCREEN_DESKTOPS = [
     {"value": "free", "label": "The next free desktop"},
     {"value": "stay", "label": "Stay put"},
 ]
+QUICK_LOOK_APPS = [
+    {"value": "auto", "label": "Automatic"},
+    {"value": "sushi", "label": "Sushi"},
+    {"value": "folio", "label": "Folio"},
+]
+
 HOT_CORNERS = [
     {"value": "top-left", "label": "Top left"},
     {"value": "top-right", "label": "Top right"},
@@ -172,6 +178,9 @@ def _k(key, kind, group, default, **extra):
 KEY_META = [
     # General
     _k(PLUGIN + "general:file_manager", "str", "general", ""),  # options: file_manager_options(), per dump
+    _k(PLUGIN + "quick_look_app", "enum", "general", "auto", options=QUICK_LOOK_APPS),
+    _k(PLUGIN + "quick_look_keeps_pointer", "bool", "general", True),
+    _k(PLUGIN + "quick_look_from_item", "bool", "general", True),
     _k(PLUGIN + "general:fullscreen_desktop", "enum", "general", "next", options=FULLSCREEN_DESKTOPS),
     _k(PLUGIN + "general:open_tiled", "bool", "general", False),
     _k(PLUGIN + "general:scratchpad_bar_exit", "bool", "general", True),

@@ -111,6 +111,14 @@ void toggleSushi(const std::string& filePath);
 void closeSushi();
 void updateSushiIfActive(const std::string& filePath);
 bool isOverviewSushiWindow(const std::string& windowClass, uint32_t pid = 0);
+// The previewer behind those (core/QuickLook), handed in by the plugin.
+struct SQuickLookHost {
+    std::function<void(const std::string&, bool)> show; // path, toggle
+    std::function<void()>                         close;
+    std::function<bool()>                         active;
+    std::function<bool(const std::string&)>       isPreviewClass;
+};
+void setQuickLookHost(SQuickLookHost host);
 std::vector<SSearchItem> recentFiles();
 
 } // namespace SearchBackend

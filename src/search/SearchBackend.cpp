@@ -46,90 +46,37 @@ namespace fs = std::filesystem;
 namespace SearchBackend {
 
 // ============================================================================
-// Quick Look (GNOME Sushi) State Machine
-// Uses asynchronous sd-bus calls to org.gnome.NautilusPreviewer2 (ShowFile / Close).
-// Zero fork(), zero blocking waits, completely safe in multithreaded compositor.
+// Quick Look: Space on a file result. The previewer itself (Sushi, or
+// Omarchy's Folio) is core/QuickLook, which the plugin hands in at load; this
+// file stays free of compositor headers for its host test.
 // ============================================================================
-static bool        g_sushiActive = false;
-static std::string g_sushiPath;
+static SQuickLookHost g_quickLook;
 
-static sd_bus* getSushiBus() {
-    static sd_bus* s_bus = nullptr;
-    if (!s_bus) {
-        if (sd_bus_default_user(&s_bus) < 0)
-            s_bus = nullptr;
-    }
-    return s_bus;
+void setQuickLookHost(SQuickLookHost host) {
+    g_quickLook = std::move(host);
 }
 
 bool isSushiActive() {
-    return g_sushiActive;
+    return g_quickLook.active && g_quickLook.active();
 }
 
-bool isOverviewSushiWindow(const std::string& windowClass, uint32_t pid) {
-    if (!g_sushiActive)
-        return false;
-    return windowClass == "org.gnome.NautilusPreviewer";
+bool isOverviewSushiWindow(const std::string& windowClass, uint32_t) {
+    return isSushiActive() && g_quickLook.isPreviewClass && g_quickLook.isPreviewClass(windowClass);
 }
 
 void closeSushi() {
-    if (g_sushiActive) {
-        sd_bus* bus = getSushiBus();
-        if (bus) {
-            sd_bus_message* m = nullptr;
-            if (sd_bus_message_new_method_call(bus, &m, "org.gnome.NautilusPreviewer", "/org/gnome/NautilusPreviewer", "org.gnome.NautilusPreviewer2", "Close") >= 0) {
-                sd_bus_message_set_expect_reply(m, 0);
-                if (sd_bus_send(bus, m, nullptr) >= 0)
-                    sd_bus_flush(bus);
-                sd_bus_message_unref(m);
-            }
-        }
-    }
-    g_sushiActive = false;
-    g_sushiPath.clear();
+    if (g_quickLook.close)
+        g_quickLook.close();
 }
 
 void toggleSushi(const std::string& filePath) {
-    if (filePath.empty())
-        return;
-
-    if (g_sushiActive) {
-        const bool same = (g_sushiPath == filePath);
-        closeSushi();
-        if (same)
-            return; // Toggled off
-    }
-
-    GError* err = nullptr;
-    char*   uri = g_filename_to_uri(filePath.c_str(), nullptr, &err);
-    if (!uri) {
-        if (err)
-            g_error_free(err);
-        return;
-    }
-
-    sd_bus* bus = getSushiBus();
-    if (bus) {
-        sd_bus_message* m = nullptr;
-        if (sd_bus_message_new_method_call(bus, &m, "org.gnome.NautilusPreviewer", "/org/gnome/NautilusPreviewer", "org.gnome.NautilusPreviewer2", "ShowFile") >= 0) {
-            if (sd_bus_message_append(m, "ssbs", uri, "", 1, "") >= 0) {
-                sd_bus_message_set_expect_reply(m, 0);
-                if (sd_bus_send(bus, m, nullptr) >= 0)
-                    sd_bus_flush(bus);
-            }
-            sd_bus_message_unref(m);
-        }
-    }
-    g_free(uri);
-
-    g_sushiActive = true;
-    g_sushiPath   = filePath;
+    if (!filePath.empty() && g_quickLook.show)
+        g_quickLook.show(filePath, true);
 }
 
 void updateSushiIfActive(const std::string& filePath) {
-    if (g_sushiActive && !filePath.empty() && g_sushiPath != filePath) {
-        toggleSushi(filePath);
-    }
+    if (isSushiActive() && !filePath.empty() && g_quickLook.show)
+        g_quickLook.show(filePath, false);
 }
 
 // ============================================================================

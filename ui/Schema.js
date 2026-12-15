@@ -63,7 +63,13 @@ var sections = [
       ]},
       { title: "Apps", rows: [
         { type: "choice", dropdown: true, key: P + "general:file_manager", label: "File manager",
-          desc: "Where the dock's folders and stacks, Open in Files and Show in Files open. System default follows your desktop's default for folders." }
+          desc: "Where the dock's folders and stacks, Open in Files and Show in Files open. System default follows your desktop's default for folders." },
+        { type: "choice", key: P + "quick_look_app", label: "Space preview",
+          desc: "What Space opens on a file in a dock stack or the overview's search. Automatic uses GNOME Sushi when it is installed, otherwise Omarchy's Folio." },
+        { type: "toggle", key: P + "quick_look_keeps_pointer", label: "Preview keeps the pointer",
+          desc: "The preview never takes the focus or moves the pointer, so you can hover the next file and press Space again." },
+        { type: "toggle", key: P + "quick_look_from_item", label: "Preview grows from the file",
+          desc: "The preview grows out of the file you pressed Space on, and shrinks back into it when it closes." }
       ]},
       { title: "Tray", rows: [
         { type: "toggle", key: P + "general:tray_icon", label: "Show tray icon",
