@@ -137,6 +137,8 @@ var sections = [
     cards: [
       { title: "Visibility", rows: [
         { type: "toggle", key: P + "dock:enabled", label: "Show the dock" },
+        { type: "toggle", key: P + "dock:omarchy_dock", label: "Keep Omarchy\u2019s dock",
+          desc: "Off, Omarchy\u2019s own dock is turned off while Hyprdrive runs, and comes back when Hyprdrive is unloaded or removed. If you turned it off yourself, it stays off." },
         { type: "toggle", key: P + "dock:autohide", label: "Autohide", when: "dockOn",
           desc: "Stay out of sight until the pointer presses the bottom edge." },
         { type: "toggle", key: P + "dock:hide_over_fullscreen", label: "Hide dock over all fullscreen windows", when: "dockOn",
@@ -310,7 +312,9 @@ var sections = [
         { type: "toggle", key: P + "gestures:keep_swipe", label: "Lift fingers mid-swipe",
           desc: "A swipe keeps going while any finger that started it is still down." },
         { type: "toggle", key: P + "gestures:swipe_while_dragging", label: "Swipe while dragging",
-          desc: "Hold a drag with one finger and swipe with three or four others to switch desktops. A dragged window comes along." }
+          desc: "Hold a drag with one finger and swipe with three or four others to switch desktops. A dragged window comes along." },
+        { type: "toggle", key: P + "gestures:omarchy_gestures", label: "Keep Omarchy\u2019s gestures",
+          desc: "Off, Omarchy\u2019s own trackpad gestures (three fingers up for the AI console, down for the Omarchy menu, four fingers to move a window or go fullscreen) are turned off while Hyprdrive runs, so only the gestures in this section work. On, Omarchy\u2019s take any swipe Hyprdrive\u2019s map also uses." }
       ]},
       { title: "Trackpad map", rows: [ { type: "gestures", label: "Gestures" } ] }
     ]

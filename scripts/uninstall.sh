@@ -77,6 +77,15 @@ if s2 != s:
 PY
 fi
 
+# Omarchy's dock back, if it was Hyprdrive that turned it off (the panel's
+# helper knows from its marker; it writes no fragment).
+for hd in "$PANEL/ui/bin/hdpanel" "$(dirname "$0")/../ui/bin/hdpanel"; do
+    if [ -f "$hd" ]; then
+        python3 "$hd" omarchy-sync off >/dev/null 2>&1 || true
+        break
+    fi
+done
+
 if [ -d "$PANEL" ]; then
     if [ -d "$PANEL/.git" ]; then
         echo "settings panel installed from the marketplace: run  omarchy plugin remove dragos.hyprdrive"

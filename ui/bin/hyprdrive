@@ -833,6 +833,19 @@ def hyprland_replaced():
         return False
 
 
+def omarchy_sync(state):
+    # Omarchy's dock comes back once Hyprdrive is unloaded, if it was Hyprdrive
+    # that turned it off (hdpanel omarchy-sync); 00-plugin.lua says "on" again
+    # on the reload that follows a load.
+    panel = pathlib.Path(__file__).resolve().parent / "hdpanel"
+    if panel.is_file():
+        try:
+            subprocess.run([sys.executable, str(panel), "omarchy-sync", state], timeout=60,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
 def cmd_power(verb):
     if not shutil.which("hyprctl"):
         print("hyprctl not found: is this a Hyprland session?")
@@ -862,6 +875,7 @@ def cmd_power(verb):
             print("Unloading failed: %s" % out)
             return 1
         if verb == "unload":
+            omarchy_sync("off")
             print("Hyprdrive is unloaded. `hyprdrive load` brings it back.")
             return 0
     elif verb == "unload":

@@ -283,6 +283,14 @@ it hidden, `omarchy shell dragos.hyprdrive open` opens the settings.
 `SUPER+SPACE` stays the Omarchy menu. `SUPER+1..0` stay workspace focus. A Super
 *tap* (press and release, no other key) toggles the overview.
 
+**Omarchy's own dock and gestures** (Omarchy 4.6+): while Hyprdrive is loaded,
+Omarchy's touchpad gestures are turned off, so the swipes are Hyprdrive's
+alone (`gestures:omarchy_gestures`, off by default; read as Hyprland loads its
+config). Omarchy's dock is turned off too (`dock:omarchy_dock`, off by
+default), through `omarchy plugin disable omarchy.dock`. It comes back when
+Hyprdrive is unloaded (`hyprdrive disable`) or removed (`make uninstall`). A
+dock you turned off yourself stays off.
+
 ## Theming
 
 ![Change the Omarchy theme and Hyprdrive follows](https://hyprdrive.shastasia.com/readme/themes.gif)

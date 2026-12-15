@@ -313,6 +313,8 @@ static void registerConfigValuesFor() {
     // config, not upstream defaults. Real keys from day one so hyprsettings
     // (X36-X40) has something to bind to.
     addKey(makeShared<CBoolValue>(KEY("dock:enabled"), "hyprgnomedock: draw the dock", true));
+    addKey(makeShared<CBoolValue>(KEY("dock:omarchy_dock"),
+                                  "dock: keep Omarchy's own dock (omarchy.dock) while Hyprdrive runs; off, Hyprdrive turns it off and back on when it unloads", false));
     addKey(makeShared<CIntValue>(KEY("dock:icon_size"), "hyprgnomedock: max icon size (dash-max-icon-size)", 54,
                                  SIntValueOptions{.min = 8, .max = 512}));
     addKey(makeShared<CFloatValue>(KEY("dock:height_fraction"),
@@ -477,6 +479,8 @@ static void registerConfigValuesFor() {
                                   true));
     addKey(makeShared<CBoolValue>(KEY("gestures:swipe_while_dragging"),
                                   "with one finger holding a drag (button down), 3/4 other fingers swipe as a normal gesture instead of flinging the drag", true));
+    addKey(makeShared<CBoolValue>(KEY("gestures:omarchy_gestures"),
+                                  "gestures: keep Omarchy's own touchpad gestures while Hyprdrive runs; off, they are unset before Hyprdrive's (read at parse)", false));
     addKey(makeShared<CBoolValue>(KEY("dock:workspace_agnostic_urgent"),
                                   "hyprgnomedock: an urgent window stays listed even when isolate_workspaces hides its workspace "
                                   "(D2D workspace-agnostic-urgent-windows)",

@@ -75,3 +75,78 @@ pcall(function()
     hl.on("hyprland.start", hd_blocks)
     hl.on("config.reloaded", hd_blocks)
 end)
+
+-- OMARCHY'S OWN GESTURES AND DOCK (Omarchy 4.6+). Omarchy registers its
+-- touchpad gestures (default/hypr/gestures.lua) before these fragments run,
+-- and Hyprland keeps the first gesture on a set of fingers and a direction,
+-- so its 3-finger swipes (qconsole up, the menu down, desktops sideways) won
+-- over Hyprdrive's. While Hyprdrive is loaded every one of them is unset
+-- here, before 30-keybinds.lua and 35-gestures.lua register Hyprdrive's;
+-- the list is read from Omarchy's file, so gestures a later Omarchy adds go
+-- too. plugin:hyprdrive:gestures:omarchy_gestures = true keeps them. That key
+-- is read from the panel's store: 40-panel.lua, which sets it, runs after
+-- the gestures are registered.
+local function hd_panel_bool(key, default)
+    local state = (os.getenv("XDG_STATE_HOME") or (home .. "/.local/state")) .. "/hyprdrive/panel.json"
+    local f = io.open(state, "r")
+    if not f then
+        return default
+    end
+    local text = f:read("*a") or ""
+    f:close()
+    local v = text:match('"' .. key:gsub("%p", "%%%0") .. '"%s*:%s*(%a+)')
+    if v == "true" then
+        return true
+    elseif v == "false" then
+        return false
+    end
+    return default
+end
+
+if hyprdrive_loaded() and _G.omarchy_default_gestures ~= false
+    and not hd_panel_bool("plugin:hyprdrive:gestures:omarchy_gestures", false) then
+    local f = io.open((os.getenv("OMARCHY_PATH") or "/usr/share/omarchy") .. "/default/hypr/gestures.lua", "r")
+    if f then
+        local text = f:read("*a") or ""
+        f:close()
+        for line in text:gmatch("[^\n]+") do
+            if not line:match("^%s*%-%-") then
+                local fingers, direction = line:match('hl%.gesture%(%s*{%s*fingers%s*=%s*(%d+)%s*,%s*direction%s*=%s*"(%a+)"')
+                if fingers then
+                    pcall(function()
+                        hl.gesture({ fingers = tonumber(fingers), direction = direction, action = "unset" })
+                    end)
+                end
+            end
+        end
+    end
+end
+
+-- Omarchy's dock (the shell plugin omarchy.dock) is off while Hyprdrive is
+-- loaded and back once it is not, unless plugin:hyprdrive:dock:omarchy_dock
+-- keeps it; a dock you turned off yourself stays off. The panel's helper does
+-- it through Omarchy's own command, in the background, as Hyprland starts and
+-- after every reload.
+local function hd_omarchy_sync()
+    local panel
+    for _, path in ipairs({
+        (os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")) .. "/omarchy/plugins/dragos.hyprdrive/ui/bin/hdpanel",
+        home .. "/Projects/hyprdrive-omarchy/ui/bin/hdpanel",
+    }) do
+        if file_exists(path) then
+            panel = path
+            break
+        end
+    end
+    if not panel then
+        return
+    end
+    local cmd = "'" .. panel:gsub("'", "'\\''") .. "' omarchy-sync " .. (hyprdrive_loaded() and "on" or "off")
+    pcall(function()
+        hl.dispatch(hl.dsp.exec_cmd(cmd))
+    end)
+end
+pcall(function()
+    hl.on("hyprland.start", hd_omarchy_sync)
+    hl.on("config.reloaded", hd_omarchy_sync)
+end)

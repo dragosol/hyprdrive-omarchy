@@ -15,6 +15,7 @@ import pathlib
 import re
 import shlex
 import stat
+import shutil
 import subprocess
 import sys
 import time
@@ -232,6 +233,7 @@ KEY_META = [
     # Dock
     _k(PLUGIN + "dock:enabled", "bool", "dock", True),
     _k(PLUGIN + "dock:autohide", "bool", "dock", True),
+    _k(PLUGIN + "dock:omarchy_dock", "bool", "dock", False),
     _k(PLUGIN + "dock:hide_over_fullscreen", "bool", "dock", False),
     _k(PLUGIN + "dock:hide_over_games", "bool", "dock", True),
     _k(PLUGIN + "dock:windows_make_room", "bool", "dock", True),
@@ -255,6 +257,10 @@ KEY_META = [
     # Gestures (the map itself is DEFAULT_GESTURES, below)
     _k(PLUGIN + "gestures:keep_swipe", "bool", "gestures", True),
     _k(PLUGIN + "gestures:swipe_while_dragging", "bool", "gestures", True),
+    # Omarchy's own trackpad gestures (default/hypr/gestures.lua), which take
+    # the same swipes as Hyprdrive's. Read at parse by 00-plugin.lua, hence
+    # the reload.
+    _k(PLUGIN + "gestures:omarchy_gestures", "bool", "gestures", False, reload=True),
     _k(PLUGIN + "dock:icon_size", "int", "dock", 54, min=24, max=96),
     _k(PLUGIN + "dock:corner_radius", "int", "dock", 24, min=0, max=40),
     _k(PLUGIN + "dock:hover_tilt", "bool", "dock", True),
@@ -1447,6 +1453,62 @@ def mosaic_after_write(store, before):
         eval_lua("hl.config({ general = { layout = %s } })" % lua_lit(prev))
 
 
+# ------------------------------------------------------------ Omarchy's dock
+#
+# Omarchy 4.6 ships a dock of its own (the shell plugin omarchy.dock). While
+# Hyprdrive is loaded it stays off, unless dock:omarchy_dock says keep it:
+# Hyprdrive switches it off through Omarchy's own command and leaves a marker,
+# and switches it back on (only if the marker says it was Hyprdrive that
+# turned it off) when Hyprdrive unloads or the setting asks for it. A dock the
+# user turned off themselves stays off. 00-plugin.lua runs this as Hyprland
+# starts and after every reload, `hyprdrive disable` and uninstall.sh with off.
+OMARCHY_DOCK_ID = "omarchy.dock"
+OMARCHY_DOCK_MARK = STATE / "omarchy-dock-off"
+
+
+def omarchy_dock_disabled():
+    shell = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")) / "omarchy" / "shell.json"
+    try:
+        return OMARCHY_DOCK_ID in (json.loads(shell.read_text()).get("disabledPlugins") or [])
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def omarchy_plugin(verb):
+    # The shell answers once it is up: at login this can run before it is, so
+    # it tries for a while rather than once.
+    for _ in range(30):
+        try:
+            r = subprocess.run(["omarchy-plugin-" + verb, OMARCHY_DOCK_ID], capture_output=True, text=True, timeout=10)
+            if r.returncode == 0:
+                return True
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(1)
+    return False
+
+
+def omarchy_dock_sync(store, loaded):
+    if not shutil.which("omarchy-plugin-disable"):
+        return 0
+    keep = bool(store.get("keys", {}).get(PLUGIN + "dock:omarchy_dock", False))
+    off = omarchy_dock_disabled()
+    if loaded and not keep:
+        if off is False and omarchy_plugin("disable"):
+            STATE.mkdir(parents=True, exist_ok=True)
+            OMARCHY_DOCK_MARK.touch()
+    elif OMARCHY_DOCK_MARK.exists():
+        if off is False or omarchy_plugin("enable"):
+            OMARCHY_DOCK_MARK.unlink(missing_ok=True)
+    return 0
+
+
+def cmd_omarchy_sync(args):
+    if args not in (["on"], ["off"]):
+        raise SystemExit("hdpanel: omarchy-sync on|off (whether Hyprdrive is loaded)")
+    return omarchy_dock_sync(load_store(), loaded=args[0] == "on")
+
+
 def commit_store(store, before, binds_before=None, reload=False):
     """Save the store and 40-panel.lua, with Mosaic's side effects around it,
     and a reload when a bind changed (binds are parse-time) or `reload` (a
@@ -1461,6 +1523,8 @@ def commit_store(store, before, binds_before=None, reload=False):
     keybinds_after_write(store, binds_before, reloaded=reloaded)
     if reload and not reloaded and keybinds_state(store) == binds_before:
         hyprctl("reload")
+    if shutil.which("omarchy-plugin-disable"):
+        omarchy_dock_sync(store, loaded=True)
 
 
 def lua_direction(direction):
@@ -2455,12 +2519,14 @@ def migrate_gesture_fallbacks():
 
 def main(argv):
     if len(argv) < 2 or argv[1] in ("-h", "--help", "help"):
-        print("hdpanel dump|set|preview|reset GROUP|bind-set ID on|off|default|CHORD [--replace]|bind-check CHORD [ID]|capture on|off|gestures-set|profile-save|profile-apply|profile-mode|refresh|shell-stale|search-prefs unpin QUERY ID|unhide ID|forget")
+        print("hdpanel dump|set|preview|reset GROUP|bind-set ID on|off|default|CHORD [--replace]|bind-check CHORD [ID]|capture on|off|gestures-set|profile-save|profile-apply|profile-mode|refresh|shell-stale|search-prefs unpin QUERY ID|unhide ID|forget|omarchy-sync on|off")
         return 0
     cmd = argv[1]
     args = argv[2:]
     if cmd == "shell-stale":  # make install's question; nothing of the store's
         return cmd_shell_stale(args)
+    if cmd == "omarchy-sync":  # uninstall.sh runs it too: it writes no fragment
+        return cmd_omarchy_sync(args)
     migrate_gestures()
     migrate_gesture_fallbacks()
     fn = {
@@ -2478,6 +2544,7 @@ def main(argv):
         "capture": cmd_capture,
         "refresh": cmd_refresh,
         "search-prefs": cmd_search_prefs,
+        "omarchy-sync": cmd_omarchy_sync,
     }.get(cmd)
     if not fn:
         raise SystemExit("hdpanel: unknown command %s" % cmd)
