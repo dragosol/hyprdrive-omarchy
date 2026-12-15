@@ -368,8 +368,6 @@ namespace StacksDetail {
         extern std::vector<std::string> fanNames(const SPopup& p, size_t rows);
         extern bool chooseGrid(const SPopup& p, PHLMONITOR monitor);
         extern void applyListing(SPopup& p, StackReader::SListing&& L, PHLMONITOR monitor);
-        extern CHyprSignalListener g_sushiOpen;
-        extern CHyprSignalListener g_sushiResize;
         extern bool g_placingSushi;
 }
 

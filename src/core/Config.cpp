@@ -690,6 +690,14 @@ static void registerConfigValuesFor() {
                                   "the Clean Up Empty Desktops button also works while you are on an empty desktop: it moves you to the nearest desktop with windows "
                                   "(the earlier one on a tie) and cleans that one up with the rest. Off: the desktop you are on stays",
                                   true));
+    // QUICK LOOK (QuickLook.hpp; user, 2026-12-15): Space's file preview.
+    addKey(makeShared<CStringValue>(KEY("quick_look_app"),
+                                    "the previewer Space opens on a file (dock stacks, overview search): auto (GNOME Sushi if installed, else Omarchy's Folio), sushi or folio",
+                                    Hyprlang::STRING{"auto"}));
+    addKey(makeShared<CBoolValue>(KEY("quick_look_keeps_pointer"),
+                                  "the preview never takes the focus or moves the pointer, so you can hover the next item and press Space again", true));
+    addKey(makeShared<CBoolValue>(KEY("quick_look_from_item"),
+                                  "the preview grows out of the item you pressed Space on, and shrinks back into it when it closes", true));
     addKey(makeShared<CBoolValue>(KEY("tap_super"), "tapping SUPER alone toggles the overview", true));
     addKey(makeShared<CIntValue>(KEY("tap_super_timeout_ms"), "longest press-to-release still counted as a SUPER tap (0 = no limit)",
                                  250, SIntValueOptions{.min = 0}));

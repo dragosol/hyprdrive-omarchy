@@ -124,11 +124,8 @@ namespace StacksDetail {
     // those rules) it is moved beside the fan or pane, on the side with more
     // room. No deferred callback: one still queued at unload would call into
     // unloaded code. If the move is ignored Sushi stays centred -- acceptable.
-    CHyprSignalListener g_sushiOpen;
-
-    // Sushi picks its own size per file (and changes it when Space moves to the
-    // next item), so its placement is redone on every resize of its window.
-    CHyprSignalListener g_sushiResize;
+    // (QuickLook owns the listeners: it calls placeSushi on map and on every
+    // resize -- Sushi picks its own size per file.)
     bool                g_placingSushi = false;
 
     // Every setter: re-read, change one field, write, and re-show an open popup
@@ -313,8 +310,6 @@ namespace Hyprdrive::Stacks {
             wl_event_source_remove(g_partialTimer);
             g_partialTimer = nullptr;
         }
-        g_sushiOpen.reset();
-        g_sushiResize.reset();
         g_popup.reset();
         g_itemDrag.reset();
     }

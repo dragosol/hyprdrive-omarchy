@@ -3,6 +3,7 @@
 // DockStacks.cpp; the state is still there (StackParts.hpp).
 #include "StackParts.hpp"
 #include "Ime.hpp"
+#include "QuickLook.hpp"
 
 using namespace StacksDetail;
 
@@ -75,59 +76,10 @@ namespace StacksDetail {
     }
 
     // ---------------------------------------------------------- the preview --
-    // V11 SPEC V5. GNOME-SUSHI, over the interface Nautilus itself calls.
-    // MEASURED in the guest rather than guessed --
-    //
-    //   busctl --user introspect org.gnome.NautilusPreviewer \
-    //                            /org/gnome/NautilusPreviewer
-    //   org.gnome.NautilusPreviewer2.ShowFile(s uri, s windowHandle,
-    //                                         b closeIfAlreadyShown,
-    //                                         s activationToken)
-    //   org.gnome.NautilusPreviewer2.Close()
-    //
-    // -- and note the 2: the bus NAME and the OBJECT are NautilusPreviewer,
-    // the INTERFACE is NautilusPreviewer2. Guessing the obvious one is a
-    // silent UnknownMethod on a call that asks for no answer.
-    //
-    // closeIfAlreadyShown = TRUE IS THE WHOLE TOGGLE, and it is sushi's own
-    // semantics rather than an invention here: measured in the guest, the same
-    // uri while the previewer is up CLOSES it, the same uri again brings it
-    // back, and a DIFFERENT uri swaps the preview without closing anything.
-    // That is exactly what V5 asks SPACE to do -- "space again, or hover
-    // elsewhere + space" -- so this end keeps no state at all. There is
-    // nothing to get out of step with a window the plugin does not own.
-    //
-    // windowHandle is left EMPTY. It is an xdg-foreign exported handle, which
-    // Nautilus can produce because it has a surface to export and this dock
-    // has none (DockStacks.hpp records why). Sushi treats an empty handle as
-    // "no parent", which under Hyprland means an ordinary floating toplevel
-    // -- and that is the window config/hyprdrive/25-rules.lua dresses.
-    void showPreview(const char* uri) {
-        sd_bus* bus = LauncherEntry::sessionBus();
-        if (!bus)
-            return;
-
-        sd_bus_message* m = nullptr;
-        if (sd_bus_message_new_method_call(bus, &m, "org.gnome.NautilusPreviewer", "/org/gnome/NautilusPreviewer", "org.gnome.NautilusPreviewer2", "ShowFile") < 0)
-            return;
-
-        // NO REPLY EXPECTED, which is what keeps a dbus round trip off the
-        // compositor's frame. Sushi is D-BUS ACTIVATED: the first preview of a
-        // session costs the bus daemon a fork and an exec, and a call that
-        // waited for its answer would wait for all of it. Queued instead --
-        // the daemon reads the message, starts the service and delivers it,
-        // and this returns in the time it takes to write ~200 bytes to a unix
-        // socket. The flush is the other half of that promise: this
-        // connection's event source watches READABLE only (LauncherEntry.cpp),
-        // so a message left in the write queue would have nothing to push it
-        // out. Empty queue -- the normal case -- and it returns immediately.
-        if (sd_bus_message_append(m, "ssbs", uri, "", 1, "") >= 0) {
-            sd_bus_message_set_expect_reply(m, 0);
-            if (sd_bus_send(bus, m, nullptr) >= 0)
-                sd_bus_flush(bus);
-        }
-        sd_bus_message_unref(m);
-    }
+    // Space previews through QuickLook (core/QuickLook.hpp): Sushi, or
+    // Omarchy's Folio where Sushi is not installed, either one floating
+    // beside the fan without taking the focus or the pointer, grown out of the
+    // item it shows and shrunk back into it.
 
     PHLMONITOR popupMonitorPtr() {
         if (!g_popup)
@@ -136,6 +88,19 @@ namespace StacksDetail {
             if (M && M->m_id == g_popup->monitor)
                 return M;
         return nullptr;
+    }
+
+    // Row `vis`'s box as last drawn, global logical px: where its preview
+    // grows out of and goes back into.
+    std::optional<CBox> previewItemBox(int vis) {
+        const auto MON = popupMonitorPtr();
+        if (!g_popup || !MON || vis < 0)
+            return std::nullopt;
+        const float S = std::max(MON->m_scale, 0.01F);
+        for (const auto& R : g_popup->rows)
+            if (!R.action && R.vis == vis && R.box.w > 0 && R.box.h > 0)
+                return CBox{MON->m_position.x + R.box.x / S, MON->m_position.y + R.box.y / S, R.box.w / S, R.box.h / S};
+        return std::nullopt;
     }
 
     // The search: which entries the query keeps, in display order -- the
@@ -239,31 +204,19 @@ namespace StacksDetail {
     }
 
     void armSushiPlacement() {
-        if (g_sushiOpen)
-            return;
-        g_sushiOpen = Event::bus()->m_events.window.openLate.listen([](PHLWINDOW w) {
-            if (!w || w->metadata().appID() != "org.gnome.NautilusPreviewer")
-                return;
-            placeSushi(w);
-            g_sushiResize = w->m_events.resize.listen([weak = PHLWINDOWREF{w}]() {
-                if (const auto W = weak.lock())
-                    placeSushi(W);
-            });
+        QuickLook::setPlacer([](const PHLWINDOW& w) { placeSushi(w); });
+        QuickLook::setOnClosed([] {
+            // Closed from its own side: the item stops being drawn as previewed.
+            if (g_popup && g_popup->previewing >= 0) {
+                g_popup->previewing = -1;
+                damagePopupMonitor();
+            }
         });
     }
 
-    // Close the previewer over the same bus ShowFile used (no reply awaited).
+    // Close the preview, back into the item it came out of.
     void showPreviewClose() {
-        sd_bus* bus = LauncherEntry::sessionBus();
-        if (!bus)
-            return;
-        sd_bus_message* m = nullptr;
-        if (sd_bus_message_new_method_call(bus, &m, "org.gnome.NautilusPreviewer", "/org/gnome/NautilusPreviewer", "org.gnome.NautilusPreviewer2", "Close") < 0)
-            return;
-        sd_bus_message_set_expect_reply(m, 0);
-        if (sd_bus_send(bus, m, nullptr) >= 0)
-            sd_bus_flush(bus);
-        sd_bus_message_unref(m);
+        QuickLook::close(g_popup ? previewItemBox(g_popup->previewing) : std::nullopt);
     }
 
 }
@@ -579,16 +532,7 @@ namespace Hyprdrive::Stacks {
 
     // Spec: "No Sushi installed: Space does nothing" (and the pane says so).
     bool sushiAvailable() {
-        static const bool AVAILABLE = [] {
-            std::vector<std::string> dirs = {std::string(g_get_user_data_dir())};
-            for (const char* const* D = g_get_system_data_dirs(); D && *D; ++D)
-                dirs.emplace_back(*D);
-            for (const auto& D : dirs)
-                if (g_file_test((D + "/dbus-1/services/org.gnome.NautilusPreviewer.service").c_str(), G_FILE_TEST_EXISTS))
-                    return true;
-            return false;
-        }();
-        return AVAILABLE;
+        return QuickLook::available();
     }
 
     bool previewHovered() {
@@ -598,8 +542,8 @@ namespace Hyprdrive::Stacks {
         if (I < 0)
             return false;
 
-        // A path that will not become a uri is one sushi cannot open, so NOTHING
-        // is claimed and SPACE goes where it was going.
+        // A path that will not become a uri is one the previewer cannot open,
+        // so NOTHING is claimed and SPACE goes where it was going.
         const auto& PATH = g_popup->entries[g_popup->visible[sc<size_t>(I)]].path;
         GError*     err  = nullptr;
         char*       uri  = g_filename_to_uri(PATH.c_str(), nullptr, &err);
@@ -608,9 +552,11 @@ namespace Hyprdrive::Stacks {
                 g_error_free(err);
             return false;
         }
-        showPreview(uri); // sushi's own toggle: the same uri again closes it
         g_free(uri);
-        g_popup->previewing = g_popup->previewing == I ? -1 : I;
+        // The same item again closes it (into its own item); another swaps it.
+        const auto FROM = previewItemBox(QuickLook::shownPath() == PATH ? g_popup->previewing : I);
+        QuickLook::show(PATH, true, FROM);
+        g_popup->previewing = QuickLook::shownPath() == PATH ? I : -1;
         damagePopupMonitor();
         return true;
     }

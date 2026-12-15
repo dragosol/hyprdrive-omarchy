@@ -1,5 +1,6 @@
 #include "PluginParts.hpp"
 #include "Ime.hpp"
+#include "QuickLook.hpp"
 #include "FunctionHooks.hpp"
 #include "WindowPlacement.hpp"
 #include "Workers.hpp"
@@ -726,6 +727,15 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     // enabled it: a desktop whose saved layout is mosaic must find it at login.
     Hyprdrive::Mosaic::registerLayout(HYPRDRIVE_HANDLE);
     Hyprdrive::Intent::init();
+    // Space's file preview (QuickLook.hpp): Sushi or Folio, for the stack fan
+    // and the overview's file results alike.
+    Hyprdrive::QuickLook::init();
+    SearchBackend::setQuickLookHost({
+        .show           = [](const std::string& path, bool toggle) { Hyprdrive::QuickLook::show(path, toggle); },
+        .close          = [] { Hyprdrive::QuickLook::close(); },
+        .active         = [] { return Hyprdrive::QuickLook::active(); },
+        .isPreviewClass = [](const std::string& cls) { return Hyprdrive::QuickLook::isPreviewClass(cls); },
+    });
     Hyprdrive::GameApps::init();
     // Which app each window is (IdentityLive.hpp): its worker builds the
     // Steam and Lutris indexes and resolves every window off this thread.
@@ -889,6 +899,8 @@ APICALL EXPORT void PLUGIN_EXIT() {
     // a job lands, and a job landing after the close would write to a reused fd
     // (review 2026-09-24).
     Hyprdrive::Stacks::shutdown();
+    SearchBackend::setQuickLookHost({});
+    Hyprdrive::QuickLook::shutdown();
     Hyprdrive::StackReader::shutdown();
     Hyprdrive::Thumbs::shutdown(); // before the wake fd closes: its worker writes to it
     if (g_fileWakeSource) {

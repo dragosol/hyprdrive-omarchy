@@ -156,8 +156,11 @@ your Omarchy theme instead of shipping one of its own.
   window row has its own Maximize and Fullscreen buttons.
 - Stacks, macOS style: a pinned folder shows its 4 newest files as a pile;
   click it and they fan out, or it opens as a searchable pane when the fan
-  would not fit. Space previews the hovered item (GNOME Sushi), arrows and
-  Enter work, and the right-click menu has recent items, sort, Display as
+  would not fit. Space previews the hovered item (GNOME Sushi, or Omarchy's
+  Folio where Sushi is not installed: `quick_look_app`); the preview grows out
+  of the item and back into it and never takes the focus or the pointer, so
+  hover the next one and press Space again (`quick_look_from_item`,
+  `quick_look_keeps_pointer`, both on). Arrows and Enter work, and the right-click menu has recent items, sort, Display as
   Stack/Folder, View as Grid, Rename in Dock, Trash actions and Remove from
   Dock. Downloads is pinned on first run; drag stacks to reorder them. Drop
   files from any file manager onto a stack to move them in (copied across
@@ -326,7 +329,7 @@ with the `hyprland` package), so it is built locally rather than downloaded.
 
 **Needs:** Omarchy on Hyprland 0.56 or 0.57, and the build tools (`base-devel`, `pkgconf`;
 everything else it links against ships with Omarchy). Optional: `ffmpeg` for the
-search easter egg, GNOME Sushi for Space-to-preview in dock stacks.
+search easter egg, GNOME Sushi (or Omarchy's Folio) for Space-to-preview.
 
 ### From the Omarchy plugin marketplace
 

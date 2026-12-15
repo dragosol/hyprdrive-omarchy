@@ -3,6 +3,7 @@
 #include "IdentityDebug.hpp"
 #include "SearchPrefs.hpp"
 #include "Ime.hpp"
+#include "QuickLook.hpp"
 using namespace PluginDetail;
 
 namespace PluginDetail {
@@ -45,6 +46,28 @@ SDispatchResult onDebugDispatcher(std::string arg) {
         if (!Hyprdrive::Dock::debugActivate(Desktop::focusState()->monitor(), CLASS))
             return {.success = false, .error = std::format("hyprdrive:debug activate: no dock item for class {}", CLASS)};
         return {};
+    }
+    // `quicklook show|toggle <path> [x y w h]` / `quicklook close [x y w h]` /
+    // `quicklook state`: Space's preview (QuickLook.hpp) as the stack fan
+    // drives it, the box being the item's (global logical px), for the
+    // nested rig whose dock no real pointer can reach.
+    if (TOPIC == "quicklook") {
+        const std::string  VERB = data.size() > 1 ? std::string{data[1]} : std::string{};
+        auto               box  = [&](size_t at) -> std::optional<CBox> {
+            if (data.size() < at + 4)
+                return std::nullopt;
+            try {
+                return CBox{std::stod(std::string{data[at]}), std::stod(std::string{data[at + 1]}), std::stod(std::string{data[at + 2]}), std::stod(std::string{data[at + 3]})};
+            } catch (...) { return std::nullopt; }
+        };
+        if (VERB == "show" || VERB == "toggle")
+            Hyprdrive::QuickLook::show(data.size() > 2 ? std::string{data[2]} : std::string{}, VERB == "toggle", box(3));
+        else if (VERB == "close")
+            Hyprdrive::QuickLook::close(box(2));
+        const auto APP = Hyprdrive::QuickLook::app();
+        return {.success = false,
+                .error   = std::format("quicklook app={} shown={}", APP == Hyprdrive::QuickLook::EApp::Sushi ? "sushi" : APP == Hyprdrive::QuickLook::EApp::Folio ? "folio" : "none",
+                                     Hyprdrive::QuickLook::shownPath())};
     }
     // `movehere <class>`: the dock menu's "Move to this workspace" on that
     // app's window, to the focused monitor's desktop.
