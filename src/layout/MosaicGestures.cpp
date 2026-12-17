@@ -275,6 +275,14 @@ namespace Hyprdrive::Mosaic {
         if (g_super == ESuper::ZOOMED || liveZoomed())
             superEnd(true);
     }
+    void endZoom() {
+        onOverviewOpen();
+    }
+    bool zoomedOn(const PHLMONITOR& monitor) {
+        const auto* A  = liveZoomed();
+        const auto  WS = A ? A->workspace() : nullptr;
+        return WS && monitor && WS->m_monitor.lock() == monitor && (A->zoomed() || A->zoomPending());
+    }
 
 
     // ---- THE THREE-FINGER ZOOM (CCanvasZoomGesture, OverviewGesture.cpp)
@@ -470,6 +478,13 @@ namespace Hyprdrive::Mosaic {
         const bool ZOOMBUTTON = e.button == BTN_LEFT || e.button == BTN_RIGHT;
         if (g_super == ESuper::ZOOMED && !g_zoomPressing && !g_swallowRelease && pickerOpen())
             return false; // a screenshot's region picker: its click
+        // THE DOCK WORKS ZOOMED OUT (owner, 2026-12-17: "i need full access to
+        // dock actions and unhide/etc while zoomed out"; "i can't drag windows
+        // out of dock previews while zoomed out (needs to work everywhere)").
+        // A press on the dock -- the pill, a preview, a menu, a fan -- is the
+        // dock's, as on the desktop, and the zoom stays; its release with it.
+        if (blocked && g_super == ESuper::ZOOMED && !g_zoomPressing && (PRESSED || !g_swallowRelease))
+            return false;
         if (ZOOMBUTTON && PRESSED && g_super == ESuper::ZOOMED && !g_zoomPressing)
             if (auto* A = liveZoomed(); A && A->zoomPress(g_pInputManager->getMouseCoordsInternal(), e.button == BTN_RIGHT)) {
                 g_zoomPressing = true;
@@ -1106,7 +1121,9 @@ namespace Hyprdrive::Mosaic {
 
     bool zoomOwnsPointer() {
         const auto* A = liveZoomed();
-        return A && A->zoomed() && !pickerOpen();
+        // A window Hyprland is dragging (one pulled out of a dock preview, a
+        // zoomed drag handed off) needs every motion: the zoom lets it have them.
+        return A && A->zoomed() && !pickerOpen() && !(g_layoutManager && g_layoutManager->dragController()->target());
     }
 
     namespace MosaicDetail {

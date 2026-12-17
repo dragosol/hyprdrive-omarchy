@@ -3,6 +3,20 @@
 #include "DockParts.hpp"
 #include "MotionSites.hpp"
 #include "MotionClock.hpp"
+#include "Mosaic.hpp"
+
+namespace Hyprdrive {
+    void cancelSuperTap(); // main.cpp
+}
+
+// THE DOCK SHOWS ZOOMED OUT (owner, 2026-12-17: "add a toggle for infinite
+// canvas zoomed out to show dock too", "keep that toggle on"): while a canvas
+// on this monitor is zoomed out -- Super held, a click, the fingers -- the dock
+// is out, as the hotkey overlay holds it. dock:show_while_zoomed, on.
+static bool zoomHoldsDock(const PHLMONITOR& monitor) {
+    static auto& ON = Hyprdrive::Config::valueRef<Hyprlang::INT>("plugin:hyprdrive:dock:show_while_zoomed");
+    return *ON && Hyprdrive::Mosaic::zoomedOn(monitor);
+}
 
 namespace Hyprdrive::Dock {
 using namespace DockDetail;
@@ -360,6 +374,25 @@ const SLayout& baseLayout(PHLMONITOR monitor) {
     return SLOT.layout;
 }
 
+static std::unordered_map<MONITORID, bool> g_superReveal; // updateAutohide, per monitor
+static bool superRevealsOverFullscreen(const PHLMONITOR& monitor, bool shown) {
+    static auto& ON = ::Hyprdrive::Config::valueRef<Hyprlang::INT>("plugin:hyprdrive:dock:super_reveals_over_fullscreen");
+    if (!*ON || !g_pInputManager || !(g_pInputManager->getModsFromAllKBs() & HL_MODIFIER_META))
+        return false;
+    if (shown)
+        return true; // out already: held up by Super, then by the usual rules (on it, its menu, its previews)
+    const auto BOX   = monitor->logicalBox();
+    const auto POINT = g_pInputManager->getMouseCoordsInternal();
+    return BOX.containsPoint(POINT) && POINT.y >= BOX.y + BOX.h - REVEAL_BAND;
+}
+
+bool superRevealingNow(PHLMONITOR monitor) {
+    if (!monitor)
+        return false;
+    const auto IT = g_superReveal.find(monitor->m_id);
+    return IT != g_superReveal.end() && IT->second;
+}
+
 void updateAutohide(PHLMONITOR monitor, const STally& tally) {
     if (!monitor)
         return;
@@ -391,10 +424,29 @@ void updateAutohide(PHLMONITOR monitor, const STally& tally) {
     // the hide delay (that delay is for a pointer leaving). Never the
     // overview's dock: with autohide on it returned above, and with autohide
     // off it would otherwise be pulled from the overview over that desktop.
-    const bool AWAY = !scrollOverviewForMonitor(monitor) && fullscreenKeepsDockAway(monitor);
+    bool AWAY = !scrollOverviewForMonitor(monitor) && fullscreenKeepsDockAway(monitor);
+    const bool OVERFS = AWAY || !monitor->m_solitaryClient.expired();
+    const bool SUPERREV = OVERFS && !scrollOverviewForMonitor(monitor) && superRevealsOverFullscreen(monitor, R.shown);
+    g_superReveal[monitor->m_id] = SUPERREV;
+    // SUPER REVEALS IT OVER FULLSCREEN (owner, 2026-12-17: "while I hold super
+    // key even in fullscreen apps allow me to unhide the dock if moving my
+    // cursor to bottom", "not unhide but reveal temporarily"). Super held, the
+    // pointer pushed to the bottom edge: the dock comes out over the fullscreen
+    // window as it would on a desktop, and stays while Super is held and the
+    // pointer is on it, its previews or its menu; Super let go, it slides away
+    // at once (AWAY again). Not under a game's pointer lock (below). The tap is
+    // spent: letting go of Super does not open the overview.
+    // dock:super_reveals_over_fullscreen, on.
+    // Over a fullscreen window on the solitary path the dock is neither drawn
+    // nor touchable (notDrawnOn): while Super reveals it, main.cpp's render.pre
+    // takes the monitor off that path for the frame (superRevealing).
+    if (SUPERREV) {
+        AWAY = false;
+        ::Hyprdrive::cancelSuperTap();
+    }
 
     if (!autohideOn()) {
-        const bool PINNED = !AWAY || overlayHoldsDock() || Flight::anyOn(monitor);
+        const bool PINNED = !AWAY || overlayHoldsDock() || Flight::anyOn(monitor) || zoomHoldsDock(monitor);
         if (R.shown != PINNED) {
             R.from      = hiddenFraction(monitor);
             R.shown     = PINNED;
@@ -522,7 +574,7 @@ void updateAutohide(PHLMONITOR monitor, const STally& tally) {
         want      = false;
         immediate = true;
     }
-    want = want || overlayHoldsDock() || Flight::anyOn(monitor);
+    want = want || overlayHoldsDock() || Flight::anyOn(monitor) || zoomHoldsDock(monitor);
 
     if (want == R.shown) {
         R.pending = false;
@@ -597,4 +649,10 @@ SLayout layout(PHLMONITOR monitor) {
 
     return out;
 }
+}
+
+namespace Hyprdrive::Dock {
+    bool superRevealing(PHLMONITOR monitor) {
+        return DockDetail::superRevealingNow(monitor);
+    }
 }

@@ -380,6 +380,10 @@ static void routeRawKey(IKeyboard::SKeyEvent event, Event::SCallbackInfo& info) 
         // The infinite canvas's Super gesture (Mosaic.hpp): armed on the press,
         // over on the release -- zoomed out, the release zooms back in.
         Hyprdrive::Mosaic::onSuperKey(PRESSED);
+        // Super is what holds a dock revealed over a fullscreen window
+        // (dock:super_reveals_over_fullscreen): up or down, the dock is asked again.
+        for (const auto& M : State::monitorState()->monitors())
+            Hyprdrive::Dock::damageIfChanged(M);
 
         if (PRESSED) {
             g_tapSuperCandidate = true;

@@ -149,6 +149,19 @@ static void registerConfigValuesFor() {
                                   "a click on no window of a shown scratchpad (not on the bar, a panel or the dock) hides the scratchpad; the click goes no "
                                   "further. Off: the click reaches whatever is under it, as before",
                                   true));
+    // A GAME DOES NOT PULL YOU BACK (DesktopSwitch.cpp; owner, 2026-12-17).
+    // On by default.
+    addKey(makeShared<CBoolValue>(KEY("general:games_stay_put"),
+                                  "a game asking for the focus (misc:focus_on_activate) while its desktop is not on screen does not switch back to it: "
+                                  "it is marked urgent in the dock instead. Wine games ask the moment they lose the focus, which undid every switch away "
+                                  "from them. Off: Hyprland's activation as before",
+                                  true));
+    // THE SCRATCHPAD CLOSES THE OVERVIEW (main.cpp's specialActive listener;
+    // owner, 2026-12-17). On by default.
+    addKey(makeShared<CBoolValue>(KEY("general:scratchpad_closes_overview"),
+                                  "a scratchpad shown while the overview is open (its bind, the dock) closes the overview. Off: the overview stays and "
+                                  "the scratchpad comes up when it closes, as before",
+                                  true));
     // SUPER ZOOMS A SCRATCHPAD'S CANVAS OUT (MosaicGestures.cpp superMove;
     // owner, 2026-12-17: "in scratchpad, holding super and moving mouse also
     // enables zoomed out mode so i can see all my infinite canvas windows").
@@ -250,6 +263,18 @@ static void registerConfigValuesFor() {
                                     Hyprlang::STRING{"zoom"}));
     // Window titles while Super is held (user, 2026-10-30): any desktop, any
     // layout; kept in the Mosaic settings.
+    // SUPER REVEALS THE DOCK OVER FULLSCREEN (DockLayout.cpp; owner,
+    // 2026-12-17). On by default.
+    addKey(makeShared<CBoolValue>(KEY("dock:super_reveals_over_fullscreen"),
+                                  "hold Super and push the pointer to the bottom edge over a fullscreen window the dock keeps away from: the dock comes out "
+                                  "for as long as Super is held (and slides away when it is let go). Off: no dock over such a window",
+                                  true));
+    // THE DOCK SHOWS ZOOMED OUT (DockLayout.cpp zoomHoldsDock; owner,
+    // 2026-12-17). On by default.
+    addKey(makeShared<CBoolValue>(KEY("dock:show_while_zoomed"),
+                                  "while an infinite canvas is zoomed out (Super held, a click, three fingers) the dock is out, even with autohide on or "
+                                  "over a fullscreen window. Off: the dock hides and shows as on the desktop",
+                                  true));
     // CLICK THE DESKTOP TO ZOOM OUT (MosaicGestures.cpp clickZoomStart; owner,
     // 2026-12-17). On by default.
     addKey(makeShared<CBoolValue>(KEY("mosaic:click_zoom"),

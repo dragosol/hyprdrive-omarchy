@@ -114,6 +114,11 @@ bool fullscreenKeepsDockAway(PHLMONITOR monitor) {
     const auto W = IT->second.window.lock();
     if (!W || !W->mapped() || W->m_workspace != monitor->m_activeWorkspace || !::Fullscreen::controller()->isFullscreen(W, ::Fullscreen::FSMODE_FULLSCREEN))
         return false;
+    // A scratchpad up over it (owner, 2026-12-17: "sometimes dock doesnt
+    // unhide when in scratchpad"): the fullscreen window is behind, not on
+    // screen -- the dock comes up as on any desktop.
+    if (monitor->m_activeSpecialWorkspace)
+        return false;
     if (IT->second.flagged)
         return true;
     return hideOverAll() || (IT->second.game && hideOverGames());

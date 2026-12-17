@@ -41,7 +41,9 @@ var sections = [
       ]},
       { title: "Windows", rows: [
         { type: "toggle", key: P + "general:open_tiled", label: "Windows float only when you float them",
-          desc: "A window an app opens floating, such as a dialog or a fixed-size window (Wine and Proton windows included), is tiled instead, on every desktop. Mosaic desktops always do this, with the option on or off. Float rules in your config still float a window, and so do splash screens, tool palettes and the hyprdrive-float tag. A window you float yourself stays floating." }
+          desc: "A window an app opens floating, such as a dialog or a fixed-size window (Wine and Proton windows included), is tiled instead, on every desktop. Mosaic desktops always do this, with the option on or off. Float rules in your config still float a window, and so do splash screens, tool palettes and the hyprdrive-float tag. A window you float yourself stays floating." },
+        { type: "toggle", key: P + "general:games_stay_put", label: "Games don\u2019t pull you back",
+          desc: "A game that asks for attention while you are on another desktop (Wine games do it the moment you switch away) is marked in the dock instead of switching you back to it. Off, it takes you back to its desktop." }
       ]},
       { title: "Scratchpad", rows: [
         { type: "toggle", key: P + "general:scratchpad_bar_exit", label: "Hover the bar to exit",
@@ -53,7 +55,9 @@ var sections = [
         { type: "toggle", key: P + "general:scratchpad_fullscreen_desktop", label: "Fullscreen leaves the scratchpad",
           desc: "A window you make fullscreen in a scratchpad that holds other windows goes fullscreen on the empty desktop nearest yours, or on a new one right after yours. Off, it goes fullscreen in the scratchpad. A window alone in a scratchpad goes fullscreen there either way." },
         { type: "toggle", key: P + "general:scratchpad_close_with_overview", label: "Super closes the scratchpad",
-          desc: "Pressing Super with a scratchpad up hides it, with its close animation, as the overview opens. A scratchpad you opened from the overview hides as Super closes the overview. Off, the scratchpad stays up over the overview and after it." }
+          desc: "Pressing Super with a scratchpad up hides it, with its close animation, as the overview opens. A scratchpad you opened from the overview hides as Super closes the overview. Off, the scratchpad stays up over the overview and after it." },
+        { type: "toggle", key: P + "general:scratchpad_closes_overview", label: "Scratchpad closes the overview",
+          desc: "Opening a scratchpad while the overview is up (its shortcut, the dock) closes the overview and shows the scratchpad. Off, the overview stays and the scratchpad is there when you close it." }
       ]},
       { title: "Typing", rows: [
         { type: "toggle", key: P + "general:input_method", label: "Use your input method",
@@ -145,6 +149,10 @@ var sections = [
           desc: "Off, Omarchy\u2019s own dock is turned off while Hyprdrive runs, and comes back when Hyprdrive is unloaded or removed. If you turned it off yourself, it stays off." },
         { type: "toggle", key: P + "dock:autohide", label: "Autohide", when: "dockOn",
           desc: "Stay out of sight until the pointer presses the bottom edge." },
+        { type: "toggle", key: P + "dock:show_while_zoomed", label: "Show dock while zoomed out", when: "dockOn",
+          desc: "While an infinite canvas is zoomed out (holding Super, a click on the desktop, or three fingers) the dock is out, so you can click, drag from its previews and use its menus. Off, it hides and shows as usual." },
+        { type: "toggle", key: P + "dock:super_reveals_over_fullscreen", label: "Super shows the dock over fullscreen", when: "dockOn",
+          desc: "Over a fullscreen app the dock stays away; hold Super and push the pointer to the bottom edge to bring it out for a moment. It slides away again when you let go of Super. Off, the dock stays away." },
         { type: "toggle", key: P + "dock:hide_over_fullscreen", label: "Hide dock over all fullscreen windows", when: "dockOn",
           desc: "The dock stays away while any fullscreen window is on screen: a game, a video, the screensaver. To keep it away from one app only, check Hide Dock in Fullscreen in that app's Get Info." },
         { type: "toggle", key: P + "dock:hide_over_games", label: "Keep it away from games and the screensaver", when: "fsDockGames",
