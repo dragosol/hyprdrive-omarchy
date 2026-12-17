@@ -149,6 +149,13 @@ static void registerConfigValuesFor() {
                                   "a click on no window of a shown scratchpad (not on the bar, a panel or the dock) hides the scratchpad; the click goes no "
                                   "further. Off: the click reaches whatever is under it, as before",
                                   true));
+    // BACK BESIDE, NOT BEHIND (FullscreenDesktop.cpp returnBeside; owner,
+    // 2026-12-17). On by default.
+    addKey(makeShared<CBoolValue>(KEY("general:returns_beside_fullscreen"),
+                                  "a window restored from the dock (minimized) or dragged out of a scratchpad onto a desktop where an app is fullscreen goes "
+                                  "to the desktop beside it instead, and the app stays fullscreen (floating windows and hyprdrive-over-fullscreen excepted). "
+                                  "Off: it lands behind the fullscreen app, as before",
+                                  true));
     // A GAME DOES NOT PULL YOU BACK (DesktopSwitch.cpp; owner, 2026-12-17).
     // On by default.
     addKey(makeShared<CBoolValue>(KEY("general:games_stay_put"),
