@@ -838,6 +838,16 @@ CBox roomPillGlobal(PHLMONITOR monitor) {
     return CBox{L.pill.x / S + monitor->m_position.x, L.pill.y / S + monitor->m_position.y, L.pill.w / S, L.pill.h / S};
 }
 
+CBox zoomPillGlobal(PHLMONITOR monitor) {
+    if (!monitor || !Config::getValue<bool>(KEY_ENABLED) || !Config::getValue<bool>("plugin:hyprdrive:dock:show_while_zoomed"))
+        return {};
+    const auto& L = baseLayout(monitor);
+    if (L.pill.w < 1 || L.pill.h < 1)
+        return {};
+    const double S = std::max(monitor->m_scale, 0.01F);
+    return CBox{L.pill.x / S + monitor->m_position.x, L.pill.y / S + monitor->m_position.y, L.pill.w / S, L.pill.h / S};
+}
+
 void onWindowOpen(const PHLWINDOW& window) {
     // An app set to always open in an empty workspace, launched any other way
     // (the launcher, a keybind, a terminal, its own "new window"): its new main

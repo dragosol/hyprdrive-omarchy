@@ -1868,8 +1868,28 @@ namespace Hyprdrive::Mosaic {
         }
         // Where the whole canvas sits shrunk onto the screen: scale and the
         // screen position of canvas (0,0).
+        // THE ZOOMED-OUT CANVAS LEAVES THE DOCK ITS ROOM (owner, 2026-12-17:
+        // "when zooming out and dock is revealed on zoomout, carve out a
+        // reserved region for the dock so it doesn't occlude zoomed out
+        // windows"). With the dock out over the zoom (dock:show_while_zoomed),
+        // the canvas is fitted above its resting pill; the area itself, and so
+        // the layout and zoomSurvives, are untouched.
+        std::optional<CBox> zoomArea() const {
+            auto AREA = area();
+            const auto WS  = workspace();
+            const auto MON = WS ? WS->m_monitor.lock() : PHLMONITOR{};
+            if (!AREA || !MON)
+                return AREA;
+            const CBox PILL = Hyprdrive::Dock::zoomPillGlobal(MON);
+            if (PILL.w < 1 || PILL.h < 1)
+                return AREA;
+            const double TOP = PILL.y - std::max(8.0, innerGap());
+            if (TOP > AREA->y && TOP < AREA->y + AREA->h)
+                AREA->h = TOP - AREA->y;
+            return AREA;
+        }
         std::optional<std::pair<double, Vector2D>> zoomFit() const {
-            const auto AREA = area();
+            const auto AREA = zoomArea();
             if (!m_asCanvas || !AREA || m_canvas.w < 1 || m_canvas.h < 1)
                 return std::nullopt;
             const double M = std::max(8.0, innerGap() * 2.0);
