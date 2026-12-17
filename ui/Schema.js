@@ -46,6 +46,8 @@ var sections = [
       { title: "Scratchpad", rows: [
         { type: "toggle", key: P + "general:scratchpad_bar_exit", label: "Hover the bar to exit",
           desc: "While a scratchpad is up, the top bar shows \u201chover to exit scratchpad\u201d. Rest the pointer there and the scratchpad hides. Off keeps the bar as it is: you close the scratchpad yourself." },
+        { type: "toggle", key: P + "general:scratchpad_click_out", label: "Click outside to close",
+          desc: "Click anywhere that isn\u2019t one of the scratchpad\u2019s windows (not the bar or the dock) and the scratchpad hides. That click does nothing else. Off, the click goes to whatever is under it." },
         { type: "toggle", key: P + "general:scratchpad_fullscreen_desktop", label: "Fullscreen leaves the scratchpad",
           desc: "A window you make fullscreen in a scratchpad that holds other windows goes fullscreen on the empty desktop nearest yours, or on a new one right after yours. Off, it goes fullscreen in the scratchpad. A window alone in a scratchpad goes fullscreen there either way." },
         { type: "toggle", key: P + "general:scratchpad_close_with_overview", label: "Super closes the scratchpad",

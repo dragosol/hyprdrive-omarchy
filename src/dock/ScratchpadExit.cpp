@@ -11,6 +11,8 @@
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
 #include <hyprland/src/protocols/core/Compositor.hpp>
+#include <hyprland/src/desktop/state/ViewHitTester.hpp>
+#include <hyprland/src/managers/SessionLockManager.hpp>
 
 #include <cairo/cairo.h>
 #include <drm_fourcc.h>
@@ -20,6 +22,7 @@
 #include <chrono>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace Hyprdrive::ScratchpadExit {
 
@@ -228,14 +231,8 @@ namespace Hyprdrive::ScratchpadExit {
         for (const auto LEVEL : {ZWLR_LAYER_SHELL_V1_LAYER_TOP, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY}) {
             for (auto const& lsRef : monitor->m_layerSurfaceLayers[LEVEL]) {
                 const auto LS = lsRef.lock();
-                if (!Desktop::View::validMapped(LS))
-                    continue;
-                const auto& G = LS->m_geometry;
-                if (sc<float>(G.w) < sc<float>(monitor->m_size.x) * 0.5F || sc<float>(G.h) > sc<float>(monitor->m_size.y) / 3.F)
-                    continue;
-                if (sc<float>(G.y) > sc<float>(monitor->m_position.y) + 1.F)
-                    continue;
-                return LS;
+                if (OvInternal::isTopChromeLayer(LS, monitor))
+                    return LS;
             }
         }
         return nullptr;
@@ -543,6 +540,48 @@ namespace Hyprdrive::ScratchpadExit {
             Scratchpad::hide(SPECIAL);
             g_pHyprRenderer->damageMonitor(monitor);
         }
+    }
+
+    // CLICK OUTSIDE TO CLOSE (owner, fedora, 2026-12-16: "if I click on a
+    // non-window space in scratchpad it should close it"). Outside means: not a
+    // window of the scratchpad (borders, resize margin and its open menus
+    // count as the window), not a layer surface that takes clicks (the bar, a
+    // launcher, a notification), not the dock (main.cpp asks first). The click
+    // is spent on closing -- the way a popover is dismissed -- so it never
+    // also lands on the window that was dimmed underneath.
+    bool onButton(PHLMONITOR monitor, uint32_t button, bool pressed) {
+        static std::unordered_set<uint32_t> swallowed;
+        if (!pressed)
+            return swallowed.erase(button) > 0;
+
+        static auto& CLICK_OUT = Config::valueRef<Hyprlang::INT>("plugin:hyprdrive:general:scratchpad_click_out");
+        if (!*CLICK_OUT || !monitor || dragging())
+            return false;
+        if ((g_pSessionLockManager && g_pSessionLockManager->isSessionLocked()) || (g_pInputManager && g_pInputManager->isConstrained()))
+            return false;
+        const auto SPECIAL = shownScratchpad(monitor);
+        if (!SPECIAL)
+            return false;
+
+        const auto P = g_pInputManager->getMouseCoordsInternal();
+        const auto W = Desktop::viewState()->hitTest().windowAt(P, Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS | Desktop::View::ALLOW_FLOATING);
+        if (W && W->m_workspace == SPECIAL)
+            return false;
+        for (const auto& WIN : Scratchpad::windowsOn(SPECIAL))
+            if (WIN && WIN->m_isMapped && WIN->hasPopupAt(P))
+                return false;
+        Vector2D local;
+        PHLLS    found;
+        if (Desktop::viewState()->hitTest().layerPopupSurfaceAt(P, monitor, &local, &found))
+            return false;
+        for (const auto LEVEL : {ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, ZWLR_LAYER_SHELL_V1_LAYER_TOP})
+            if (Desktop::viewState()->hitTest().layerSurfaceAt(P, &monitor->m_layerSurfaceLayers[LEVEL], &local, &found))
+                return false;
+
+        Scratchpad::hide(SPECIAL);
+        g_pHyprRenderer->damageMonitor(monitor);
+        swallowed.insert(button);
+        return true;
     }
 
     void shutdown() {
