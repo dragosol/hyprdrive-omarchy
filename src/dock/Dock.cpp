@@ -866,9 +866,18 @@ void onWindowOpen(const PHLWINDOW& window) {
     if (!window)
         return;
     const auto ID      = AppSearch::idForClass(Hyprdrive::AppIdentity::groupKey(window));
-    const bool SPECIAL = !window->m_workspace || window->m_workspace->m_isSpecialWorkspace;
-    const bool MAIN    = Hyprdrive::WindowPlacement::mainWindow(window); // (as Placement placed it)
-    const bool EMPTY   = MAIN && opensInEmptyDesktop(ID);
+    const bool INSCRATCH = window->m_workspace && Scratchpad::isScratchpad(window->m_workspace);
+    // (as Placement placed it; mainWindow leaves out a special, and a main
+    // window Hyprland mapped on a shown scratchpad is still one -- below)
+    const bool MAIN  = Hyprdrive::WindowPlacement::mainWindow(window) || (INSCRATCH && !window->m_isFloating && !window->parent() && !window->isModal());
+    const bool EMPTY = MAIN && opensInEmptyDesktop(ID);
+    // NEVER INTO A SCRATCHPAD (owner, 2026-12-17: "if I have an app set to
+    // always open in an empty workspace and fullscreen it should never open in
+    // scratchpad even if i have scratchpad open"). Hyprland maps a new window
+    // on the special shown, and both rules skipped a special: an app on the
+    // empty-desktop list that lands in a scratchpad goes to its empty desktop
+    // all the same (and fullscreen there if listed).
+    const bool SPECIAL   = (!window->m_workspace || window->m_workspace->m_isSpecialWorkspace) && !(EMPTY && INSCRATCH);
     const bool FULL    = MenuModel::shouldOpenFullscreen({.listed   = opensInFullscreen(ID),
                                                           .floating = window->m_isFloating,
                                                           .child    = window->parent() != nullptr,
@@ -882,7 +891,18 @@ void onWindowOpen(const PHLWINDOW& window) {
     // Next turn of the loop: not from inside the window's own map.
     g_pEventLoopManager->doLater([REF = PHLWINDOWREF{window}, EMPTY, FULL] {
         const auto W = REF.lock();
-        if (!W || !W->m_isMapped || !W->m_workspace || W->m_workspace->m_isSpecialWorkspace)
+        if (!W || !W->m_isMapped || !W->m_workspace)
+            return;
+        if (EMPTY && Scratchpad::isScratchpad(W->m_workspace)) {
+            const auto SCRATCH = W->m_workspace;
+            if (const auto MONITOR = SCRATCH->m_monitor.lock()) {
+                if (FULL && MONITOR->m_activeWorkspace)
+                    Hyprdrive::FullscreenDesktop::launchedFrom(W, MONITOR->m_activeWorkspace);
+                Scratchpad::hide(SCRATCH);
+                moveToEmptyWorkspace(MONITOR, W);
+            }
+        }
+        if (W->m_workspace->m_isSpecialWorkspace)
             return;
         if (EMPTY) {
             const bool ALONE = std::ranges::none_of(Desktop::windowState()->windows(), [&](const PHLWINDOW& O) {
