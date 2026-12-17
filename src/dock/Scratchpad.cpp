@@ -11,6 +11,7 @@
 #include <string_view>
 
 #define private public
+#define protected public
 #include <hyprland/src/workspace/HLWorkspace.hpp>
 #include "HyprCompat.hpp"
 #include <hyprland/src/desktop/state/GlobalWindowController.hpp>
@@ -18,6 +19,7 @@
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/state/WorkspaceState.hpp>
+#undef protected
 #undef private
 
 namespace Hyprdrive::Scratchpad {
@@ -26,11 +28,29 @@ bool isScratchpad(const PHLWORKSPACE& workspace) {
     return workspace && Hyprdrive::Compat::isSpecial(workspace) && !Minimize::isStash(workspace);
 }
 
+// A tiny untitled window -- xembedsniproxy's 32x32 tray bridge and its kind.
+// Rices park these on a special of their own (`special:tray silent`); that
+// special must not pass for the user's scratchpad, or after a restart a drag
+// onto the scratchpad lands there while SUPER+S opens an empty
+// `special:scratchpad`.
+static bool isHelperWindow(const PHLWINDOW& window) {
+    constexpr double HELPER_MAX = 64.0;
+    if (!window || !window->metadata().title().empty())
+        return false;
+    const auto SIZE = window->m_realSize->goal();
+    return SIZE.x <= HELPER_MAX && SIZE.y <= HELPER_MAX;
+}
+
+static bool holdsOnlyHelpers(const PHLWORKSPACE& workspace) {
+    const auto WINDOWS = windowsOn(workspace);
+    return !WINDOWS.empty() && std::ranges::all_of(WINDOWS, isHelperWindow);
+}
+
 std::vector<PHLWORKSPACE> workspaces() {
     std::vector<PHLWORKSPACE> out;
 
     for (const auto& ref : State::workspaceState()->workspaces()) {
-        if (const auto WORKSPACE = ref.lock(); isScratchpad(WORKSPACE))
+        if (const auto WORKSPACE = ref.lock(); isScratchpad(WORKSPACE) && !holdsOnlyHelpers(WORKSPACE))
             out.emplace_back(WORKSPACE);
     }
 
