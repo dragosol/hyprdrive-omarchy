@@ -8,6 +8,7 @@
 #include "IdentityLive.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <string>
 
@@ -15,6 +16,8 @@
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/protocols/core/Compositor.hpp>
 #include <hyprland/src/desktop/view/Window.hpp>
+#include <hyprland/src/event/EventBus.hpp>
+#include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/managers/SeatManager.hpp>
 #include <hyprland/src/managers/input/InputManager.hpp>
 #include <hyprland/src/protocols/PointerConstraints.hpp>
@@ -95,12 +98,44 @@ namespace Hyprdrive::FullscreenGuard {
     }
 
     namespace {
+        // A GAME DOES NOT PULL YOU BACK (owner, fedora, 2026-12-17: "it was
+        // nearly impossible to super+scroll onto another desktop while WoW is
+        // windowed"). A Wine game asks to be activated again the moment it
+        // loses the focus; with misc:focus_on_activate Hyprland honours it,
+        // focusing the game switches back to its desktop, and the switch the
+        // user made is undone within ~20 ms. CWindow::activate emits
+        // window.urgent just before its fullWindowFocus(DESKTOP_STATE_CHANGE):
+        // that focus is refused for a game whose desktop is not on screen. It
+        // keeps the urgent mark (the dock's attention), and a click, a keybind
+        // or the dock still go to it. general:games_stay_put, on.
+        CHyprSignalListener                   g_urgent;
+        PHLWINDOWREF                          g_activating;
+        std::chrono::steady_clock::time_point g_activatingAt;
+
+        bool refuseGameActivation(const PHLWINDOW& w) {
+            static auto& ON = Config::valueRef<Hyprlang::INT>("plugin:hyprdrive:general:games_stay_put");
+            if (!*ON || !w || !w->m_workspace || !isGame(w))
+                return false;
+            const auto MON = w->m_workspace->m_monitor.lock();
+            if (!MON)
+                return false;
+            const auto SHOWN = MON->m_activeSpecialWorkspace ? MON->m_activeSpecialWorkspace : MON->m_activeWorkspace;
+            return SHOWN != w->m_workspace;
+        }
+
         CFunctionHook* g_focusHook = nullptr;
         using origFullWindowFocus  = void (*)(void*, PHLWINDOW, Desktop::eFocusReason, SP<CWLSurfaceResource>, bool);
         void hkFullWindowFocus(void* thisptr, PHLWINDOW w, Desktop::eFocusReason reason, SP<CWLSurfaceResource> surface, bool forceFSCycle) {
             // The same veto as rawWindowFocus (DesktopSwitch.cpp).
             if (reason == Desktop::FOCUS_REASON_FFM && Mosaic::vetoHoverFocus(w))
                 return;
+            if (reason == Desktop::FOCUS_REASON_DESKTOP_STATE_CHANGE) {
+                const auto ACT   = g_activating.lock();
+                const bool FRESH = std::chrono::steady_clock::now() - g_activatingAt < std::chrono::milliseconds(50);
+                g_activating.reset();
+                if (ACT && ACT == w && FRESH && refuseGameActivation(w))
+                    return;
+            }
             beforeFocus(w, reason);
             rc<origFullWindowFocus>(g_focusHook->m_original)(thisptr, w, reason, surface, forceFSCycle);
         }
@@ -114,5 +149,15 @@ namespace Hyprdrive::FullscreenGuard {
             return; // no game guard: Hyprland's own exit-fullscreen stands
         if (g_focusHook && !g_focusHook->hook())
             g_focusHook = nullptr;
+        if (g_focusHook)
+            g_urgent = Event::bus()->m_events.window.urgent.listen([](PHLWINDOW w) {
+                g_activating   = w;
+                g_activatingAt = std::chrono::steady_clock::now();
+            });
+    }
+
+    void removeActivationWatch() {
+        g_urgent.reset();
+        g_activating.reset();
     }
 }

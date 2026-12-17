@@ -187,6 +187,8 @@ KEY_META = [
     _k(PLUGIN + "general:scratchpad_bar_exit", "bool", "general", True),
     _k(PLUGIN + "general:scratchpad_click_out", "bool", "general", True),
     _k(PLUGIN + "general:scratchpad_super_zoom", "bool", "general", True),
+    _k(PLUGIN + "general:scratchpad_closes_overview", "bool", "general", True),
+    _k(PLUGIN + "general:games_stay_put", "bool", "general", True),
     _k(PLUGIN + "general:scratchpad_fullscreen_desktop", "bool", "general", True),
     _k(PLUGIN + "general:scratchpad_close_with_overview", "bool", "general", True),
     # Input methods in Hyprdrive's own fields (src/core/Ime.hpp).
@@ -235,6 +237,8 @@ KEY_META = [
     # Dock
     _k(PLUGIN + "dock:enabled", "bool", "dock", True),
     _k(PLUGIN + "dock:autohide", "bool", "dock", True),
+    _k(PLUGIN + "dock:show_while_zoomed", "bool", "dock", True),
+    _k(PLUGIN + "dock:super_reveals_over_fullscreen", "bool", "dock", True),
     _k(PLUGIN + "dock:omarchy_dock", "bool", "dock", False),
     _k(PLUGIN + "dock:hide_over_fullscreen", "bool", "dock", False),
     _k(PLUGIN + "dock:hide_over_games", "bool", "dock", True),

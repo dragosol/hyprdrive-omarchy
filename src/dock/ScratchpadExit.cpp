@@ -172,11 +172,7 @@ namespace Hyprdrive::ScratchpadExit {
                 if (!st.barShown || st.barL.width < 1)
                     continue;
 
-                // The scratchpad's canvas zoomed out under a held Super
-                // (general:scratchpad_super_zoom): the pointer roams the whole
-                // screen picking windows, and the bar is no exit: its dwell
-                // starts over once the zoom is done.
-                if (!st.barL.containsPoint(CURSOR) || Mosaic::zoomOwnsPointer()) {
+                if (!st.barL.containsPoint(CURSOR)) {
                     st.armed = true;
                     st.hoverSince.reset();
                     continue;
@@ -189,6 +185,12 @@ namespace Hyprdrive::ScratchpadExit {
                 }
                 if (Hyprdrive::Config::realElapsedMs(*st.hoverSince) >= BAR_DWELL_MS) {
                     if (const auto SPECIAL = shownScratchpad(MON)) {
+                        // Zoomed out (Super, or a click: the zoom stays with no
+                        // key held) the bar is still the way out (owner,
+                        // 2026-12-17: "hover to exit scratchpad doesnt work when
+                        // apps are zoomed out in scratchpad"); the zoom ends with
+                        // the scratchpad.
+                        Mosaic::endZoom();
                         Scratchpad::hide(SPECIAL);
                         g_pHyprRenderer->damageMonitor(MON);
                     }

@@ -1188,7 +1188,7 @@ bool pointerHeldByClient() {
 // once per frame): no second opinion of "fullscreen and opaque" here. The
 // overview resets it while it is up, so the overview's dock is never inert.
 bool notDrawnOn(PHLMONITOR monitor) {
-    return monitor && !monitor->m_solitaryClient.expired();
+    return monitor && !monitor->m_solitaryClient.expired() && !superRevealing(monitor);
 }
 
 bool inputInert(PHLMONITOR monitor) {

@@ -187,6 +187,9 @@ bool    pointerHeldByClient();
 // took its keyboard and mouse). A composited fullscreen window (anything that
 // blocks the solitary path) keeps today's dock, drawn and live.
 bool    notDrawnOn(PHLMONITOR monitor);
+// Super holds the dock revealed over a fullscreen window on `monitor`
+// (dock:super_reveals_over_fullscreen): drawn and touchable off the solitary path.
+bool    superRevealing(PHLMONITOR monitor);
 // pointerHeldByClient(), notDrawnOn(monitor) or a locked session: the dock
 // stands down there.
 bool    inputInert(PHLMONITOR monitor);

@@ -253,6 +253,10 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
             overview->onPreRender();
 
         Hyprdrive::Dock::damageIfChanged(monitor);
+        // A dock Super is revealing over a fullscreen window is drawn this frame
+        // (Dock::superRevealing): not the window alone on the screen.
+        if (monitor && Hyprdrive::Dock::superRevealing(monitor))
+            monitor->m_solitaryClient.reset();
 
         // The desktop strip's place for this frame (DesktopStrip.hpp), then a
         // canvas desktop a swipe brings in starts past its overhang (Mosaic.cpp).
@@ -343,7 +347,16 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     // The dock over a fullscreen window (DockFullscreen.cpp): what a monitor
     // shows changes with its desktop too.
     g_pDockFsWsHook      = Event::bus()->m_events.workspace.active.listen([](PHLWORKSPACE) { Hyprdrive::Dock::noteFullscreenCover(); });
-    g_pDockFsSpecialHook = Event::bus()->m_events.workspace.specialActive.listen([](PHLWORKSPACE, PHLMONITOR) { Hyprdrive::Dock::noteFullscreenCover(); });
+    g_pDockFsSpecialHook = Event::bus()->m_events.workspace.specialActive.listen([](PHLWORKSPACE ws, PHLMONITOR monitor) {
+        Hyprdrive::Dock::noteFullscreenCover();
+        // THE SCRATCHPAD CLOSES THE OVERVIEW (owner, 2026-12-17: "when in
+        // overview, opening scratchpad should close overview"). Any door --
+        // its bind, the dock, the overview's own cell (which closes it anyway).
+        static auto& CLOSES = Hyprdrive::Config::valueRef<Hyprlang::INT>("plugin:hyprdrive:general:scratchpad_closes_overview");
+        if (*CLOSES && ws && monitor && Hyprdrive::Scratchpad::isScratchpad(ws))
+            if (const auto OV = openScrollOverviewForMonitor(monitor))
+                OV->close();
+    });
 
     // The dock's keys as they stood BEFORE this reload parsed anything. See the
     // abortAll below for what it is compared against.
@@ -436,6 +449,15 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
             Hyprdrive::Mosaic::focusUnderBar();
         if (Hyprdrive::Mosaic::zoomOwnsPointer()) {
             info.cancelled = true;
+            // The dock still follows the pointer zoomed out: its reveal, hover,
+            // previews and a drag out of them (owner, 2026-12-17).
+            if (HIT && !LOCKED) {
+                const auto& [ZMON, ZLOCAL] = *HIT;
+                if (Hyprdrive::Dock::dragPending())
+                    Hyprdrive::Dock::dragMove(ZMON, ZLOCAL);
+                Hyprdrive::Dock::syncPointerFocus(ZMON, ZLOCAL);
+                Hyprdrive::Dock::damageIfChanged(ZMON);
+            }
             setDockCursor(true);
             return;
         }
@@ -887,6 +909,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
     Hyprdrive::Mosaic::shutdown();
     Hyprdrive::Mosaic::unregisterLayout(HYPRDRIVE_HANDLE);
     Hyprdrive::DesktopSwitch::shutdown();
+    Hyprdrive::FullscreenGuard::removeActivationWatch();
     Hyprdrive::XGeometry::shutdown();
     Hyprdrive::KeyboardCat::shutdown(); // ffmpeg killed, its reader joined, before the code goes
     Hyprdrive::BorderFade::clear(); // drops its hold on Hyprland's `border` bezier

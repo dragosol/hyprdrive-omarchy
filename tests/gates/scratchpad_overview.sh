@@ -11,8 +11,9 @@
 #      keyboard is not left on s; s is still drawn just after the press and gone
 #      once the animation is over (the close animation plays over the overview)
 #   B. ... the overview closed again by the toggle: the scratchpad stays down
-#   C. overview up first, then the scratchpad opened over it, toggle: the
-#      overview closes and the scratchpad is hidden, still hidden 1.5 s later
+#   C. overview up first, then the scratchpad opened over it (with
+#      general:scratchpad_closes_overview off), toggle: the overview closes and
+#      the scratchpad is hidden, still hidden 1.5 s later
 #   D. the setting off: the scratchpad stays up as the overview opens (the
 #      overview's close puts it away, as it always did)
 # Control (--control: the setting off for A..C): A, B and C fail.
@@ -62,8 +63,11 @@ ov toggle; sleep 1.5
 check "B: the toggle closes the overview: the scratchpad stays down" "$(is "$(nov) $(special)" "0 ")" "overviews $(nov), special '$(special)'"
 rig_stop
 
-# C
+# C -- with general:scratchpad_closes_overview off: on (the default, owner
+# 2026-12-17) the scratchpad closes the overview as it opens, and C cannot arise
+# (scratchpad_zoom_exit.sh covers that).
 setup
+cfg '{plugin={hyprdrive={general={scratchpad_closes_overview=false}}}}'; sleep 0.3
 ov toggle; sleep 1.2; toggle_sp; sleep 1
 check "C: overview up, the scratchpad opened over it" "$(is "$(nov) $(special)" "1 special:scratchpad")" "overviews $(nov), special '$(special)'"
 ov toggle; sleep 0.3; C1=$(special); sleep 1.5

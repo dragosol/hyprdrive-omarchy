@@ -34,6 +34,8 @@ namespace Hyprdrive::FullscreenGuard {
     void      beforeFocus(const PHLWINDOW& target, Desktop::eFocusReason reason);
     // PLUGIN_INIT: hook CFocusState::fullWindowFocus (Hyprland unhooks it at unload).
     void      installFocusHook();
+    // PLUGIN_EXIT: the activation watch (general:games_stay_put) goes.
+    void      removeActivationWatch();
 
     // A POINTER LOCK LEFT OFF (2026-10-29, fedora, Overwatch): in mouse-look a
     // Wine game hides the cursor and warps the pointer, and XWayland emulates
