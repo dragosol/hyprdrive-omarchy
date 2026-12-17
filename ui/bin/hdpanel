@@ -189,6 +189,7 @@ KEY_META = [
     _k(PLUGIN + "general:scratchpad_super_zoom", "bool", "general", True),
     _k(PLUGIN + "general:scratchpad_closes_overview", "bool", "general", True),
     _k(PLUGIN + "general:games_stay_put", "bool", "general", True),
+    _k(PLUGIN + "general:returns_beside_fullscreen", "bool", "general", True),
     _k(PLUGIN + "general:scratchpad_fullscreen_desktop", "bool", "general", True),
     _k(PLUGIN + "general:scratchpad_close_with_overview", "bool", "general", True),
     # Input methods in Hyprdrive's own fields (src/core/Ime.hpp).
