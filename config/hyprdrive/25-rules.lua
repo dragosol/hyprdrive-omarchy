@@ -27,6 +27,16 @@ o.window({ class = [[^(org\.gnome\.NautilusPreviewer|folio-preview)$]] }, {
 -- desktop instead of opening on the next one (user, 2026-12-08).
 o.window({ class = [[^(org\.gnome\.NautilusPreviewer|folio-preview)$]] }, { tag = "+hyprdrive-nodock" })
 o.window({ class = [[^(org\.gnome\.NautilusPreviewer|folio-preview)$]] }, { tag = "+hyprdrive-over-fullscreen" })
+-- Omarchy 4.6+ puts its hyprbars titlebar on every floating window across all
+-- workspaces (default/hypr/workspace-modes.lua). A Quick Look preview is a
+-- frameless popover, not a titled window; guard on hl.plugin.hyprbars so
+-- installs without omarchy-hyprland-titlebars (or before it finishes loading)
+-- do not raise an unknown window-rule effect error.
+if hl.plugin and hl.plugin.hyprbars then
+    o.window({ class = [[^(org\.gnome\.NautilusPreviewer|folio-preview)$]] }, {
+        ["hyprbars:no_bar"] = true,
+    })
+end
 
 -- Restate default-opacity after plugin load so mapped windows keep a rule.
 -- Values match ~/.config/hypr/windows.lua (0.985 focused / 0.85 unfocused).
