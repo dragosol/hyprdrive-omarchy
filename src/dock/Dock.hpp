@@ -474,6 +474,10 @@ std::string menuTraceReport(bool clear);
 // its RESTING box (no hover magnification), and empty whenever they should not
 // (autohide on, dock off, dock:windows_make_room off).
 CBox roomPillGlobal(PHLMONITOR monitor);
+// The same resting pill, whatever autohide says, while the dock shows over a
+// zoomed-out canvas (dock:show_while_zoomed): the zoomed-out windows are fitted
+// above it. Empty with the dock off or that setting off.
+CBox zoomPillGlobal(PHLMONITOR monitor);
 void restoreWithFlight(PHLMONITOR monitor, PHLWINDOW window);
 
 // P0's settleFlights lived here. It is Flight::abortAll(reason) now --
