@@ -149,6 +149,14 @@ static void registerConfigValuesFor() {
                                   "a click on no window of a shown scratchpad (not on the bar, a panel or the dock) hides the scratchpad; the click goes no "
                                   "further. Off: the click reaches whatever is under it, as before",
                                   true));
+    // SUPER ZOOMS A SCRATCHPAD'S CANVAS OUT (MosaicGestures.cpp superMove;
+    // owner, 2026-12-17: "in scratchpad, holding super and moving mouse also
+    // enables zoomed out mode so i can see all my infinite canvas windows").
+    // On by default.
+    addKey(makeShared<CBoolValue>(KEY("general:scratchpad_super_zoom"),
+                                  "hold Super and move the pointer in a shown scratchpad laid out on Mosaic's infinite canvas: its canvas zooms out, as a "
+                                  "desktop's does. Off: Super+move only shows titles in a scratchpad, as before",
+                                  true));
     // FULLSCREEN IN A SCRATCHPAD WITH OTHERS (FullscreenDesktop.cpp; owner,
     // 2026-11-28: "if I fullscreen it in scratchpad and there's something else,
     // it goes back into the nearest empty desktop, or it makes one next to the
