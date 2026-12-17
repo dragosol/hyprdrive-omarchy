@@ -4,6 +4,7 @@
 #include "OverviewInternal.hpp"
 #include "OverviewRender.hpp"
 #include "Scratchpad.hpp"
+#include "Mosaic.hpp"
 
 #include <hyprland/src/protocols/core/DataDevice.hpp>
 #include <hyprland/src/render/pass/TexPassElement.hpp>
@@ -171,7 +172,11 @@ namespace Hyprdrive::ScratchpadExit {
                 if (!st.barShown || st.barL.width < 1)
                     continue;
 
-                if (!st.barL.containsPoint(CURSOR)) {
+                // The scratchpad's canvas zoomed out under a held Super
+                // (general:scratchpad_super_zoom): the pointer roams the whole
+                // screen picking windows, and the bar is no exit: its dwell
+                // starts over once the zoom is done.
+                if (!st.barL.containsPoint(CURSOR) || Mosaic::zoomOwnsPointer()) {
                     st.armed = true;
                     st.hoverSince.reset();
                     continue;
@@ -555,7 +560,8 @@ namespace Hyprdrive::ScratchpadExit {
             return swallowed.erase(button) > 0;
 
         static auto& CLICK_OUT = Config::valueRef<Hyprlang::INT>("plugin:hyprdrive:general:scratchpad_click_out");
-        if (!*CLICK_OUT || !monitor || dragging())
+        // The zoomed-out canvas owns the clicks (a pick, a drag, a resize).
+        if (!*CLICK_OUT || !monitor || dragging() || Mosaic::zoomOwnsPointer())
             return false;
         if ((g_pSessionLockManager && g_pSessionLockManager->isSessionLocked()) || (g_pInputManager && g_pInputManager->isConstrained()))
             return false;

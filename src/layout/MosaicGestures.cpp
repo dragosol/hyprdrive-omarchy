@@ -2,6 +2,7 @@
 // and the hover veto -- the gestures that span desktops. Split out of Mosaic.cpp; the state
 // is still there (MosaicParts.hpp).
 #include "MosaicParts.hpp"
+#include "Scratchpad.hpp"
 #include "MotionTimings.hpp"
 #include "MotionClock.hpp"
 
@@ -332,8 +333,8 @@ namespace Hyprdrive::Mosaic {
             return;
         auto*      A      = liveZoomed();
         const auto WS     = A ? A->workspace() : nullptr;
-        const bool ZOOMED = WS && monitor->m_activeWorkspace == WS && !monitor->m_activeSpecialWorkspace;
         const auto SHOWN  = monitor->m_activeSpecialWorkspace ? monitor->m_activeSpecialWorkspace : monitor->m_activeWorkspace;
+        const bool ZOOMED = WS && SHOWN == WS;
 
         // The windows that want a title this frame. None once Super is let go:
         // the titles still up fade out below.
@@ -838,9 +839,14 @@ namespace Hyprdrive::Mosaic {
                 g_pHyprRenderer->damageMonitor(MON);
             }
         }
-        if (MON->m_activeSpecialWorkspace)
+        // A SCRATCHPAD ZOOMS OUT TOO (owner, 2026-12-17: "in scratchpad,
+        // holding super and moving mouse also enables zoomed out mode so i can
+        // see all my infinite canvas windows"). A shown scratchpad on the
+        // canvas is the canvas zoomed; the desktop under it never is.
+        static auto& SCRATCH_ZOOM = Hyprdrive::Config::valueRef<Hyprlang::INT>("plugin:hyprdrive:general:scratchpad_super_zoom");
+        if (MON->m_activeSpecialWorkspace && (!*SCRATCH_ZOOM || !Hyprdrive::Scratchpad::isScratchpad(MON->m_activeSpecialWorkspace)))
             return;
-        auto*      A = canvasOf(MON->m_activeWorkspace);
+        auto*      A = canvasOf(MON->m_activeSpecialWorkspace ? MON->m_activeSpecialWorkspace : MON->m_activeWorkspace);
         const auto V = A ? A->canvasViewNow() : std::nullopt;
         if (!V || (V->maxX <= 1.0 && V->maxY <= 1.0))
             return;
