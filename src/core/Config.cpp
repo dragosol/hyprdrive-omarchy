@@ -250,6 +250,13 @@ static void registerConfigValuesFor() {
                                     Hyprlang::STRING{"zoom"}));
     // Window titles while Super is held (user, 2026-10-30): any desktop, any
     // layout; kept in the Mosaic settings.
+    // CLICK THE DESKTOP TO ZOOM OUT (MosaicGestures.cpp clickZoomStart; owner,
+    // 2026-12-17). On by default.
+    addKey(makeShared<CBoolValue>(KEY("mosaic:click_zoom"),
+                                  "a left click on no window of an infinite canvas wider than the screen (a desktop, or a shown scratchpad) zooms it out "
+                                  "and it stays out with no key held; a click on a window zooms in on it, a click on nothing zooms back in on the focused window. Off: a click "
+                                  "on the desktop does nothing, as before",
+                                  true));
     addKey(makeShared<CStringValue>(KEY("mosaic:zoom_labels"),
                                     "window titles while Super is held and the pointer moves, on any desktop (the zoomed-out canvas too): none, hover (the window "
                                     "under the pointer) or all",

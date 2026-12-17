@@ -376,6 +376,8 @@ var sections = [
           desc: "How far you have to keep pushing before the canvas gives way. Higher, and a light push only shows the dock or bar. The bottom edge, where the dock is, takes half again as much." },
         { type: "note", label: "Hold Super and move the pointer", when: "canvasOn",
           desc: "Every window on the canvas zooms out onto the screen. Hover one to focus it, then let go of Super to zoom back in on it. Drag a window while zoomed out to move it; hold it at the screen's edge to take it to the next desktop. A Super+click or Super+drag does not zoom." },
+        { type: "toggle", key: P + "mosaic:click_zoom", label: "Click the desktop to zoom out", when: "canvasOn",
+          desc: "Click an empty part of the desktop, or of a scratchpad, and the canvas zooms out and stays that way, no key held. Hover a window to focus it, click it to zoom back in on it, or click an empty spot to zoom back in on the window you last pointed at. Off, a click on the desktop does nothing." },
         { type: "choice", key: P + "mosaic:zoom_labels", label: "Window titles while holding Super",
           desc: "Hold Super and move the pointer, on any desktop: no titles, the window under the pointer, or every window." }
       ]}

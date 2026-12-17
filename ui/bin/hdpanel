@@ -322,6 +322,7 @@ KEY_META = [
     _k(PLUGIN + "mosaic:canvas_directions", "enum", "mosaic", "all", options=CANVAS_DIRECTIONS),
     _k(PLUGIN + "mosaic:edge_push", "bool", "mosaic", True),
     _k(PLUGIN + "mosaic:edge_push_resistance", "int", "mosaic", 400, min=50, max=1500),
+    _k(PLUGIN + "mosaic:click_zoom", "bool", "mosaic", True),
     _k(PLUGIN + "mosaic:zoom_labels", "enum", "mosaic", "hover", options=ZOOM_LABELS),
     # Keybinds. Kept out of AC/battery profiles like Mosaic: a charger must not
     # rebind keys.

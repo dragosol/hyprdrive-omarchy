@@ -234,7 +234,13 @@ namespace Hyprdrive::Mosaic {
                 g_zoomPressing   = false;
                 g_swallowRelease = true;
             }
-            A->zoomIn();
+            // Ended before its first zoomed frame (a second click straight
+            // after the one that zoomed out): zoomIn waits for a drawn zoom
+            // and would leave this one running out with no one to end it.
+            if (A->zoomPending())
+                A->endZoomNow();
+            else
+                A->zoomIn();
         }
         g_superCanvas = nullptr;
         if (g_super == ESuper::ZOOMED)
@@ -449,6 +455,8 @@ namespace Hyprdrive::Mosaic {
     // top/bottom portions of the screen result in my cursor being at the
     // top/bottom of the canvas"). Super alone held, no button: the pointer's
     // place on its monitor is the view's place on the canvas, both axes.
+    static bool clickZoomStart(); // CLICK THE DESKTOP TO ZOOM OUT, below
+
     bool onButton(const IPointer::SButtonEvent& e, bool blocked) {
         const bool PRESSED = e.state == WL_POINTER_BUTTON_STATE_PRESSED;
         // THE SUPER GESTURE. Zoomed out, a click picks the window under it and
@@ -498,6 +506,11 @@ namespace Hyprdrive::Mosaic {
         if (PRESSED && g_super == ESuper::ARMED) {
             g_super = ESuper::SPENT;
             dropSuperLabels(); // a Super+click or Super+drag: no titles over it
+        }
+        if (PRESSED && !blocked && e.button == BTN_LEFT && modsNow() == 0 && !(g_layoutManager && g_layoutManager->dragController()->target()) &&
+            clickZoomStart()) {
+            g_swallowRelease = true;
+            return true;
         }
         // A plain left click on a canvas window pans it into view (clickReveal).
         if (PRESSED && !blocked && e.button == BTN_LEFT && modsNow() == 0 && !(g_layoutManager && g_layoutManager->dragController()->target()))
@@ -750,6 +763,72 @@ namespace Hyprdrive::Mosaic {
 
     // The Super gesture, on every pointer motion: the canvas shrinks onto the
     // screen once, and hovering a window focuses it.
+    // The canvas's desktop is the one on screen: its monitor's desktop with
+    // no special up, or the scratchpad shown over it (shownNow is the former
+    // alone: a canvas's own pans and focus keep to desktops).
+    static bool shownHere(const CMosaicAlgorithm* A) {
+        const auto WS  = A ? A->workspace() : nullptr;
+        const auto MON = WS ? WS->m_monitor.lock() : PHLMONITOR{};
+        if (!MON)
+            return false;
+        return MON->m_activeSpecialWorkspace ? MON->m_activeSpecialWorkspace == WS : MON->m_activeWorkspace == WS;
+    }
+
+    // CLICK THE DESKTOP TO ZOOM OUT (owner, 2026-12-17: "click on desktop to
+    // toggle zoomed out mode and leave it on by default, and while in
+    // scratchpad that's fine because i still have the hover to exit"). A
+    // plain left click on no window, of a canvas wider than the screen: the
+    // canvas zooms out and STAYS out with no key held -- the fingers' zoom
+    // (g_fingerZoom). Hovering picks, a click on a window zooms in on it, a
+    // click on nothing zooms back in (onButton's zoomed press). In a shown
+    // scratchpad on the canvas the click zooms it out instead of closing it
+    // (general:scratchpad_click_out still closes one that fits the screen);
+    // the bar's hover exit stays. mosaic:click_zoom, on by default.
+    static bool clickZoomStart() {
+        static auto& ON = Hyprdrive::Config::valueRef<Hyprlang::INT>("plugin:hyprdrive:mosaic:click_zoom");
+        if (!*ON || g_super != ESuper::IDLE || g_fingerZoom || g_pInputManager->isConstrained())
+            return false;
+        if (Hyprdrive::Stacks::isOpen() || Hyprdrive::Dock::menuOpen() || pickerOpen())
+            return false;
+        const Vector2D P   = g_pInputManager->getMouseCoordsInternal();
+        const auto     MON = State::monitorState()->query().vec(P).run();
+        if (!MON || openScrollOverviewForMonitor(MON))
+            return false;
+        const auto SPECIAL = MON->m_activeSpecialWorkspace;
+        if (SPECIAL && !Hyprdrive::Scratchpad::isScratchpad(SPECIAL))
+            return false;
+        auto* A = canvasOf(SPECIAL ? SPECIAL : MON->m_activeWorkspace);
+        if (!A || !A->canZoomOut())
+            return false;
+        // On nothing: no window of what is shown (under a scratchpad, the
+        // dimmed desktop's windows are nothing), no layer that takes clicks.
+        const auto W = Desktop::viewState()->hitTest().windowAt(P, Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS | Desktop::View::ALLOW_FLOATING);
+        if (W && (!SPECIAL || W->m_workspace == SPECIAL))
+            return false;
+        if (SPECIAL)
+            for (const auto& WIN : Hyprdrive::Scratchpad::windowsOn(SPECIAL))
+                if (WIN && WIN->m_isMapped && WIN->hasPopupAt(P))
+                    return false;
+        Vector2D local;
+        PHLLS    found;
+        if (Desktop::viewState()->hitTest().layerPopupSurfaceAt(P, MON, &local, &found))
+            return false;
+        for (const auto LEVEL : {ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, ZWLR_LAYER_SHELL_V1_LAYER_TOP})
+            if (Desktop::viewState()->hitTest().layerSurfaceAt(P, &MON->m_layerSurfaceLayers[LEVEL], &local, &found))
+                return false;
+        if (!A->zoomOut())
+            return false;
+        g_super       = ESuper::ZOOMED;
+        g_superCanvas = A;
+        g_fingerZoom  = true;
+        g_superLabels = true;
+        g_labelHover.reset();
+        g_pSeatManager->setPointerFocus(nullptr, {});
+        g_canvasPanning = true;
+        g_pHyprRenderer->damageMonitor(MON);
+        return true;
+    }
+
     static void superMove(bool blocked) {
         // ZOOMED OUT BY THE FINGERS: no Super is held, and none is needed --
         // it stays until a click picks a window (onButton) or Super is let go.
@@ -777,7 +856,7 @@ namespace Hyprdrive::Mosaic {
             // in the middle of the switch -- which then sent it a screen away
             // as the desktop it had left. Super's zoom picks on the desktop
             // shown (superMove below); so does this now.
-            if (!A->shownNow())
+            if (!shownHere(A))
                 return;
             const auto W = A->zoomedWindowAt(P);
             // The hovered title (mosaic:zoom_labels "hover"): a new one redraws,
