@@ -26,6 +26,13 @@ namespace Hyprdrive::ScratchpadExit {
     // the scratchpad when the drag reaches it.
     void onPointerMove(PHLMONITOR monitor);
 
+    // A mouse button on `monitor` (the plain desktop's hook, after the dock
+    // has had it). With a scratchpad shown, a press that lands on no window of
+    // it -- and on no bar, panel or menu -- hides it, and is swallowed with its
+    // release so it does not also click what was underneath
+    // (general:scratchpad_click_out). True: swallow this edge.
+    bool onButton(PHLMONITOR monitor, uint32_t button, bool pressed);
+
     // Plugin unload: remove the drift timer (it would fire into unloaded code)
     // and free the stripe textures. Needs the GL context current.
     void shutdown();

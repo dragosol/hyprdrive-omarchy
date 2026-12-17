@@ -143,6 +143,12 @@ static void registerConfigValuesFor() {
     // outside the scratchpad.
     addKey(makeShared<CBoolValue>(KEY("general:scratchpad_bar_exit"),
                                   "while a scratchpad is shown, stripe the bar with 'hover to exit scratchpad' and hide the scratchpad on a dwell there", true));
+    // CLICK OUTSIDE A SCRATCHPAD CLOSES IT (ScratchpadExit::onButton; owner,
+    // 2026-12-16). On by default.
+    addKey(makeShared<CBoolValue>(KEY("general:scratchpad_click_out"),
+                                  "a click on no window of a shown scratchpad (not on the bar, a panel or the dock) hides the scratchpad; the click goes no "
+                                  "further. Off: the click reaches whatever is under it, as before",
+                                  true));
     // FULLSCREEN IN A SCRATCHPAD WITH OTHERS (FullscreenDesktop.cpp; owner,
     // 2026-11-28: "if I fullscreen it in scratchpad and there's something else,
     // it goes back into the nearest empty desktop, or it makes one next to the

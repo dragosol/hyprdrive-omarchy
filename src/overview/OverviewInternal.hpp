@@ -1072,6 +1072,30 @@ inline float overviewSearchLogicalHeight(Search::CSession& S, PHLMONITOR monitor
 // is what the first X50 build did.
 // Only WIDE surfaces pinned to the monitor's top edge count: the same rice puts
 // 250px screenCorners up there, and docking below one of those is a 23px move.
+//
+// A bar is CHROME: something the pointer can use. A click-through surface up
+// there is decoration, however big -- Serpantinum's voice glow is a full-width
+// top layer 200px taller than its bar with an empty input region, and counting
+// it striped a quarter of the screen 'hover to exit scratchpad' (owner, fedora,
+// 2026-12-16). And a bar floated off the edge by a margin (the same shell's
+// sits 4px down) is still the bar pinned to the top.
+constexpr float TOP_CHROME_SLACKL = 16.F; // a bar's own top margin, at most
+
+inline bool isTopChromeLayer(const PHLLS& ls, const PHLMONITOR& monitor) {
+    if (!monitor || !Desktop::View::validMapped(ls))
+        return false;
+    const auto& GEOM = ls->m_geometry;
+    if (sc<float>(GEOM.w) < sc<float>(monitor->m_size.x) * 0.5F || sc<float>(GEOM.h) > sc<float>(monitor->m_size.y) / 3.F)
+        return false;
+    if (sc<float>(GEOM.y) > sc<float>(monitor->m_position.y) + TOP_CHROME_SLACKL)
+        return false;
+    const auto WLS  = ls->wlSurface();
+    const auto SURF = WLS ? WLS->resource() : nullptr;
+    // An unset input region is infinite, and 0.56 keeps that as a flag over an
+    // EMPTY region: the flag first, or every ordinary bar reads click-through.
+    return !SURF || SURF->m_current.inputIsInfinite || !SURF->m_current.input.empty();
+}
+
 inline float overviewTopChromeBottomL(PHLMONITOR monitor) {
     if (!monitor)
         return 0.F;
@@ -1080,16 +1104,8 @@ inline float overviewTopChromeBottomL(PHLMONITOR monitor) {
     for (const auto LEVEL : {ZWLR_LAYER_SHELL_V1_LAYER_TOP, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY}) {
         for (auto const& lsRef : monitor->m_layerSurfaceLayers[LEVEL]) {
             const auto LS = lsRef.lock();
-            if (!Desktop::View::validMapped(LS))
-                continue;
-
-            const auto& GEOM = LS->m_geometry;
-            if (sc<float>(GEOM.w) < sc<float>(monitor->m_size.x) * 0.5F || sc<float>(GEOM.h) > sc<float>(monitor->m_size.y) / 3.F)
-                continue;
-            if (sc<float>(GEOM.y) > sc<float>(monitor->m_position.y) + 1.F)
-                continue;
-
-            bottom = std::max(bottom, sc<float>(GEOM.y + GEOM.h));
+            if (isTopChromeLayer(LS, monitor))
+                bottom = std::max(bottom, sc<float>(LS->m_geometry.y + LS->m_geometry.h));
         }
     }
 

@@ -185,6 +185,7 @@ KEY_META = [
     _k(PLUGIN + "general:fullscreen_desktop", "enum", "general", "next", options=FULLSCREEN_DESKTOPS),
     _k(PLUGIN + "general:open_tiled", "bool", "general", False),
     _k(PLUGIN + "general:scratchpad_bar_exit", "bool", "general", True),
+    _k(PLUGIN + "general:scratchpad_click_out", "bool", "general", True),
     _k(PLUGIN + "general:scratchpad_fullscreen_desktop", "bool", "general", True),
     _k(PLUGIN + "general:scratchpad_close_with_overview", "bool", "general", True),
     # Input methods in Hyprdrive's own fields (src/core/Ime.hpp).

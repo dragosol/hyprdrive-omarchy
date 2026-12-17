@@ -559,6 +559,16 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
             return;
         }
 
+        // A click outside a shown scratchpad's windows hides it
+        // (general:scratchpad_click_out). Never one on the dock: that is the
+        // dock's, scratchpad or not.
+        // (A release always goes through: the press it ends may have been swallowed.)
+        if ((event.state != WL_POINTER_BUTTON_STATE_PRESSED || !Hyprdrive::Dock::occupiesPointer(MONITOR, LOCAL)) &&
+            Hyprdrive::ScratchpadExit::onButton(MONITOR, event.button, event.state == WL_POINTER_BUTTON_STATE_PRESSED)) {
+            info.cancelled = true;
+            return;
+        }
+
         // A pointer lock's click, or a click where the dock is not drawn, is
         // the window's (Dock::inputInert): the pill's ladder below would act on
         // an icon the user cannot see, or under a game's lock point.
