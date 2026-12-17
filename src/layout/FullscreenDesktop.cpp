@@ -585,6 +585,18 @@ namespace Hyprdrive::FullscreenDesktop {
                     if (!T.home.lock() && T.homeAt == t.homeAt)
                         T.home = home;
             }
+            // NOT ONTO ANOTHER FULLSCREEN APP (owner, 2026-12-17: Zen,
+            // fullscreened out of the scratchpad over a fullscreen WoW, left
+            // fullscreen and was sent home to WoW's desktop: "it was on the same
+            // desktop as fullscreen wow ... which made wow invisible from
+            // overview tiles ... windows cannot move to desktops with fullscreen
+            // apps running"). Its home has a fullscreen window now: it stays
+            // where it is, out of fullscreen -- that desktop is its own now, as
+            // when its home went.
+            if (const auto COVER = Fullscreen::controller()->getFullscreenWindow(home); COVER && COVER != w && COVER->m_isMapped && fullscreen(COVER)) {
+                trace(std::format("{} out of fullscreen: home {} has fullscreen {}: it stays", w->m_class, home->m_id, COVER->m_class));
+                return;
+            }
             trace(std::format("{} out of fullscreen: home to {}", w->m_class, home->m_id));
             const auto SEEN = seenAt(w);
             const auto WAS  = others(home, w);
