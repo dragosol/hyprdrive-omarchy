@@ -42,6 +42,8 @@ var sections = [
       { title: "Windows", rows: [
         { type: "toggle", key: P + "general:open_tiled", label: "Windows float only when you float them",
           desc: "A window an app opens floating, such as a dialog or a fixed-size window (Wine and Proton windows included), is tiled instead, on every desktop. Mosaic desktops always do this, with the option on or off. Float rules in your config still float a window, and so do splash screens, tool palettes and the hyprdrive-float tag. A window you float yourself stays floating." },
+        { type: "toggle", key: P + "general:scratchpad_slide_clears", label: "Scratchpad slides all its windows away",
+          desc: "On Mosaic's infinite canvas, when the scratchpad slides away, windows that hang past the edge of the screen are carried all the way off instead of fading where the slide stops. Windows that were out of view stay out of the slide. Off, the slide stops one screen away." },
         { type: "toggle", key: P + "general:returns_beside_fullscreen", label: "Restored windows go beside fullscreen apps",
           desc: "A window you restore from the dock, or drag out of a scratchpad, onto a desktop where an app is fullscreen goes to the desktop next to it instead, and the app stays fullscreen. Floating windows like Quick Look still open over it. Moving a window there yourself still takes the app out of fullscreen. Off, it lands behind the fullscreen app." },
         { type: "toggle", key: P + "general:games_stay_put", label: "Games don\u2019t pull you back",

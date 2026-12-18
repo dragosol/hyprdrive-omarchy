@@ -149,6 +149,13 @@ static void registerConfigValuesFor() {
                                   "a click on no window of a shown scratchpad (not on the bar, a panel or the dock) hides the scratchpad; the click goes no "
                                   "further. Off: the click reaches whatever is under it, as before",
                                   true));
+    // A SCRATCHPAD SLIDES ALL ITS WINDOWS AWAY (MosaicSlides.cpp
+    // specialSlide; owner, 2026-12-18). On by default.
+    addKey(makeShared<CBoolValue>(KEY("general:scratchpad_slide_clears"),
+                                  "on Mosaic's infinite canvas, a scratchpad sliding away carries every window that was in view all the way off the "
+                                  "screen (the slide and its fade run on at the same speed), and windows out of view are left out of the slide. Off: "
+                                  "the slide stops a screen away, as before",
+                                  true));
     // BACK BESIDE, NOT BEHIND (FullscreenDesktop.cpp returnBeside; owner,
     // 2026-12-17). On by default.
     addKey(makeShared<CBoolValue>(KEY("general:returns_beside_fullscreen"),
