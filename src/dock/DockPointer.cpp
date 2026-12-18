@@ -516,7 +516,17 @@ void beginDesktopTearOut(PHLMONITOR monitor, const PHLWINDOW& window, const CBox
     // was working in is what the drop tiles beside (Placement.hpp).
     Placement::noteDragAnchor(Desktop::focusState()->window());
 
-    if (const auto ACTIVE = monitor->m_activeWorkspace; ACTIVE && window->m_workspace != ACTIVE)
+    // INTO THE SCRATCHPAD WHEN ONE IS SHOWN (owner, fedora, 2026-12-18: "when
+    // I am in scratchpad and I try to drag an app out of dock previews into
+    // scratchpad it hides scratchpad instead"). The window went to the desktop
+    // under it, and focusing a window outside a shown special hides it. Now it
+    // joins the scratchpad the user is looking at -- unless its app is never
+    // to go there (Get Info), which keeps the old way.
+    const auto SHOWN = Scratchpad::shownOn(monitor);
+    if (SHOWN && !windowNeverScratchpad(window)) {
+        if (window->m_workspace != SHOWN)
+            Scratchpad::moveWindowTo(window, SHOWN);
+    } else if (const auto ACTIVE = monitor->m_activeWorkspace; ACTIVE && window->m_workspace != ACTIVE)
         Desktop::globalWindowController()->moveWindowToWorkspace(window, ACTIVE);
 
     const float SCALE = std::max(monitor->m_scale, 0.01F);
