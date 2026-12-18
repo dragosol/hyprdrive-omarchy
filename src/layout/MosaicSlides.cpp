@@ -1,6 +1,7 @@
 // Mosaic: desktop slides -- what a sliding canvas desktop draws, the slide tail, the swipe
 // stretch. Split out of Mosaic.cpp; the state is still there (MosaicParts.hpp).
 #include "MosaicParts.hpp"
+#include "Scratchpad.hpp"
 
 namespace Hyprdrive::Mosaic {
 
@@ -165,10 +166,56 @@ namespace Hyprdrive::Mosaic {
         }
     }
 
+    // A SCRATCHPAD SLIDES ALL ITS WINDOWS AWAY (owner, fedora, 2026-12-18:
+    // "when scratchpad animates away (slides down) it doesn't slide all the
+    // windows down all the way because they extend past the top end of the
+    // screen, so they need to go down further or faster"). Hyprland slides a
+    // special exactly a screen away and fades it out on the same clock: a
+    // canvas window hanging over the far edge ended the slide still on
+    // screen, fading where it stopped. The desktop rules, for a scratchpad on
+    // the canvas: a window out of view at home is out of the slide, coming or
+    // going; going, the slide -- and its fade -- run on until the last window
+    // that was in view is past the edge (extendSlide), leaving at the speed
+    // it started. general:scratchpad_slide_clears, on.
+    static bool specialSlide(const PHLWINDOW& w, const PHLWORKSPACE& ws, const PHLMONITOR& monitor) {
+        static auto& ON = Hyprdrive::Config::valueRef<Hyprlang::INT>("plugin:hyprdrive:general:scratchpad_slide_clears");
+        if (!*ON || !Hyprdrive::Scratchpad::isScratchpad(ws) || !ws->m_alpha)
+            return false;
+        auto* A = canvasOf(ws);
+        if (!A || !A->holds(w))
+            return false;
+        auto&      OFFV = ws->m_renderOffset;
+        const bool ANIM = OFFV->isBeingAnimated();
+        // This slide's extension is spent once the slide is over or another
+        // began (Hyprland set that one's own config: none to put back).
+        if (A->m_slide.tail) {
+            const auto G = OFFV->goal();
+            if (!ANIM || std::abs(G.x - A->m_slide.tailGoal.x) >= 0.5 || std::abs(G.y - A->m_slide.tailGoal.y) >= 0.5) {
+                A->m_slide.prevConfig.reset();
+                A->m_slide.tailConfig.reset();
+                A->m_slide.tail = false;
+            }
+        }
+        const auto OFF = OFFV->value();
+        if (!ANIM && std::abs(OFF.x) < 0.5 && std::abs(OFF.y) < 0.5)
+            return false;
+        if (A->zoomed() || A->zoomPending())
+            return false;
+        // Going (fading to nothing): carried until clear, the fade with it.
+        if (ANIM && !A->m_slide.tail && ws->m_alpha->goal() <= 0.F && A->extendSlide()) {
+            if (const auto CFG = A->m_slide.tailConfig)
+                ws->m_alpha->setConfig(CFG);
+        }
+        const CBox MON{monitor->m_position, monitor->m_size};
+        return w->getFullWindowBoundingBox().intersection(MON).empty();
+    }
+
     bool hideDuringSlide(const PHLWINDOW& w, const PHLMONITOR& monitor) {
         if (!w || !monitor || w->isFloating() || Hyprdrive::Compat::pinned(w))
             return false;
         const auto WS = w->m_workspace;
+        if (WS && Hyprdrive::Compat::isSpecial(WS) && WS->m_renderOffset)
+            return specialSlide(w, WS, monitor);
         if (!WS || Hyprdrive::Compat::isSpecial(WS) || !WS->m_renderOffset)
             return false;
         const auto OFF  = WS->m_renderOffset->value();
