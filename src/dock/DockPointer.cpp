@@ -1114,7 +1114,9 @@ std::string debugMenuReport(PHLMONITOR monitor) {
     // Last, the icons of the apps with a class: where a test hovers to open a pane.
     std::string icons;
     for (const auto& I : layout(monitor).items)
-        if (!I.wmClass.empty())
+        if (I.scratchpad)
+            icons += std::format("\n scratchpad {} {}", I.scratchpadName.empty() ? "-" : I.scratchpadName, BOX(I.iconBox));
+        else if (!I.wmClass.empty())
             icons += std::format("\n icon {} {}", I.wmClass, BOX(I.iconBox));
         else if (!I.uri.empty())
             icons += std::format("\n location {} {}", I.uri, BOX(I.iconBox));

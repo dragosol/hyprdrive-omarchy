@@ -522,6 +522,10 @@ namespace Hyprdrive::Mosaic {
             g_super = ESuper::SPENT;
             dropSuperLabels(); // a Super+click or Super+drag: no titles over it
         }
+        if (PRESSED && e.button == BTN_LEFT && (blocked || modsNow() != 0 || (g_layoutManager && g_layoutManager->dragController()->target())))
+            if (const auto M = Desktop::focusState()->monitor(); M && M->m_activeSpecialWorkspace)
+                trace(std::format("click zoom skipped in {}: blocked={} mods={} drag={}", M->m_activeSpecialWorkspace->m_name, blocked, modsNow(),
+                                  g_layoutManager && g_layoutManager->dragController()->target() ? 1 : 0));
         if (PRESSED && !blocked && e.button == BTN_LEFT && modsNow() == 0 && !(g_layoutManager && g_layoutManager->dragController()->target()) &&
             clickZoomStart()) {
             g_swallowRelease = true;
@@ -800,39 +804,48 @@ namespace Hyprdrive::Mosaic {
     // (general:scratchpad_click_out still closes one that fits the screen);
     // the bar's hover exit stays. mosaic:click_zoom, on by default.
     static bool clickZoomStart() {
+        // Why a click did not zoom, while a scratchpad is shown (the trace):
+        // there the refusal hands the click to the click-out, which closes it.
+        const auto why = [](const char* reason) {
+            const Vector2D WP  = g_pInputManager->getMouseCoordsInternal();
+            const auto     WM  = State::monitorState()->query().vec(WP).run();
+            if (WM && WM->m_activeSpecialWorkspace)
+                trace(std::format("click zoom refused at {:.0f},{:.0f} in {}: {}", WP.x, WP.y, WM->m_activeSpecialWorkspace->m_name, reason));
+            return false;
+        };
         static auto& ON = Hyprdrive::Config::valueRef<Hyprlang::INT>("plugin:hyprdrive:mosaic:click_zoom");
         if (!*ON || g_super != ESuper::IDLE || g_fingerZoom || g_pInputManager->isConstrained())
-            return false;
+            return why("off/super/finger/constrained");
         if (Hyprdrive::Stacks::isOpen() || Hyprdrive::Dock::menuOpen() || pickerOpen())
-            return false;
+            return why("stack/menu/picker");
         const Vector2D P   = g_pInputManager->getMouseCoordsInternal();
         const auto     MON = State::monitorState()->query().vec(P).run();
         if (!MON || openScrollOverviewForMonitor(MON))
-            return false;
+            return why("no monitor or overview");
         const auto SPECIAL = MON->m_activeSpecialWorkspace;
         if (SPECIAL && !Hyprdrive::Scratchpad::isScratchpad(SPECIAL))
-            return false;
+            return why("not a scratchpad special");
         auto* A = canvasOf(SPECIAL ? SPECIAL : MON->m_activeWorkspace);
         if (!A || !A->canZoomOut())
-            return false;
+            return why("canvas fits the screen");
         // On nothing: no window of what is shown (under a scratchpad, the
         // dimmed desktop's windows are nothing), no layer that takes clicks.
         const auto W = Desktop::viewState()->hitTest().windowAt(P, Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS | Desktop::View::ALLOW_FLOATING);
         if (W && (!SPECIAL || W->m_workspace == SPECIAL))
-            return false;
+            return why("a window there");
         if (SPECIAL)
             for (const auto& WIN : Hyprdrive::Scratchpad::windowsOn(SPECIAL))
                 if (WIN && WIN->m_isMapped && WIN->hasPopupAt(P))
-                    return false;
+                    return why("a popup there");
         Vector2D local;
         PHLLS    found;
         if (Desktop::viewState()->hitTest().layerPopupSurfaceAt(P, MON, &local, &found))
-            return false;
+            return why("a layer popup there");
         for (const auto LEVEL : {ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, ZWLR_LAYER_SHELL_V1_LAYER_TOP})
             if (Desktop::viewState()->hitTest().layerSurfaceAt(P, &MON->m_layerSurfaceLayers[LEVEL], &local, &found))
-                return false;
+                return why("a layer there");
         if (!A->zoomOut())
-            return false;
+            return why("zoomOut refused");
         g_super       = ESuper::ZOOMED;
         g_superCanvas = A;
         g_fingerZoom  = true;
