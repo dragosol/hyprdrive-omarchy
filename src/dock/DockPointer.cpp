@@ -1544,13 +1544,16 @@ bool menuActivate(PHLMONITOR monitor, size_t rowIndex, int inl, const Vector2D& 
         SRow       PICK{.kind = P.kind, .label = B.label, .window = P.window};
         // An "Always Open in" chip is a setting, not an action: it flips and
         // the menu stays up, the chip lit (or not) where the pointer is.
-        if (B.kind == ERow::AlwaysEmptyWorkspace || B.kind == ERow::AlwaysFullscreen) {
+        if (B.kind == ERow::AlwaysEmptyWorkspace || B.kind == ERow::AlwaysFullscreen || B.kind == ERow::AlwaysScratchpad) {
             activateRow(monitor, ITEM, PICK);
             // Re-read in place, not rebuilt: the rows keep the boxes the
             // pointer is being hit-tested against, so the hover does not blink.
             const auto ID = itemDesktopId(ITEM);
             for (auto& C : ROW->inlines)
-                C.on = C.kind == ERow::AlwaysFullscreen ? opensInFullscreen(ID) : C.kind == ERow::AlwaysEmptyWorkspace ? opensInEmptyDesktop(ID) : C.on;
+                C.on = C.kind == ERow::AlwaysFullscreen     ? opensInFullscreen(ID) :
+                       C.kind == ERow::AlwaysEmptyWorkspace ? opensInEmptyDesktop(ID) :
+                       C.kind == ERow::AlwaysScratchpad     ? opensInScratchpad(ID) :
+                                                              C.on;
             return true;
         }
         // A window row's close: the menu stays up for the app's other

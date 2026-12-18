@@ -326,6 +326,7 @@ std::vector<SRow> buildRows(const SItem& item, const PHLMONITOR& monitor) {
         SRow ALWAYS{.kind = ERow::AlwaysOpenIn, .label = "Always Open in", .segmented = true};
         ALWAYS.inlines.push_back({.kind = ERow::AlwaysEmptyWorkspace, .label = "Empty Workspace", .on = opensInEmptyDesktop(ID)});
         ALWAYS.inlines.push_back({.kind = ERow::AlwaysFullscreen, .label = "Fullscreen", .on = opensInFullscreen(ID)});
+        ALWAYS.inlines.push_back({.kind = ERow::AlwaysScratchpad, .label = "Scratchpad", .on = opensInScratchpad(ID)});
         rows.emplace_back(std::move(ALWAYS));
         rows.emplace_back(SRow{.kind = ERow::OpenScratchpad, .label = "Open in Scratchpad", .glyph = MenuGlyph::STASH});
     }

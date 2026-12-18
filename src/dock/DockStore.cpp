@@ -160,14 +160,37 @@ static void toggleIdList(SEmptyDesktopStore& STORE, const char* name, const std:
     STORE.stamp   = std::filesystem::last_write_time(PATH, ec);
 }
 
-static SEmptyDesktopStore g_emptyDesktopStore, g_fullscreenStore, g_hideDockFsStore;
+static SEmptyDesktopStore g_emptyDesktopStore, g_fullscreenStore, g_hideDockFsStore, g_scratchpadAppsStore;
 
 bool opensInEmptyDesktop(const std::string& id) {
     return !id.empty() && Hyprdrive::AppIdentity::StoreIds::contains(idList(g_emptyDesktopStore, "empty-desktop-apps"), id, canonId);
 }
 
 void toggleEmptyDesktop(const std::string& id) {
+    const bool ON = !opensInEmptyDesktop(id);
     toggleIdList(g_emptyDesktopStore, "empty-desktop-apps", id);
+    if (ON && opensInScratchpad(id))
+        toggleOpenScratchpad(id); // one place to open in, not two
+}
+
+// ALWAYS OPEN IN SCRATCHPAD (owner, fedora, 2026-12-18: "dock context menu
+// feature needed: open in -> scratchpad"; the third "Always Open in" chip).
+// `scratchpad-apps`, beside the others. Exclusive with Empty Workspace (two
+// places to open in) and with Get Info's Never Move to Scratchpad: ticking
+// one takes the app off the other.
+bool opensInScratchpad(const std::string& id) {
+    return !id.empty() && Hyprdrive::AppIdentity::StoreIds::contains(idList(g_scratchpadAppsStore, "scratchpad-apps"), id, canonId);
+}
+
+void toggleOpenScratchpad(const std::string& id) {
+    const bool ON = !opensInScratchpad(id);
+    toggleIdList(g_scratchpadAppsStore, "scratchpad-apps", id);
+    if (!ON)
+        return;
+    if (opensInEmptyDesktop(id))
+        toggleEmptyDesktop(id);
+    if (neverMovesToScratchpad(id))
+        toggleNeverScratchpad(id);
 }
 
 bool opensInFullscreen(const std::string& id) {
@@ -228,7 +251,10 @@ bool neverMovesToScratchpad(const std::string& id) {
 }
 
 void toggleNeverScratchpad(const std::string& id) {
+    const bool ON = !neverMovesToScratchpad(id);
     toggleIdList(g_scratchpadNeverStore, "scratchpad-never-apps", id);
+    if (ON && opensInScratchpad(id))
+        toggleOpenScratchpad(id); // never in it, so not always into it either
     std::error_code ec;
     if (const auto PATH = idListPath("scratchpad-never-apps"); !PATH.empty() && std::filesystem::exists(PATH, ec))
         std::filesystem::permissions(PATH, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, ec);
