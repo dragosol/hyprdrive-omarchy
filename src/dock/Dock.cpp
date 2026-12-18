@@ -878,6 +878,24 @@ void onWindowOpen(const PHLWINDOW& window) {
     const bool MAIN  = Hyprdrive::WindowPlacement::mainWindow(window) ||
         (INSCRATCH && !window->isFloating() && window->backend().parent() == nullptr && !window->backend().traits().modal);
     const bool EMPTY = MAIN && opensInEmptyDesktop(ID);
+    // ALWAYS OPEN IN SCRATCHPAD (2026-12-18): a main window of a listed app,
+    // launched any way at all, goes onto the scratchpad, which comes up with
+    // it focused (as Open in Scratchpad). Not one born there already.
+    if (MAIN && !INSCRATCH && !window->isFloating() && opensInScratchpad(ID)) {
+        g_pEventLoopManager->doLater([REF = PHLWINDOWREF{window}] {
+            const auto W   = REF.lock();
+            const auto MON = W && W->mapped() && W->m_workspace ? W->m_workspace->m_monitor.lock() : PHLMONITOR{};
+            if (!MON || Scratchpad::isScratchpad(W->m_workspace))
+                return;
+            const auto SCRATCH = Scratchpad::ensureDefault(MON);
+            if (!SCRATCH)
+                return;
+            Scratchpad::moveWindowTo(W, SCRATCH);
+            Scratchpad::show(SCRATCH);
+            Desktop::focusState()->fullWindowFocus(W, Desktop::FOCUS_REASON_SWITCH_TO_WINDOW_HARD);
+        });
+        return;
+    }
     const bool SPECIAL = (!window->m_workspace || Hyprdrive::Compat::isSpecial(window->m_workspace)) && !(EMPTY && INSCRATCH);
     const bool FULL    = MenuModel::shouldOpenFullscreen({.listed   = opensInFullscreen(ID),
                                                           .floating = window->isFloating(),

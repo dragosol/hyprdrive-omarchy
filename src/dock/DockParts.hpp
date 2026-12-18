@@ -553,6 +553,8 @@ extern bool opensInEmptyDesktop(const std::string& id);
 extern void toggleEmptyDesktop(const std::string& id);
 extern bool opensInFullscreen(const std::string& id);
 extern void toggleOpenFullscreen(const std::string& id);
+extern bool opensInScratchpad(const std::string& id);    // `scratchpad-apps` (DockStore.cpp)
+extern void toggleOpenScratchpad(const std::string& id);
 // HIDE DOCK IN FULLSCREEN, per app (owner, 2026-11-12: "an option under dock
 // context menu in get info for specific apps to not show dock in fullscreen"):
 // `hide-dock-fullscreen-apps`, beside the other two lists.
@@ -1084,8 +1086,9 @@ enum class ERow : uint8_t {
     WindowSize,       // the split row; its segments are Maximize and Fullscreen
     Maximize,         // segment: toggles FSMODE_MAXIMIZED on the row's window
     Fullscreen,       // segment: toggles FSMODE_FULLSCREEN on the row's window
-    AlwaysOpenIn,     // the chips row; its chips are AlwaysEmptyWorkspace and AlwaysFullscreen
+    AlwaysOpenIn,     // the chips row; its chips are AlwaysEmptyWorkspace, AlwaysFullscreen and AlwaysScratchpad
     AlwaysFullscreen, // chip: the app's main windows open fullscreen
+    AlwaysScratchpad, // chip: the app's main windows open on the scratchpad (2026-12-18)
     // user, 2026-11-11: "add a close glyph next to the 'move to scratchpad'
     // button", and the window menu's Close row: asks THE row's window to close
     // (sendClose, as the overview's close-X), never a kill.

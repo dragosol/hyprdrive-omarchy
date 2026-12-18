@@ -610,6 +610,11 @@ void activateItem(PHLMONITOR monitor, const SItem& item, bool shift, bool ctrl =
         launchInEmptyWorkspace(monitor, item);
         return;
     }
+    // ...and on the scratchpad, one set to always open there.
+    if (opensInScratchpad(itemDesktopId(item)) && itemWindows(item).empty()) {
+        launchInScratchpad(monitor, item);
+        return;
+    }
 
     // Scroll cycles. Click does not. CTRL+click is the leftover cycle from Y4
     // (scoped to this desktop when the app is here, otherwise the whole app).
@@ -888,6 +893,7 @@ void activateRow(PHLMONITOR monitor, const SItem& item, const SRow& row) {
         case ERow::Favorite: toggleFavorite(itemDesktopId(item)); return;
         case ERow::AlwaysEmptyWorkspace: toggleEmptyDesktop(itemDesktopId(item)); return;
         case ERow::AlwaysFullscreen: toggleOpenFullscreen(itemDesktopId(item)); return;
+        case ERow::AlwaysScratchpad: toggleOpenScratchpad(itemDesktopId(item)); return;
         // The segmented rows themselves are not buttons; their segments are.
         case ERow::WindowSize:
         case ERow::AlwaysOpenIn: return;
