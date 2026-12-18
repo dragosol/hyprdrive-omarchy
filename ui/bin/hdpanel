@@ -2105,6 +2105,59 @@ def cmd_search_prefs(args):
     return 0
 
 
+DOCK_HIDDEN = STATE / "dock-hidden-apps"
+
+
+def dock_hidden_read():
+    """The plugin's Hide from Dock list: one desktop id per line (DockStore.cpp)."""
+    try:
+        text = DOCK_HIDDEN.read_text(errors="replace")
+    except OSError:
+        return []
+    return [l.rstrip(" \t\r") for l in text.split("\n") if l.rstrip(" \t\r")]
+
+
+def dock_app_name(desktop_id):
+    """An app's Name= from its desktop entry, or the id when none is found."""
+    fn = desktop_id if desktop_id.endswith(".desktop") else desktop_id + ".desktop"
+    dirs = [os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local/share")]
+    dirs += (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
+    dirs += [os.path.expanduser("~/.local/share/flatpak/exports/share"), "/var/lib/flatpak/exports/share"]
+    for d in dirs:
+        try:
+            with open(os.path.join(d, "applications", fn), encoding="utf-8", errors="replace") as f:
+                main = False
+                for line in f:
+                    line = line.strip()
+                    if line.startswith("["):
+                        main = line == "[Desktop Entry]"
+                    elif main and line.startswith("Name="):
+                        return line[5:] or desktop_id
+        except OSError:
+            continue
+    return desktop_id[:-8] if desktop_id.endswith(".desktop") else desktop_id
+
+
+def dock_hidden_summary():
+    """The Dock section's Hidden from Dock list, as `dump` hands it to the panel."""
+    return [{"id": i, "label": dock_app_name(i), "kind": "Hidden from the dock"} for i in dock_hidden_read()]
+
+
+def cmd_dock_hidden(args):
+    """dock-hidden unhide ID
+
+    The Dock section's Show button: the app comes back to the dock. The list
+    is written back whole (0600); the plugin watches the directory."""
+    if len(args) != 2 or args[0] != "unhide":
+        raise SystemExit("hdpanel: dock-hidden unhide ID")
+    ids = [i for i in dock_hidden_read() if i != args[1]]
+    STATE.mkdir(parents=True, exist_ok=True)
+    replace_file(DOCK_HIDDEN, "".join(i + "\n" for i in ids))
+    os.chmod(DOCK_HIDDEN, 0o600)
+    print(json.dumps({"ok": True, "dockHidden": dock_hidden_summary()}))
+    return 0
+
+
 def dump():
     store = load_store()
     live = live_keys()
@@ -2165,6 +2218,7 @@ def dump():
         "actions": ACTIONS,
         "directions": DIRECTIONS,
         "searchPrefs": search_prefs_summary(),
+        "dockHidden": dock_hidden_summary(),
     }
 
 
@@ -2553,6 +2607,7 @@ def main(argv):
         "capture": cmd_capture,
         "refresh": cmd_refresh,
         "search-prefs": cmd_search_prefs,
+        "dock-hidden": cmd_dock_hidden,
         "omarchy-sync": cmd_omarchy_sync,
     }.get(cmd)
     if not fn:

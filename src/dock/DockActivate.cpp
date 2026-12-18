@@ -880,6 +880,7 @@ void activateRow(PHLMONITOR monitor, const SItem& item, const SRow& row) {
         case ERow::InfoAttnFocus: toggleAttention(row.exec, false); return;
         case ERow::InfoAttnNever: toggleAttention(row.exec, true); return;
         case ERow::InfoNeverScratchpad: toggleNeverScratchpad(row.exec); return;
+        case ERow::InfoHideFromDock: toggleHiddenFromDock(row.exec); return;
 
         case ERow::InfoReveal:
             // In the user's file manager (Locations::reveal).

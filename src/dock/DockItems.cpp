@@ -42,6 +42,11 @@ bool interesting(const PHLWINDOW& window, const SInterestCfg& cfg) {
     if (window->m_ruleApplicator && window->m_ruleApplicator->m_tagKeeper.isTagged("hyprdrive-nodock"))
         return false;
 
+    // An app hidden from the dock (Get Info, the settings panel): none of
+    // its windows is a dock item, on any desktop.
+    if (hiddenFromDock(AppSearch::idForClass(Hyprdrive::AppIdentity::groupKey(window))))
+        return false;
+
     if (!cfg.isolate)
         return true;
 
@@ -121,6 +126,8 @@ std::vector<SItem> buildDockItems() {
                 });
                 continue;
             }
+            if (hiddenFromDock(ID))
+                continue; // hidden from the dock, pinned or not
             const auto* ENTRY = AppSearch::entryForId(ID);
             // A favourite nothing on this machine provides is dropped rather
             // than drawn as a blank slot: the seed is the user's HOST list and
@@ -329,6 +336,7 @@ SItemsKey itemsKey() {
     key.inventory  = AppSearch::inventoryGeneration();
     key.icons      = AppSearch::iconIndexGeneration();
     key.overrides  = IconOverrides::generation();
+    key.hidden     = hiddenFromDockDigest();
 
     const bool ISOLATE_WS = isolateNow();
     key.config            = (Config::getValue<bool>(KEY_SHOW_FAVORITES) ? 1U : 0U) |      //

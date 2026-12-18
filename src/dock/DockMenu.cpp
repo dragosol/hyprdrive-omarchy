@@ -631,6 +631,12 @@ std::vector<SRow> infoRows(const SItem& item) {
     if (const auto ID = itemDesktopId(item); !ID.empty())
         rows.emplace_back(SRow{.kind = ERow::InfoNeverScratchpad, .label = "Never Move to Scratchpad", .exec = ID,
                                .glyph = neverMovesToScratchpad(ID) ? MenuGlyph::CHECK : ""});
+    // HIDE FROM DOCK (owner, 2026-12-18: "completely hides the app ... just
+    // never shows it"): the app's icon and its windows' previews leave the
+    // dock on every desktop. Its windows stay open. Shown again from the
+    // settings panel (Dock > Hidden from Dock), as its icon is gone.
+    if (const auto ID = itemDesktopId(item); !ID.empty())
+        rows.emplace_back(SRow{.kind = ERow::InfoHideFromDock, .label = "Hide from Dock", .exec = ID, .glyph = hiddenFromDock(ID) ? MenuGlyph::CHECK : ""});
     // App Icon (user, 2026-10-13): change it right here rather than hunting
     // for the app in the settings panel. Only an app with a desktop id can
     // have an override -- that is what the store is keyed on.

@@ -184,6 +184,11 @@ var sections = [
         { type: "toggle", key: P + "dock:isolate_workspaces", label: "Current desktop only, always",
           desc: "The dock lists only the current desktop's apps and windows, outside the overview too." }
       ]},
+      { title: "Hidden from Dock", rows: [
+        { type: "searchlist", list: "dockHidden", label: "Hidden apps",
+          desc: "Apps you chose Hide from Dock for in their Get Info. The dock never shows them, pinned or running, and has no previews of their windows. Their windows stay open.",
+          empty: "Nothing is hidden. Right-click an app or a window preview, open Get Info and check Hide from Dock." }
+      ]},
       { title: "Clicking", rows: [
         { type: "toggle", key: P + "dock:pointer_to_window", label: "Pointer follows to the window",
           desc: "Clicking a window preview, or Ctrl+clicking an app, moves the pointer to the middle of the window it brings up. A plain click on an app leaves the pointer on the dock, so a second click can minimize it again." },

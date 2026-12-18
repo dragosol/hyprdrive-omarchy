@@ -1645,6 +1645,14 @@ bool menuActivate(PHLMONITOR monitor, size_t rowIndex, int inl, const Vector2D& 
         ROW->glyph = neverMovesToScratchpad(ROW->exec) ? MenuGlyph::CHECK : "";
         return true;
     }
+    // Hidden, the app's icon and previews are gone: the menu goes with them.
+    if (ROW->kind == ERow::InfoHideFromDock) {
+        const auto ID = ROW->exec;
+        closeMenu();
+        dismissHoverPanelNow(); // a preview's menu: its pane is the app's
+        toggleHiddenFromDock(ID);
+        return true;
+    }
     // The attention pair: exclusive, so both rows are re-read.
     if (ROW->kind == ERow::InfoAttnFocus || ROW->kind == ERow::InfoAttnNever) {
         const auto ID = ROW->exec;

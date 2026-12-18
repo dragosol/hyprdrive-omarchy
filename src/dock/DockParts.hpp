@@ -571,6 +571,12 @@ extern void attentionNeverCleared(const std::string& id);
 // `scratchpad-never-apps` (DockStore.cpp); the refusal is DockScratchpad.cpp.
 extern bool neverMovesToScratchpad(const std::string& id);
 extern void toggleNeverScratchpad(const std::string& id);
+// HIDDEN FROM THE DOCK, per app (Get Info + the settings panel; owner,
+// 2026-12-18): `dock-hidden-apps` (DockStore.cpp). DockItems.cpp leaves the
+// app out; the digest is part of the item key.
+extern bool     hiddenFromDock(const std::string& id);
+extern uint64_t hiddenFromDockDigest();
+extern void     toggleHiddenFromDock(const std::string& id);
 // A preview's click: the window on its desktop, the pointer with it.
 extern void goToPreviewWindow(PHLMONITOR monitor, PHLWINDOW window);
 // DockFullscreen.cpp: the monitor's desktop shows a fullscreen window the dock
@@ -658,6 +664,7 @@ struct SItemsKey {
     uint64_t  inventory  = 0;
     uint64_t  icons      = 0;
     uint64_t  overrides  = 0; // the settings panel's per-app icons
+    uint64_t  hidden     = 0; // the apps hidden from the dock (Get Info, the panel)
     long long activeWs   = 0;
     uint32_t  config     = 0;
 
@@ -1061,6 +1068,7 @@ enum class ERow : uint8_t {
     InfoAttnFocus,  // Focus When It Needs Attention: a check, flips in place (exec = desktop id; owner, 2026-11-26)
     InfoAttnNever,  // Never Ask for Attention: the same, exclusive with the one above
     InfoNeverScratchpad, // Never Move to Scratchpad: a check, flips in place (exec = desktop id; owner, 2026-11-28)
+    InfoHideFromDock,    // Hide from Dock: the app leaves the dock, the menu closes (exec = desktop id; owner, 2026-12-18)
     InfoCopyAll,
     InfoBack,
     // The overview, filtered on the app (user, 2026-09-24).
