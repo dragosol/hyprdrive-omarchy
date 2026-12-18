@@ -2079,6 +2079,14 @@ namespace Hyprdrive::Mosaic {
                                                       R->y + R->h <= m_canvasOffset.y + AREA->h + 0.5 ?
                                                   "in view" :
                                                   "PARTLY OUT"));
+            if (traceOn()) {
+                const Vector2D P = g_pInputManager->getMouseCoordsInternal();
+                const auto     U = Desktop::viewState()->hitTest().windowAt(P, Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS | Desktop::View::ALLOW_FLOATING);
+                trace(std::format("zoom in done: pointer {:.0f},{:.0f} over {}", P.x, P.y,
+                                  U ? std::format("{} ({}) at {:.0f},{:.0f}", U->m_class, U->m_workspace ? U->m_workspace->m_name : std::string{"?"}, U->positionAnimation()->value().x,
+                                                  U->positionAnimation()->value().y) :
+                                      std::string{"nothing"}));
+            }
             for (const auto& E : m_entries)
                 if (const auto T = E.target.lock())
                     MosaicDrive::release(T->window());
