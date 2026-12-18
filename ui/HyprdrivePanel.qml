@@ -664,6 +664,22 @@ Item {
     }
   }
   Process { id: copyProc }
+  function reloadHyprdrive() {
+    if (updPath === "" || reloadProc.running) return
+    reloadProc.command = [updPath, "reload"]
+    reloadProc.running = true
+  }
+  Process {
+    id: reloadProc
+    property string said: ""
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: reloadProc.said = String(text || "").trim()
+    }
+    onExited: function(exitCode) {
+      root.showToast(exitCode === 0 ? "Hyprdrive reloaded" : (reloadProc.said.split("\n").pop() || "Reload failed"))
+    }
+  }
 
   // --------------------------------------------------------------- processes
   Process {
@@ -2545,6 +2561,39 @@ Item {
                   cursorShape: Qt.PointingHandCursor
                   onClicked: root.updateClicked()
                 }
+              }
+            }
+            // RELOAD HYPRDRIVE (owner, 2026-12-18: "add a button under the
+            // update button in settings to reload hyprdrive"): `hyprdrive
+            // reload` -- the plugin unloaded and loaded again from its
+            // installed copy, then the config re-read. Refused, with its own
+            // words, when Hyprland itself was updated since login.
+            Rectangle {
+              id: reloadPill
+              visible: root.updPath !== ""
+              width: reloadText.implicitWidth + Style.space(14)
+              height: Style.space(18)
+              radius: Style.space(9)
+              color: reloadMouse.containsMouse && !reloadProc.running ? root.tint(root.fg, 0.14) : root.tint(root.fg, 0.06)
+              border.width: 1
+              border.color: root.hairline
+              Behavior on color { ColorAnimation { duration: root.calm } }
+              Text {
+                id: reloadText
+                textFormat: Text.PlainText
+                anchors.centerIn: parent
+                text: reloadProc.running ? "Reloading\u2026" : "Reload Hyprdrive"
+                color: root.fg
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+              MouseArea {
+                id: reloadMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                enabled: !reloadProc.running
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.reloadHyprdrive()
               }
             }
           }
