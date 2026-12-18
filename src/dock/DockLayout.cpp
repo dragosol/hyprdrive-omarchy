@@ -574,6 +574,12 @@ void updateAutohide(PHLMONITOR monitor, const STally& tally) {
         want      = false;
         immediate = true;
     }
+    // Zoomed out, the dock comes out WITH the zoom (owner, fedora, 2026-12-18:
+    // "when zooming out there still seems to be a delay on the dock revealing
+    // itself"): the show delay is for a pointer brushing the screen's edge,
+    // not for a zoom that asked for the dock.
+    if (!want && !R.shown && zoomHoldsDock(monitor))
+        immediate = true;
     want = want || overlayHoldsDock() || Flight::anyOn(monitor) || zoomHoldsDock(monitor);
 
     if (want == R.shown) {
