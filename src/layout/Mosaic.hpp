@@ -75,8 +75,8 @@ namespace Hyprdrive::Mosaic {
     void onOverviewOpen();
     // The scratchpad's bar exit: a zoomed-out canvas ends, as for an overview.
     void endZoom();
-    // A canvas on `monitor` zoomed out, or on its way out (the dock shows
-    // while it is: dock:show_while_zoomed).
+    // A canvas on `monitor` zoomed out, or on its way out -- not on its way
+    // back in (the dock shows while it is: dock:show_while_zoomed).
     bool zoomedOn(const PHLMONITOR& monitor);
     // A zoomed-out canvas drag (Spring): the window it carries, and handing it
     // to Hyprland as an ordinary Super+drag so a desktop switch takes it along.

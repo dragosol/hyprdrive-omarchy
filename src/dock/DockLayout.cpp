@@ -578,8 +578,15 @@ void updateAutohide(PHLMONITOR monitor, const STally& tally) {
     // "when zooming out there still seems to be a delay on the dock revealing
     // itself"): the show delay is for a pointer brushing the screen's edge,
     // not for a zoom that asked for the dock.
-    if (!want && !R.shown && zoomHoldsDock(monitor))
+    // ...and goes back WITH the zoom (2026-12-18: "the zoom back in and dock
+    // hiding timing also needs to be improved"): the zoom let go of it and
+    // nothing else wants it, so no hide delay either.
+    const bool ZOOMHELD = zoomHoldsDock(monitor);
+    if (!want && !R.shown && ZOOMHELD)
         immediate = true;
+    if (!want && R.shown && R.zoomHeld && !ZOOMHELD)
+        immediate = true;
+    R.zoomHeld = ZOOMHELD;
     want = want || overlayHoldsDock() || Flight::anyOn(monitor) || zoomHoldsDock(monitor);
 
     if (want == R.shown) {
