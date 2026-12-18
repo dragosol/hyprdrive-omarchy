@@ -280,7 +280,9 @@ namespace Hyprdrive::Mosaic {
     bool zoomedOn(const PHLMONITOR& monitor) {
         const auto* A  = liveZoomed();
         const auto  WS = A ? A->workspace() : nullptr;
-        return WS && monitor && WS->m_monitor.lock() == monitor && (A->zoomed() || A->zoomPending());
+        // Not while zooming back in: the dock goes WITH the zoom-in, not after
+        // it (2026-12-18, "the zoom back in and dock hiding timing").
+        return WS && monitor && WS->m_monitor.lock() == monitor && (A->zoomed() || A->zoomPending()) && !A->zoomingIn();
     }
 
 

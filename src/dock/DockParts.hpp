@@ -765,6 +765,7 @@ struct SReveal {
     Time::steady_tp changedAt    = Time::steadyNow(); // start of the slide toward `shown`
     bool            pending      = false;             // a flip is waiting out its delay
     Time::steady_tp pendingSince = Time::steadyNow();
+    bool            zoomHeld     = false; // the zoom held it out at the last update (DockLayout.cpp)
     float           pressure     = 0.F;               // px pushed into the bottom edge
     // X75. The hidden fraction AT THE MOMENT OF THE FLIP. The slide used to be
     // computed from elapsed time alone, so reversing mid-slide restarted the
