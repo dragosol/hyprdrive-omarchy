@@ -2015,6 +2015,10 @@ namespace Hyprdrive::Mosaic {
         bool zoomPending() const {
             return m_zoom.on && m_zoom.to >= 1.0 && !m_zoomed;
         }
+        // Zooming back in: the animation toward full size is running.
+        bool zoomingIn() const {
+            return m_zoom.on && m_zoom.to <= 0.0;
+        }
         // A canvas wider than the screen: there is a zoomed-out view of it.
         bool canZoomOut() const {
             const auto VIEW = canvasViewNow();
@@ -2027,11 +2031,14 @@ namespace Hyprdrive::Mosaic {
         // recording). Until then zoomBoxOf draws toward it.
         void aimZoomIn() {
             m_zoomShift = {};
-            if (const auto F = Desktop::focusState()->window(); F && holds(F))
+            const auto F = Desktop::focusState()->window();
+            if (F && holds(F))
                 if (const auto WANT = revealOffset(F, m_canvasOffset); WANT && (std::abs(WANT->x - m_canvasOffset.x) > 0.5 || std::abs(WANT->y - m_canvasOffset.y) > 0.5)) {
                     if (const auto VIEW = canvasViewNow())
                         m_zoomShift = Vector2D{std::clamp(WANT->x, 0.0, VIEW->maxX), std::clamp(WANT->y, 0.0, VIEW->maxY)} - m_canvasOffset;
                 }
+            trace(std::format("zoom in aims at {} (held={}): offset {:.0f}x{:.0f} shift {:.0f}x{:.0f}", F ? F->metadata().appID() : std::string{"nothing"}, F && holds(F),
+                              m_canvasOffset.x, m_canvasOffset.y, m_zoomShift.x, m_zoomShift.y));
         }
         // Super let go: back in, with the view on the focused window.
         void zoomIn() {
@@ -2063,6 +2070,16 @@ namespace Hyprdrive::Mosaic {
                 layoutCanvas(true);
             }
             m_zoomShift = {};
+            if (traceOn())
+                if (const auto F = Desktop::focusState()->window(); F && holds(F))
+                    if (const auto R = canvasRectOf(F); R)
+                        if (const auto AREA = area())
+                            trace(std::format("zoom in done: {} at canvas {:.0f},{:.0f} {:.0f}x{:.0f}, view {:.0f}x{:.0f} of {:.0f}x{:.0f}: {}", F->metadata().appID(), R->x, R->y, R->w,
+                                              R->h, m_canvasOffset.x, m_canvasOffset.y, AREA->w, AREA->h,
+                                              R->x >= m_canvasOffset.x - 0.5 && R->y >= m_canvasOffset.y - 0.5 && R->x + R->w <= m_canvasOffset.x + AREA->w + 0.5 &&
+                                                      R->y + R->h <= m_canvasOffset.y + AREA->h + 0.5 ?
+                                                  "in view" :
+                                                  "PARTLY OUT"));
             for (const auto& E : m_entries)
                 if (const auto T = E.target.lock())
                     MosaicDrive::release(T->window());
