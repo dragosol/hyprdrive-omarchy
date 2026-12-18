@@ -427,6 +427,22 @@ namespace Hyprdrive::Mosaic {
 
     static CHyprSignalListener g_focusReasonHook; // a focus that is not a hover: g_hoverStale is over
 
+    // A SCRATCHPAD SHOWN AGAIN WHILE ITS CANVAS IS ZOOMED OUT (user,
+    // 2026-12-18: Super held to zoom out, then Super+S a couple of times --
+    // "the scratchpad opens with windows zoomed out ... but cropped to their
+    // original non-zoomed out scale"). Showing a special, Hyprland sets every
+    // window of it to its move animation (CMonitor::setSpecialWorkspace ->
+    // setAnimationsToMove), which clears the "animating in" bit the zoom
+    // draws with (MosaicDrive::drawAt): each window was then cropped to its
+    // small box instead of scaled into it. The zoom draws once more, after.
+    static CHyprSignalListener g_specialShownHook;
+    static void zoomRedrawsShownSpecial(const PHLWORKSPACE& ws) {
+        if (!ws)
+            return;
+        if (auto* A = canvasOf(ws); A && A->zoomed())
+            A->drawZoom();
+    }
+
     // FULLSCREEN THROUGH A RELOAD (FullscreenCarry.hpp). Filled only for the
     // length of one addTiledAlgo / removeAlgo call.
     static std::vector<FullscreenCarry::SCarried> g_carry;
@@ -615,6 +631,7 @@ namespace Hyprdrive::Mosaic {
         stackInit();
         g_desktopShownHook = Event::bus()->m_events.workspace.active.listen([](PHLWORKSPACE ws) { zoomFollowsDesktop(ws); });
         g_floatingHook = Event::bus()->m_events.window.floating.listen([](PHLWINDOW w) { onFloating(w); });
+        g_specialShownHook = Event::bus()->m_events.workspace.specialActive.listen([](PHLWORKSPACE ws, PHLMONITOR) { zoomRedrawsShownSpecial(ws); });
         // Every desktop, not just the canvas: the dock's veto marks a hover
         // stale anywhere (focusUnderPush, which focuses by KEYBIND, marks it
         // again after its own focus).
@@ -627,6 +644,7 @@ namespace Hyprdrive::Mosaic {
     void unregisterLayout(HANDLE handle) {
         g_desktopShownHook.reset();
         g_floatingHook.reset();
+        g_specialShownHook.reset();
         g_focusReasonHook.reset();
         // Before the algo goes: removing it hands the desktops to dwindle.
         saveKept();
