@@ -25,6 +25,10 @@
 #include <unordered_map>
 #include <unordered_set>
 
+namespace Hyprdrive::Mosaic::MosaicDetail {
+    void trace(const std::string& line); // Mosaic.cpp: the Mosaic trace
+}
+
 namespace Hyprdrive::ScratchpadExit {
 
     namespace {
@@ -586,6 +590,7 @@ namespace Hyprdrive::ScratchpadExit {
             if (Desktop::viewState()->hitTest().layerSurfaceAt(P, &monitor->m_layerSurfaceLayers[LEVEL], &local, &found))
                 return false;
 
+        Mosaic::MosaicDetail::trace(std::format("scratchpad click-out at {:.0f},{:.0f}: {} under it, hidden", P.x, P.y, W ? W->m_class : std::string{"nothing"}));
         Scratchpad::hide(SPECIAL);
         g_pHyprRenderer->damageMonitor(monitor);
         swallowed.insert(button);
