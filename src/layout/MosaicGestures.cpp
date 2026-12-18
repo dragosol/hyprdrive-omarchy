@@ -99,6 +99,16 @@ namespace Hyprdrive::Mosaic {
                 if (!w || !w->m_isMapped || w->isHidden() || !w->m_workspace || !w->m_workspace->isVisible() || Fullscreen::controller()->isFullscreen(w) ||
                     (w->m_isX11 && w->isX11OverrideRedirect()) || !w->layoutTarget())
                     return Layout::CORNER_NONE;
+                // UNDER A SHOWN SCRATCHPAD (owner, 2026-12-18: "the reason
+                // clicks on a scratchpad window hide the scratchpad is because
+                // the window resize option for windows on the desktop behind
+                // scratchpad are bleeding through"). The desktop behind is
+                // still "visible", so its windows' zones claimed presses on the
+                // scratchpad's windows: the resize focused the window behind,
+                // and that hid the scratchpad. A special shown on the monitor
+                // covers it -- only its own windows have zones there.
+                if (const auto MON = w->m_monitor.lock(); MON && MON->m_activeSpecialWorkspace && w->m_workspace != MON->m_activeSpecialWorkspace)
+                    return Layout::CORNER_NONE;
                 // Without Super only a TILED window of a mosaic desktop has corners.
                 if (!superHeld && (w->layoutTarget()->floating() || !onMosaic(w)))
                     return Layout::CORNER_NONE;
