@@ -1174,7 +1174,16 @@ namespace Hyprdrive::Mosaic {
         if (vetoHoverFocus(W))
             return false;
         g_hoverStale = false;
-        trace(std::format("hover refresh: {} under the pointer takes the focus", W->metadata().appID()));
+        if (traceOn()) {
+            const auto POS = W->positionAnimation()->value(), SZ = W->sizeAnimation()->value();
+            const auto F   = Desktop::focusState()->window();
+            trace(std::format("hover refresh: {} under the pointer takes the focus (pointer {:.0f},{:.0f}; it {} at {:.0f},{:.0f} {:.0f}x{:.0f}; was {})", W->metadata().appID(), P.x, P.y,
+                              W->m_workspace ? W->m_workspace->m_name : std::string{"?"}, POS.x, POS.y, SZ.x, SZ.y,
+                              F ? std::format("{} at {:.0f},{:.0f} {:.0f}x{:.0f}", F->metadata().appID(), F->positionAnimation()->value().x, F->positionAnimation()->value().y,
+                                              F->sizeAnimation()->value().x, F->sizeAnimation()->value().y) :
+                                  std::string{"nothing"}));
+        } else
+            trace(std::format("hover refresh: {} under the pointer takes the focus", W->metadata().appID()));
         Desktop::focusState()->fullWindowFocus(W, Desktop::FOCUS_REASON_FFM);
         return true;
     }
