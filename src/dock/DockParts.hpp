@@ -1069,7 +1069,6 @@ enum class ERow : uint8_t {
     InfoAttnFocus,  // Focus When It Needs Attention: a check, flips in place (exec = desktop id; owner, 2026-11-26)
     InfoAttnNever,  // Never Ask for Attention: the same, exclusive with the one above
     InfoNeverScratchpad, // Never Move to Scratchpad: a check, flips in place (exec = desktop id; owner, 2026-11-28)
-    InfoHideFromDock,    // Hide from Dock: the app leaves the dock, the menu closes (exec = desktop id; owner, 2026-12-18)
     InfoCopyAll,
     InfoBack,
     // The overview, filtered on the app (user, 2026-09-24).
@@ -1106,6 +1105,7 @@ enum class ERow : uint8_t {
     // string, and SMenu::act -- the overview's handler -- runs it; the dock's
     // own activateRow never sees one.
     Overlay,
+    InfoHideFromDock,    // Hide from Dock: the app leaves the dock, the menu closes (exec = desktop id; owner, 2026-12-18)
 };
 namespace MenuGlyph {
 
