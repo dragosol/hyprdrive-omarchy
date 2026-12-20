@@ -747,6 +747,16 @@ namespace Hyprdrive::Mosaic {
         PHLWORKSPACE workspace() const {
             return m_parent && m_parent->space() ? m_parent->space()->workspace() : PHLWORKSPACE{};
         }
+        // THE UNLOAD'S SURVIVORS (owner, 2026-12-19): an instance Hyprland did
+        // not swap out at removeAlgo drops its listeners, whose code leaves
+        // with this .so (unregisterLayout). Says where it was, for the log.
+        std::string dropListeners() {
+            m_focusHook.reset();
+            m_reloadHook.reset();
+            const auto WS = workspace();
+            return WS ? std::format("{} (id {}), inert {}, monitor {}, {} windows", WS->m_name, WS->m_id, WS->inert(), WS->m_monitor ? WS->m_monitor->m_name : std::string{"none"}, m_entries.size()) :
+                        std::string{"no workspace"};
+        }
         std::optional<Vector2D> naturalOf(const PHLWINDOW& w) const {
             for (const auto& E : m_entries)
                 if (const auto T = E.target.lock(); T && T->window() == w)
