@@ -660,5 +660,13 @@ namespace Hyprdrive::Mosaic {
         HyprlandAPI::removeAlgo(handle, "mosaic");
         if (CARRY)
             reseatFullscreen(CARRIED, "unload");
+        // THE INSTANCES HYPRLAND DID NOT SWAP (owner, 2026-12-19): removeAlgo
+        // swaps the layout only on live workspaces (updateWorkspaceLayouts skips
+        // an inert one, or one with no monitor). A mosaic left on such a
+        // workspace kept its config.reloaded listener, and the load's config
+        // reload called it after dlclose: Hyprland's SEGV in postConfigReload
+        // on fedora (cores 4566 12-14, 348395 12-16, 4822 12-18).
+        for (auto* A : std::vector<CMosaicAlgorithm*>(g_instances))
+            Log::logger->log(Log::WARN, "[hyprdrive] unload: a mosaic layout outlives the unload on {}; its listeners are dropped", A->dropListeners());
     }
 }
