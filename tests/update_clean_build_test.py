@@ -336,6 +336,22 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
         (co / "installed.so").unlink(missing_ok=True)
         rc = m.install("", "x", True, info, rebuild=True)
         expect(rc == 1 and not (co / "installed.so").exists(), "%s: a checkout with local changes is still left alone (rc %s)" % (flavor, rc))
+        # 4b. #7 --discard-local: declining leaves edits intact; confirming
+        # discards tracked edits only (untracked files stay) and builds cleanly.
+        real_ask = m.ask
+        m.ask = lambda prompt, yes: False
+        rc = m.install("", "x", False, info, rebuild=True, discard=True)
+        m.ask = real_ask
+        expect(rc == 0 and (co / "src/core/good.cpp").read_text() == "EVIL-EDITED\n" and not (co / "installed.so").exists(),
+               "%s: --discard-local declined leaves local edits untouched (rc %s)" % (flavor, rc))
+        rc = m.install("", "x", True, info, rebuild=True, discard=True)
+        out = built()
+        expect(rc == 0 and (co / "src/core/good.cpp").read_text() == "GOOD-2\n" and "GOOD-2" in out and "EVIL" not in out,
+               "%s: --discard-local confirmed resets tracked edits and builds cleanly (rc %s, %r)" % (flavor, rc, out))
+        expect((co / "src/core/evil.cpp").is_file(),
+               "%s: --discard-local never deletes untracked files" % flavor)
+        expect(not (co / "src/core/staged.cpp").exists(),
+               "%s: --discard-local removes staged tracked additions cleanly" % flavor)
 
         # 5. shell-stale, asked after a reload: the hdpanel installed with the
         # plugin answers, about the panel the shell loads -- never the hdpanel

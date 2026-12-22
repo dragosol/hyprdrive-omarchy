@@ -9,6 +9,7 @@
   hyprdrive update --rebuild        build and reload the plugin from the version you have
                                     (the settings are newer than the plugin running)
   hyprdrive update --yes            do not ask before installing
+  hyprdrive update --discard-local  discard local edits to tracked files before updating
   hyprdrive update --terminal [...] run `hyprdrive update [...]` in your terminal
                                     (the settings' button; exit 3: no terminal found)
   hyprdrive update --never-check    the settings stop looking for updates on their own
@@ -351,10 +352,10 @@ def published_snapshot(registry):
 
 
 def approved_release(revalidate=False):
-    """{'sha', 'version'} for the published snapshot, or None. The registry is
-    asked with the last ETag; an unchanged one reuses the last answer -- for
-    showing it. An install asks with `revalidate`: the whole registry, read and
-    judged again, no cache at all."""
+    """{'sha', 'version', 'line'} for the published snapshot, or None. The
+    registry is asked with the last ETag; an unchanged one reuses the last
+    answer -- for showing it. An install asks with `revalidate`: the whole
+    registry, read and judged again, no cache at all."""
     cached = {}
     try:
         cached = json.loads(SNAPSHOT_CACHE.read_text())
@@ -362,16 +363,20 @@ def approved_release(revalidate=False):
         pass
     if not isinstance(cached, dict):
         cached = {}
-    usable = not revalidate and cached.get("schema") == CACHE_SCHEMA and "approved" in cached
+    c_app = cached.get("approved")
+    # A cache written before #24 carries no Hyprland line on its approved
+    # commit: ignore it once so line_at() fills it in.
+    has_line = c_app is None or (isinstance(c_app, dict) and isinstance(c_app.get("line"), str))
+    usable = not revalidate and cached.get("schema") == CACHE_SCHEMA and "approved" in cached and has_line
     data = fetch(REGISTRY_URL, REGISTRY_MAX, cached.get("etag") if usable else None)
     if data is None:
-        return cached.get("approved")
+        return c_app
     # THE REGISTRY'S ETAG, TAKEN NOW (review, 2026-11-09): manifest_version_at
-    # below fetches too, and fetch.etag then holds the manifest's. Cached as the
-    # registry's, it never matched again: every check read the whole ~14 MB.
+    # and line_at below fetch too, and fetch.etag then holds theirs. Cached as
+    # the registry's, it never matched again: every check read the whole ~14 MB.
     etag = fetch.etag
     sha = published_snapshot(json.loads(data.decode("utf-8")))
-    approved = {"sha": sha, "version": manifest_version_at(sha)} if sha else None
+    approved = {"sha": sha, "version": manifest_version_at(sha), "line": line_at(sha)} if sha else None
     try:
         CACHE.mkdir(parents=True, exist_ok=True)
         tmp = SNAPSHOT_CACHE.with_suffix(".tmp")
@@ -410,11 +415,15 @@ def check(refresh=False):
     info = install_info()
     installed = parse_version(info.get("version", ""))
     line, have = lines_of(info)
+    src = checkout_dir(info)
+    dirty = dirty_files(src)
     out = {"flavor": FLAVOR, "installed": vstr(installed), "installUrl": INSTALL_URL,
            "disabled": NEVER_CHECK.exists(), "available": False, "latest": None,
            "marketplace": None, "approvedNewer": False, "error": None,
            "line": line, "installedLine": have, "switch": line != have,
-           "unsupported": None if line in LINES else line}
+           "unsupported": None if line in LINES else line,
+           "dirty": bool(dirty), "dirtySource": str(src) if dirty else None,
+           "dirtyFiles": dirty[:8]}
     if (out["disabled"] and not refresh) or out["unsupported"]:
         return out
     cached = None
@@ -422,10 +431,12 @@ def check(refresh=False):
         cached = json.loads(CHECK_CACHE.read_text())
     except (OSError, ValueError):
         pass
+    cached_app = (((cached.get("remote") or {}).get("marketplace") or {}).get("approved")) if isinstance(cached, dict) else None
     if isinstance(cached, dict) and (cached.get("repo") != REPO or cached.get("schema") != CACHE_SCHEMA
-                                     or cached.get("line", OLDEST_LINE) != line):
+                                     or cached.get("line", OLDEST_LINE) != line
+                                     or (isinstance(cached_app, dict) and not isinstance(cached_app.get("line"), str))):
         # another Hyprdrive's answer (the two share the file), an older format,
-        # or another line's (one cached before the lines is the oldest's)
+        # another line's, or a pre-#24 cache without the approved commit's line
         cached = None
     fresh = (isinstance(cached, dict) and not refresh and time.time() - cached.get("checkedAt", 0) < CHECK_TTL)
     remote = cached.get("remote") if fresh else None
@@ -451,13 +462,15 @@ def check(refresh=False):
     out["latest"] = remote.get("latest")
     out["marketplace"] = remote.get("marketplace")
     latest = parse_version((out["latest"] or {}).get("version", ""))
-    approved = parse_version(((out["marketplace"] or {}).get("approved") or {}).get("version", ""))
+    approved_rec = (out["marketplace"] or {}).get("approved") or None
+    approved_matches = bool(approved_rec) and approved_rec.get("line") == line
+    approved = parse_version(approved_rec.get("version", "")) if approved_matches else None
     # An unknown installed version is not "out of date": say nothing.
-    # Another line: the approved commit may be of either line (update reads
-    # which), so it is not announced; any release of the wanted line is an update.
-    out["approvedNewer"] = bool(installed) and not out["switch"] and newer(approved, installed)
+    # The marketplace approves one commit (usually 0.56): only count it when
+    # its HYPRLAND_VERSION matches the running Hyprland line (#24).
+    out["approvedNewer"] = bool(installed) and approved_matches and (out["switch"] or newer(approved, installed))
     out["available"] = (bool(installed) and (newer(latest, installed) or out["approvedNewer"])) \
-        or (out["switch"] and bool(out["latest"]))
+        or (out["switch"] and (bool(out["latest"]) or approved_matches))
     return out
 
 
@@ -524,6 +537,15 @@ def ask(prompt, yes):
         return False
 
 
+def dirty_files(src):
+    """Tracked files with local edits in src, as `git status --porcelain` lines,
+    or [] when clean or unavailable."""
+    if src is None:
+        return []
+    dirty = git(src, "status", "--porcelain", "--untracked-files=no", capture=True)
+    return [l for l in dirty.splitlines() if l.strip()] if dirty else []
+
+
 def checkout_dir(info):
     """The checkout `make install` ran from, if it is this repository's;
     on Omarchy the marketplace's own copy; else a clone of our own."""
@@ -578,7 +600,7 @@ def resolve_commit(src, ref):
     return sha if sha and re.fullmatch(r"[0-9a-f]{40,64}", sha) else None
 
 
-def install(target_ref, label, yes, info, rebuild=False, src=None):
+def install(target_ref, label, yes, info, rebuild=False, src=None, discard=False):
     """One at a time (#15, 2026-11-14: Update clicked again while the first was
     still building -- two builds in one checkout wipe each other's .build/ and
     both fail). The lock is the kernel's, so it goes when this process does,
@@ -587,17 +609,17 @@ def install(target_ref, label, yes, info, rebuild=False, src=None):
         STATE.mkdir(parents=True, exist_ok=True)
         lock = open(STATE / "update.lock", "w")
     except OSError:  # no state directory to lock in: as before the lock
-        return install_locked(target_ref, label, yes, info, rebuild, src)
+        return install_locked(target_ref, label, yes, info, rebuild, src, discard)
     with lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             print("A Hyprdrive update is already running (look for its terminal window). Nothing changed.")
             return 1
-        return install_locked(target_ref, label, yes, info, rebuild, src)
+        return install_locked(target_ref, label, yes, info, rebuild, src, discard)
 
 
-def install_locked(target_ref, label, yes, info, rebuild=False, src=None):
+def install_locked(target_ref, label, yes, info, rebuild=False, src=None, discard=False):
     """Check out target_ref, build, install, reload. rebuild: the checkout as
     it is -- nothing fetched or checked out (`update --rebuild`). src: the
     checkout to build as it is (`install`, the first install), else the one
@@ -623,23 +645,35 @@ def install_locked(target_ref, label, yes, info, rebuild=False, src=None):
             label = "the plugin from v%s" % json.loads(git(src, "show", sha + ":manifest.json", capture=True))["version"]
         except (TypeError, ValueError, KeyError):
             label = "the plugin"
+    dirty = ""
     if src is not None:
         dirty = git(src, "status", "--porcelain", "--untracked-files=no", capture=True)
         if dirty is None:
             print("%s is not a usable git checkout." % src)
             return 1
         if dirty:
-            print("%s has local changes, so it is left alone:\n%s" % (src, dirty))
-            print("Commit or stash them, then run `%s` again." % again)
-            return 1
+            if not discard or first:
+                print("%s has local changes, so it is left alone:\n%s" % (src, dirty))
+                if not first:
+                    print("Commit or stash them, or run `hyprdrive update --discard-local` to discard them and update.")
+                else:
+                    print("Commit or stash them, then run `%s` again." % again)
+                return 1
+            print("%s has local changes to tracked files:\n%s" % (src, dirty))
         print("Checkout: %s" % src)
     else:
         print("No Hyprdrive checkout found: one will be cloned into %s." % CLONE_DIR)
     print(("Rebuilding %s." if rebuild and not first else "Installing %s.") % label)
     # Nothing is fetched, cloned or changed before this answer.
-    if not ask("Go ahead?", yes):
+    prompt = "Discard these local changes and go ahead?" if (dirty and discard and not first) else "Go ahead?"
+    if not ask(prompt, yes):
         print("Nothing changed.")
         return 0
+    if dirty and discard and not first:
+        # Tracked files only (never `git clean`): untracked files stay untouched.
+        if git(src, "reset", "--hard", "HEAD") != 0:
+            print("Could not discard local changes in %s. Nothing changed." % src)
+            return 1
     back = None  # where the checkout was, to go back to if the build fails
     if not rebuild:
         if src is None:
@@ -944,7 +978,15 @@ def describe(r):
     mk = r.get("marketplace")
     if FLAVOR == "omarchy" and mk is not None:
         a, p = mk.get("approved"), mk.get("pending")
-        lines.append("Approved on the marketplace: %s" % (("v" + a["version"]) if a and a.get("version") else "nothing yet"))
+        if a and a.get("version"):
+            a_line = a.get("line")
+            if a_line and a_line != r["line"]:
+                lines.append("Approved on the marketplace: v%s (for Hyprland %s; none approved for %s yet)"
+                             % (a["version"], a_line, r["line"]))
+            else:
+                lines.append("Approved on the marketplace: v%s" % a["version"])
+        else:
+            lines.append("Approved on the marketplace: nothing yet")
         if p:
             lines.append("Waiting for marketplace approval: %s (%s)" % (("v" + p["version"]) if p.get("version") else "a request", p["url"]))
     if r["error"]:
@@ -955,7 +997,7 @@ def describe(r):
 def cmd_update(args):
     flags = set(a for a in args if a.startswith("--"))
     unknown = flags - {"--check", "--json", "--refresh", "--github", "--approved", "--yes", "--terminal",
-                       "--never-check", "--allow-check", "--hold", "--rebuild"}
+                       "--never-check", "--allow-check", "--hold", "--rebuild", "--discard-local"}
     if unknown or any(not a.startswith("--") for a in args):
         print(__doc__)
         return 2
@@ -1025,6 +1067,8 @@ def update(flags):
         print("The settings will look for updates again (at most every 6 hours, while open).")
         return 0
 
+    discard = "--discard-local" in flags
+    dkw = {"discard": True} if discard else {}
     if "--rebuild" in flags:
         # The plugin, built again from the checkout as it is (the settings'
         # "Rebuild the plugin": they are newer than the plugin running). No
@@ -1034,7 +1078,7 @@ def update(flags):
         if why:
             print(why)
             return 1
-        return install("", "the plugin", "--yes" in flags, info, rebuild=True)
+        return install("", "the plugin", "--yes" in flags, info, rebuild=True, **dkw)
 
     checking = "--check" in flags
     r = check(refresh=("--refresh" in flags) or not checking)
@@ -1049,8 +1093,6 @@ def update(flags):
         print("Nothing installed: GitHub could not be reached to confirm the versions.")
         return 1
     switch = r.get("switch")
-    if not switch and not r["latest"] and not r["approvedNewer"]:
-        return 0
     info = install_info()
     yes = "--yes" in flags
     # ANOTHER LINE: the Hyprdrive installed is built for another Hyprland, so
@@ -1060,43 +1102,52 @@ def update(flags):
     latest = r["latest"]
     latest_v = parse_version((latest or {}).get("version", ""))
     approved = ((r.get("marketplace") or {}).get("approved")) or None
-    if switch and approved:
+    approved_wrong_line = False
+    if approved:
         # The marketplace approves ONE commit, of either line: one built for
-        # another Hyprland is never offered (it is read again before building).
+        # another Hyprland is never offered, whether switching lines or not
+        # (#24; it is read again before building).
         try:
-            if line_at(approved["sha"]) != r["line"]:
-                approved = None
+            a_line = approved.get("line") or line_at(approved["sha"])
         except (OSError, ValueError, urllib.error.URLError) as e:
             print("Nothing installed: GitHub could not be reached to read the approved version's Hyprland (%s)."
                   % (getattr(e, "reason", None) or e))
             return 1
+        if a_line != r["line"]:
+            approved = None
+            approved_wrong_line = True
     approved_v = parse_version((approved or {}).get("version", ""))
+    if not switch and not latest and not approved and not ("--approved" in flags and approved_wrong_line):
+        return 0
     if switch and not latest and not approved:
         print("Nothing installed: Hyprdrive has no release for Hyprland %s yet." % r["line"])
         return 1
 
     def from_github():
-        return install(latest["tag"], "%s from GitHub" % latest["tag"], yes, info)
+        return install(latest["tag"], "%s from GitHub" % latest["tag"], yes, info, **dkw)
 
     def from_marketplace(label="the version the marketplace approved", ask=yes):
         # Resolved again from the registry right before building: only the
         # commit the published snapshot names now is installed, never one from
-        # the check's answer or any cache of it (marketplace review, #11392).
+        # the check's answer or any cache of it (marketplace review, #11392),
+        # and its HYPRLAND_VERSION is always verified against the running line (#24).
         try:
             now = approved_release(revalidate=True)
-            # Its line, read again at the commit named now.
-            now_line = line_at(now["sha"]) if switch and now else None
+            now_line = (now.get("line") or line_at(now["sha"])) if now else None
         except (OSError, ValueError, urllib.error.URLError) as e:
             print("Nothing installed: the marketplace's registry could not be read (%s)." % (getattr(e, "reason", None) or e))
             return 1
-        if not now or not newer(parse_version(now.get("version", "")), installed):
+        if not now:
             print("No marketplace-approved version is newer than yours.")
             return 0
-        if switch and now_line != r["line"]:
+        if now_line != r["line"]:
             print("Nothing installed: the version the marketplace approves now is built for Hyprland %s, not %s."
                   % (now_line, r["line"]))
             return 1
-        return install(now["sha"], "v%s, %s" % (now["version"], label), ask, info)
+        if not newer(parse_version(now.get("version", "")), installed):
+            print("No marketplace-approved version is newer than yours.")
+            return 0
+        return install(now["sha"], "v%s, %s" % (now["version"], label), ask, info, **dkw)
 
     if FLAVOR != "omarchy":
         if newer(latest_v, installed):
@@ -1107,7 +1158,7 @@ def update(flags):
     if "--approved" in flags:
         if approved and newer(approved_v, installed):
             return from_marketplace()
-        if switch:
+        if approved_wrong_line or switch:
             print("The marketplace has approved no version for Hyprland %s yet: nothing installed." % r["line"])
             return 1
         print("No marketplace-approved version is newer than yours.")
@@ -1128,7 +1179,7 @@ def update(flags):
         return from_marketplace()  # the newest release IS the approved one
     if not newer(approved_v, installed):
         print("%s%s is not approved on the marketplace yet. You can install it straight from GitHub now,"
-              "\nor wait for the marketplace." % (latest["tag"], (" (for Hyprland %s)" % r["line"]) if switch else ""))
+              "\nor wait for the marketplace." % (latest["tag"], (" (for Hyprland %s)" % r["line"]) if (switch or approved_wrong_line) else ""))
         return from_github()
     # Both: an approved version newer than yours, and a newer one still waiting.
     print("Two choices:\n  a) v%s, the version the marketplace approved\n  g) v%s from GitHub now, without waiting for its approval"
@@ -1143,7 +1194,7 @@ def update(flags):
     if pick.startswith("a"):
         return from_marketplace("approved", True)
     if pick.startswith("g"):
-        return install(latest["tag"], "%s from GitHub" % latest["tag"], True, info)
+        return install(latest["tag"], "%s from GitHub" % latest["tag"], True, info, **dkw)
     print("Nothing changed.")
     return 0
 
