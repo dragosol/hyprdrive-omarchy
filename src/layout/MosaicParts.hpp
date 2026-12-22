@@ -747,6 +747,9 @@ namespace Hyprdrive::Mosaic {
         PHLWORKSPACE workspace() const {
             return m_parent && m_parent->space() ? m_parent->space()->workspace() : PHLWORKSPACE{};
         }
+        SP<Layout::CAlgorithm> parentAlgorithm() const {
+            return m_parent.lock();
+        }
         // THE UNLOAD'S SURVIVORS (owner, 2026-12-19): an instance Hyprland did
         // not swap out at removeAlgo drops its listeners, whose code leaves
         // with this .so (unregisterLayout). Says where it was, for the log.
