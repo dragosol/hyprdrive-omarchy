@@ -168,6 +168,30 @@ int main() {
         check(m.unitsPerMm() > BEFORE, "9: learned toward 60 u/mm");
     }
 
+    // 10. Post-node-loss fallback (#23): after the raw device dies (abort()),
+    //     the first swipe starts while TouchpadRaw is inactive and rescan runs
+    //     one event-loop turn later. Even when raw frames arrive mid-swipe,
+    //     that first swipe stays plain libinput (never cancels or injects),
+    //     and the next swipe gets full raw-finger continuation.
+    {
+        CModel m;
+        m.onFrame(frame({{1, 10, 30}, {2, 20, 30}, {3, 30, 30}}));
+        m.onSwipeBegin(3);
+        m.abort(); // touchpad node lost -> raw reader inactive
+        check(!m.onSwipeBegin(3).cancel && m.mode() == EMode::Native, "10: first swipe after loss passes through");
+        // Deferred rescan reopens the node 1 ms later, mid-swipe.
+        auto o1 = m.onFrame(frame({{4, 10, 30}, {5, 20, 30}, {6, 30, 30}}));
+        auto o2 = m.onFrame(frame({{4, 14, 30}, {5, 24, 30}}));
+        check(!o1.cancel && o1.updates.empty() && !o2.cancel && o2.updates.empty() && m.mode() == EMode::Native,
+              "10: mid-swipe reconnect leaves first swipe on plain libinput");
+        check(!m.onSwipeEnd(true).cancel && m.mode() == EMode::Idle, "10: first swipe end passes through");
+        // Next swipe: raw reader is already active before swipe begin.
+        m.onFrame(frame({{7, 10, 30}, {8, 20, 30}, {9, 30, 30}}));
+        m.onSwipeBegin(3);
+        auto o3 = m.onFrame(frame({{7, 15, 30}, {8, 25, 30}}));
+        check(m.mode() == EMode::Continue && sumX(o3) > 0, "10: subsequent swipe uses raw reader again");
+    }
+
     std::printf("finger_swipe_test: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

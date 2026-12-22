@@ -27,6 +27,9 @@ namespace Hyprdrive::TouchpadRaw {
     void init(FrameFn onFrame, LostFn onLost);
     // Open any touchpad not open yet (device hotplug, config reload, resume).
     void rescan();
+    // Defer rescan() one event-loop turn (safe from inside input/gesture
+    // signal emissions, #23).
+    void scheduleRescan();
     // Is this pointer one of the touchpads being read?
     bool reads(const SP<IPointer>& pointer);
     bool active();

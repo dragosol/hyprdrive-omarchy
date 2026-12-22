@@ -1,4 +1,5 @@
 #include "TouchpadRaw.hpp"
+#include "TouchpadRescan.hpp"
 
 #include <array>
 #include <cerrno>
@@ -44,6 +45,7 @@ namespace Hyprdrive::TouchpadRaw {
         std::vector<std::unique_ptr<SDevice>> g_devices;
         FrameFn                               g_onFrame;
         LostFn                                g_onLost;
+        TouchpadRescan::CScheduler            g_rescan;
 
         void closeDevice(SDevice& d) {
             if (d.source)
@@ -197,17 +199,22 @@ namespace Hyprdrive::TouchpadRaw {
     }
 
     void rescan() {
-        if (!g_pInputManager || !g_pCompositor)
+        g_rescan.cancel();
+        if (!g_pInputManager || !g_pCompositor || g_pCompositor->m_isShuttingDown || !g_pCompositor->m_wlEventLoop)
             return;
-        // Drop what died; a re-created node (resume) is opened again below.
+        // Drop what died (or is mid-teardown); a re-created node (resume) is
+        // opened again below.
         std::erase_if(g_devices, [](const auto& d) {
-            if (d->fd >= 0 && d->pointer)
+            if (d->fd >= 0 && !d->pointer.expired())
                 return false;
             closeDevice(*d);
             return true;
         });
-        for (const auto& P : g_pInputManager->m_pointers) {
-            if (!P || !P->m_isTouchpad)
+        // Snapshot the pointer list before opening devices so nothing mutating
+        // m_pointers can invalidate the loop iterator.
+        const auto POINTERS = g_pInputManager->m_pointers;
+        for (const auto& P : POINTERS) {
+            if (!P || P->isVirtual() || !P->m_isTouchpad)
                 continue;
             const auto NODE = devnodeOf(P);
             if (NODE.empty())
@@ -216,6 +223,12 @@ namespace Hyprdrive::TouchpadRaw {
             if (!OPEN)
                 openDevice(P, NODE);
         }
+    }
+
+    void scheduleRescan() {
+        if (!g_pCompositor || g_pCompositor->m_isShuttingDown || !g_pCompositor->m_wlEventLoop)
+            return;
+        g_rescan.schedule(g_pCompositor->m_wlEventLoop, rescan);
     }
 
     bool reads(const SP<IPointer>& pointer) {
@@ -227,6 +240,7 @@ namespace Hyprdrive::TouchpadRaw {
     }
 
     void shutdown() {
+        g_rescan.shutdown();
         for (auto& d : g_devices)
             closeDevice(*d);
         g_devices.clear();

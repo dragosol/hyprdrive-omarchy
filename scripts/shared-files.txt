@@ -54,3 +54,6 @@ tests/unit/lua_range_test.cpp
 tests/schema_ranges_test.py
 tests/keybinds_gesture_test.py
 scripts/lib/configkeys.py
+# #23: deferred touchpad rescan scheduler and its Wayland event-loop host test
+src/input/TouchpadRescan.hpp
+tests/unit/touchpad_rescan_test.cpp
