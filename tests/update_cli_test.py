@@ -148,6 +148,9 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
                 return None
             o.fetch.etag = "W/1"
             return json.dumps(registry).encode()
+        if url.endswith("/%s/HYPRLAND_VERSION" % A):
+            o.fetch.etag = "W/line"
+            return b"0.56\n"
         raise AssertionError("unexpected fetch " + url)
 
     def fake_json(url, limit=0):
@@ -166,7 +169,7 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
     o.fetch_json = fake_json
     r = o.check(refresh=True)
     mk = r["marketplace"]
-    expect(mk["approved"] == {"sha": A, "version": "1.9.37"}, "approved: the registry's published commit, its manifest's version")
+    expect(mk["approved"] == {"sha": A, "version": "1.9.37", "line": "0.56"}, "approved: the registry's published commit, its manifest's version and line")
     expect(B not in json.dumps(mk), "a SHA in issue text is never taken")
     expect(mk["pending"] == {"issue": 12000, "url": "https://github.com/omacom/omarchy-plugin-marketplace/issues/12000", "version": "1.9.38"},
            "pending: the open request's link and title version only, URL built here")
@@ -213,6 +216,8 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
     expect(picked == [] and rc == 1, "failed refresh + legacy cache: nothing installed")
 
     current = dict(legacy, schema=o.CACHE_SCHEMA, checkedAt=0)  # current format, stale, naming B
+    current["remote"] = {"latest": {"version": "9.9.9", "tag": "v9.9.9", "url": "x"},
+                         "marketplace": {"approved": {"sha": B, "version": "9.9.9", "line": "0.56"}, "pending": None}}
     o.CHECK_CACHE.write_text(json.dumps(current))
     r = o.check(refresh=True)
     expect(r["error"] and r["marketplace"]["approved"]["sha"] == B, "a failed refresh shows a current-format cache, marked as an error")
@@ -225,9 +230,9 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
     # The install path: the check's answer names B (as a cache could), the
     # registry -- read again in full, no ETag -- names A. Only A is built.
     fresh_answer = {"latest": {"version": "9.9.9", "tag": "v9.9.9", "url": "x"},
-                    "marketplace": {"approved": {"sha": B, "version": "9.9.9"}, "pending": None}}
+                    "marketplace": {"approved": {"sha": B, "version": "9.9.9", "line": "0.56"}, "pending": None}}
     o.CHECK_CACHE.write_text(json.dumps({"schema": o.CACHE_SCHEMA, "repo": REPO, "checkedAt": _t.time(), "remote": fresh_answer}))
-    o.SNAPSHOT_CACHE.write_text(json.dumps({"schema": o.CACHE_SCHEMA, "etag": "W/1", "approved": {"sha": B, "version": "9.9.9"}}))
+    o.SNAPSHOT_CACHE.write_text(json.dumps({"schema": o.CACHE_SCHEMA, "etag": "W/1", "approved": {"sha": B, "version": "9.9.9", "line": "0.56"}}))
     real_check = o.check
     o.check = lambda refresh=False: real_check(refresh=False)  # use the cached answer naming B
     picked.clear(); seen.clear()
@@ -565,7 +570,107 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
     picked.clear()
     rc, text = said(q.update, {"--yes"})
     expect(rc == 1 and picked == [], "omarchy switch: the approved commit's line cannot be read: nothing installed")
+    # ISSUE #24: SAME LINE (already on Hyprland 0.57, switch == False).
+    # The approved commit is checked against HYPRLAND_VERSION ALWAYS, not only
+    # when switching lines -- in check(), plain update, --approved, and at
+    # revalidation before building.
+    lines_at[A] = b"0.56\n"
+    approve[0] = A  # marketplace approved v1.9.71 for 0.56
+    qrels[:] = [{"tag_name": "v1.9.72-hl57", "draft": False, "prerelease": False}]
+    (state / "install.json").write_text(json.dumps({"version": "1.9.70", "hyprland": "0.57"}))
+    os.environ["HYPRDRIVE_HYPRLAND_VERSION"] = "0.57"
+    q.SNAPSHOT_CACHE.unlink(missing_ok=True)
+    q.CHECK_CACHE.unlink(missing_ok=True)
+    r = q.check(refresh=True)
+    expect(not r["switch"] and not r["approvedNewer"] and r["available"] and r["marketplace"]["approved"]["line"] == "0.56",
+           "#24 same-line 0.57 check: 0.56 approved commit is not counted as approvedNewer (%r)" % r)
+    expect("for Hyprland 0.56; none approved for 0.57 yet" in q.describe(r),
+           "#24 same-line 0.57 describe: notes the line mismatch (%r)" % q.describe(r))
+    picked.clear()
+    rc, text = said(q.update, {"--approved", "--yes"})
+    expect(rc == 1 and picked == [] and "The marketplace has approved no version for Hyprland 0.57 yet" in text,
+           "#24 same-line 0.57 --approved: refuses 0.56 approved build (%r)" % text)
+    picked.clear()
+    rc, text = said(q.update, {"--yes"})
+    expect(rc == 0 and picked == ["v1.9.72-hl57"] and "is not approved on the marketplace yet" in text,
+           "#24 same-line 0.57 plain update: offers GitHub -hl57 release, never 0.56 approved (%r)" % text)
+    # Same-line 0.57 when already on newest -hl57 (1.9.71) and marketplace approves 1.9.71 (0.56) or newer 0.56:
+    qrels[:] = [{"tag_name": "v1.9.70-hl57", "draft": False, "prerelease": False}]
+    r = q.check(refresh=True)
+    expect(not r["approvedNewer"] and not r["available"],
+           "#24 same-line 0.57: higher 0.56 approved version does not flag available when no newer -hl57 exists (%r)" % r)
+    picked.clear()
+    rc, text = said(q.update, {"--yes"})
+    expect(rc == 0 and picked == [] and "newest" in text,
+           "#24 same-line 0.57 plain update: does not install higher 0.56 approved build (%r)" % text)
+    # Pre-#24 cache without "line" on approved is ignored and refreshed.
+    qrels[:] = [{"tag_name": "v1.9.72-hl57", "draft": False, "prerelease": False}]
+    q.CHECK_CACHE.write_text(json.dumps({"schema": q.CACHE_SCHEMA, "repo": REPO, "line": "0.57", "checkedAt": _t.time(),
+                                         "remote": {"latest": {"version": "1.9.72", "tag": "v1.9.72-hl57", "url": "x", "line": "0.57"},
+                                                    "marketplace": {"approved": {"sha": A, "version": "1.9.71"}, "pending": None}}}))
+    q.SNAPSHOT_CACHE.write_text(json.dumps({"schema": q.CACHE_SCHEMA, "etag": "W/old",
+                                            "approved": {"sha": A, "version": "1.9.71"}}))
+    r = q.check(refresh=False)
+    expect(not r["approvedNewer"] and r["marketplace"]["approved"].get("line") == "0.56",
+           "#24: pre-#24 cache lacking line is refreshed automatically (%r)" % r)
+    # Same-line 0.57 revalidation race: check saw 0.57 B, registry changed to 0.56 A before build.
+    approve[0] = B
+    seen_same = q.check(refresh=True)
+    expect(seen_same["approvedNewer"] and seen_same["marketplace"]["approved"]["line"] == "0.57",
+           "#24 same-line 0.57: 0.57 approved commit IS accepted")
+    approve[0] = A
+    q.check = lambda refresh=False: seen_same
+    picked.clear()
+    rc, text = said(q.update, {"--approved", "--yes"})
+    expect(rc == 1 and picked == [] and "built for Hyprland 0.56, not 0.57" in text,
+           "#24 same-line 0.57 revalidation: refuses commit switched to 0.56 before build (%r)" % text)
+    q.check = real_q_check
+    # Same-line 0.57: unreadable HYPRLAND_VERSION (502) refuses rather than guessing.
+    lines_at[A] = "down"
+    q.SNAPSHOT_CACHE.unlink(missing_ok=True)
+    picked.clear()
+    rc, text = said(q.update, {"--approved", "--yes"})
+    expect(rc == 1 and picked == [], "#24 same-line 0.57: 502 reading approved line installs nothing (%r)" % text)
     os.environ["HYPRDRIVE_HYPRLAND_VERSION"] = "0.56"
+
+    # ISSUE #7: check() reports dirty checkout live, and --discard-local forwards discard=True.
+    dco = home / "checkout-dirty-check"
+    _sp.run(["git", "-c", "init.defaultBranch=main", "init", "-q", str(dco)], check=True)
+    _sp.run(["git", "-C", str(dco), "remote", "add", "origin", "https://github.com/dragosol/Hyprdrive.git"], check=True)
+    (dco / "manifest.json").write_text('{"version": "1.9.70"}')
+    _sp.run(["git", "-C", str(dco), "add", "manifest.json"], check=True)
+    _sp.run(["git", "-C", str(dco), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"], check=True)
+    dn = load("native", home)
+    (state / "install.json").write_text(json.dumps({"version": "1.9.70", "source": str(dco), "hyprland": "0.56"}))
+    dn.fetch_json = lambda url, limit=0: {"tag_name": "v1.9.74"}
+    r_clean = dn.check(refresh=True)
+    expect(not r_clean["dirty"] and r_clean["dirtySource"] is None and r_clean["dirtyFiles"] == [],
+           "#7: clean checkout reports dirty=False")
+    (dco / "manifest.json").write_text('{"version": "1.9.70-local"}')
+    r_dirty = dn.check(refresh=False)  # live even while check cache is fresh
+    expect(r_dirty["dirty"] and r_dirty["dirtySource"] == str(dco) and any("manifest.json" in l for l in r_dirty["dirtyFiles"]),
+           "#7: dirty checkout reported live even on cached check (%r)" % r_dirty)
+    got_discard = []
+    dn.install = lambda ref, label, yes, info, rebuild=False, discard=False: got_discard.append((ref, rebuild, discard)) or 0
+    dn.update({"--yes", "--discard-local"})
+    dn.update({"--rebuild", "--yes", "--discard-local"})
+    expect(got_discard == [("v1.9.74", False, True), ("", True, True)],
+           "#7: --discard-local forwards discard=True to update and --rebuild (%r)" % got_discard)
+
+    # Qt 6.12 Color qualification & panel update UX regression checks.
+    import re as _re
+    panel_qml = (ROOT / "ui/HyprdrivePanel.qml").read_text()
+    expect("import qs.Commons as Commons" in panel_qml, "Qt 6.12: HyprdrivePanel.qml imports qs.Commons as Commons")
+    bare_color = [l.strip() for l in panel_qml.splitlines()
+                  if not l.strip().startswith("//") and _re.search(r"(?<![.\w])Color\.", l)]
+    expect(bare_color == [], "Qt 6.12: no unqualified Color. in HyprdrivePanel.qml (%r)" % bare_color)
+    expect("--discard-local" in panel_qml and "updDirty" in panel_qml and "updApprovedWrongLine" in panel_qml,
+           "#7/#24: HyprdrivePanel.qml handles dirty checkout and wrong-line approved build")
+    sp_path = ROOT / "ui/settings/SettingsPage.qml"
+    if sp_path.is_file():
+        sp_qml = sp_path.read_text()
+        expect("--discard-local" in sp_qml and "updDirty" in sp_qml and "updApprovedWrongLine" in sp_qml,
+               "#7/#24: SettingsPage.qml handles dirty checkout and wrong-line approved build")
 
     # the terminal
     os.environ["PATH"] = str(home / "bin")
