@@ -251,6 +251,8 @@ run dock_menu_model_test tests/unit/dock_menu_model_test.cpp
 run dock_menu_filter_test tests/unit/dock_menu_filter_test.cpp
 run attention_model_test tests/unit/attention_model_test.cpp
 run finger_swipe_test tests/unit/finger_swipe_test.cpp
+# shellcheck disable=SC2046
+run touchpad_rescan_test tests/unit/touchpad_rescan_test.cpp $(pkg-config --cflags --libs wayland-server)
 run workers_test tests/unit/workers_test.cpp src/core/Workers.cpp -pthread
 run terminate_log_test tests/unit/terminate_log_test.cpp src/debug/TerminateLog.cpp
 run demangle_test tests/unit/demangle_test.cpp

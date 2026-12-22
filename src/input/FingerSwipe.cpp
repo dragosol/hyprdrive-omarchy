@@ -93,9 +93,11 @@ namespace Hyprdrive::FingerSwipe {
         g_swipeBegin = Event::bus()->m_events.gesture.swipe.begin.listen([](IPointer::SSwipeBeginEvent e, Event::SCallbackInfo& info) {
             syncConfig();
             // A touchpad that appeared since (hotplug, resume re-creating the
-            // node) is opened at the first swipe it makes.
+            // node) is opened on the next event-loop turn (#23), never
+            // synchronously inside the swipe-begin emission. This first swipe
+            // falls back to plain libinput; later ones get the raw reader.
             if (!TouchpadRaw::active())
-                TouchpadRaw::rescan();
+                TouchpadRaw::scheduleRescan();
             if (g_model.onSwipeBegin(e.fingers).cancel)
                 info.cancelled = true;
         });
