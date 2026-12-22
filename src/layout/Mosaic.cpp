@@ -38,6 +38,7 @@
 #include <hyprland/src/desktop/state/FocusState.hpp>
 #include <hyprland/src/layout/LayoutManager.hpp>
 #include <hyprland/src/layout/supplementary/DragController.hpp>
+#include <hyprland/src/layout/supplementary/WorkspaceAlgoMatcher.hpp>
 #include <hyprland/src/managers/input/InputManager.hpp>
 
 #include <chrono>
@@ -658,15 +659,59 @@ namespace Hyprdrive::Mosaic {
         if (CARRY)
             handOver(CARRIED);
         HyprlandAPI::removeAlgo(handle, "mosaic");
+        // THE INSTANCES HYPRLAND DID NOT SWAP (owner, 2026-12-19; reproduced via
+        // reload_survivor RSV_CASE=unplug, 2026-12-21): removeAlgo calls
+        // updateWorkspaceLayouts(), which skips workspaces that are inert or
+        // have no monitor. Dropping listeners alone leaves CMosaicAlgorithm
+        // itself in CAlgorithm::m_tiled, so the next virtual call after dlclose
+        // (e.g. CFullscreenController::getFsHandlersForWorkspace) SEGVs into
+        // unmapped code. Swap each survivor's tiled algorithm to a fresh
+        // Hyprland-owned fallback from algoMatcher() (never plugin-allocated,
+        // so its deleter lives in Hyprland too) so every CMosaicAlgorithm is
+        // destroyed before dlclose.
+        for (auto* A : std::vector<CMosaicAlgorithm*>(g_instances)) {
+            const auto WHERE   = A->dropListeners();
+            const auto PARENT  = A->parentAlgorithm();
+            const auto WS      = A->workspace();
+            bool       swapped = false;
+            if (CARRY && PARENT && WS && Layout::Supplementary::algoMatcher()) {
+                if (const auto FRESH = Layout::Supplementary::algoMatcher()->createAlgorithmForWorkspace(WS)) {
+                    auto& tiled = const_cast<UP<Layout::ITiledAlgorithm>&>(FRESH->tiledAlgo());
+                    if (tiled) {
+                        // CDwindleAlgorithm::addTarget reads WS->m_monitor without a null check
+                        // (the reason updateWorkspaceLayouts skipped monitor-less workspaces).
+                        // Borrow a live/fallback monitor for the swap alone, then restore m_monitor.
+                        const auto SAVED = WS->m_monitor;
+                        PHLMONITOR borrow;
+                        if (!SAVED) {
+                            borrow = Desktop::focusState()->monitor();
+                            if (!borrow) {
+                                for (const auto& M : State::monitorState()->monitors()) {
+                                    if (M) {
+                                        borrow = M;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (SAVED || borrow) {
+                            if (borrow)
+                                WS->m_monitor = borrow;
+                            PARENT->updateTiledAlgo(std::move(tiled));
+                            if (borrow)
+                                WS->m_monitor = SAVED;
+                            swapped = true;
+                        } else if (const auto SPACE = PARENT->space()) {
+                            SPACE->setAlgorithmProvider(FRESH);
+                            swapped = true;
+                        }
+                    }
+                }
+            }
+            Log::logger->log(Log::WARN, Log::logFnName(), "[hyprdrive] unload: a mosaic layout outlives the unload on {}; {}",
+                             WHERE, swapped ? "swapped to Hyprland's fallback before dlclose" : "its listeners are dropped");
+        }
         if (CARRY)
             reseatFullscreen(CARRIED, "unload");
-        // THE INSTANCES HYPRLAND DID NOT SWAP (owner, 2026-12-19): removeAlgo
-        // swaps the layout only on live workspaces (updateWorkspaceLayouts skips
-        // an inert one, or one with no monitor). A mosaic left on such a
-        // workspace kept its config.reloaded listener, and the load's config
-        // reload called it after dlclose: Hyprland's SEGV in postConfigReload
-        // on fedora (cores 4566 12-14, 348395 12-16, 4822 12-18).
-        for (auto* A : std::vector<CMosaicAlgorithm*>(g_instances))
-            Log::logger->log(Log::WARN, "[hyprdrive] unload: a mosaic layout outlives the unload on {}; its listeners are dropped", A->dropListeners());
     }
 }
