@@ -336,8 +336,11 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
         (co / "installed.so").unlink(missing_ok=True)
         rc = m.install("", "x", True, info, rebuild=True)
         expect(rc == 1 and not (co / "installed.so").exists(), "%s: a checkout with local changes is still left alone (rc %s)" % (flavor, rc))
-        # 4b. #7 --discard-local: declining leaves edits intact; confirming
-        # discards tracked edits only (untracked files stay) and builds cleanly.
+        # 4b. #7 / #19263 --discard-local: declining leaves edits intact; confirming
+        # reverts listed tracked edits only (untracked and newly staged files stay
+        # on disk untouched) and builds cleanly; colliding untracked files, dirs,
+        # symlinks, and staged/deleted replacements are refused without touching
+        # anything.
         real_ask = m.ask
         m.ask = lambda prompt, yes: False
         rc = m.install("", "x", False, info, rebuild=True, discard=True)
@@ -347,11 +350,114 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
         rc = m.install("", "x", True, info, rebuild=True, discard=True)
         out = built()
         expect(rc == 0 and (co / "src/core/good.cpp").read_text() == "GOOD-2\n" and "GOOD-2" in out and "EVIL" not in out,
-               "%s: --discard-local confirmed resets tracked edits and builds cleanly (rc %s, %r)" % (flavor, rc, out))
+               "%s: --discard-local confirmed reverts tracked edits and builds cleanly (rc %s, %r)" % (flavor, rc, out))
         expect((co / "src/core/evil.cpp").is_file(),
                "%s: --discard-local never deletes untracked files" % flavor)
-        expect(not (co / "src/core/staged.cpp").exists(),
-               "%s: --discard-local removes staged tracked additions cleanly" % flavor)
+        expect((co / "src/core/staged.cpp").is_file() and (co / "src/core/staged.cpp").read_text() == "EVIL-STAGED\n",
+               "%s: --discard-local unstages newly added files without deleting them from disk" % flavor)
+        (co / "src/core/staged.cpp").unlink()
+
+        # 4c. #19263 collision guards: NEVER overwrite or delete untracked files,
+        # directories, symlinks, or staged-deleted replacements colliding with a
+        # tracked path or its ancestors.
+        # (i) `git rm --cached` leaving an untracked file at the tracked path.
+        g(co, "rm", "--cached", "src/core/good.cpp")
+        (co / "src/core/good.cpp").write_text("USER-UNTRACKED-NOTES\n")
+        (co / "installed.so").unlink(missing_ok=True)
+        rc = m.install("", "x", True, info, rebuild=True, discard=True)
+        expect(rc == 1 and (co / "src/core/good.cpp").read_text() == "USER-UNTRACKED-NOTES\n" and not (co / "installed.so").exists(),
+               "%s: --discard-local refuses staged-delete + untracked file replacement (rc %s)" % (flavor, rc))
+        (co / "src/core/good.cpp").unlink()
+        g(co, "restore", "--source=HEAD", "--staged", "--worktree", "--", "src/core/good.cpp")
+
+        # (ii) Deleted tracked file replaced by an untracked directory with user files.
+        (co / "src/core/good.cpp").unlink()
+        (co / "src/core/good.cpp").mkdir()
+        (co / "src/core/good.cpp/keep.txt").write_text("KEEP-IN-DIR\n")
+        rc = m.install("", "x", True, info, rebuild=True, discard=True)
+        expect(rc == 1 and (co / "src/core/good.cpp/keep.txt").read_text() == "KEEP-IN-DIR\n" and not (co / "installed.so").exists(),
+               "%s: --discard-local refuses untracked directory at tracked path (rc %s)" % (flavor, rc))
+        shutil.rmtree(co / "src/core/good.cpp")
+        g(co, "restore", "--source=HEAD", "--staged", "--worktree", "--", "src/core/good.cpp")
+
+        # (iii) Deleted tracked file replaced by an empty untracked directory.
+        (co / "src/core/good.cpp").unlink()
+        (co / "src/core/good.cpp").mkdir()
+        rc = m.install("", "x", True, info, rebuild=True, discard=True)
+        expect(rc == 1 and (co / "src/core/good.cpp").is_dir() and not (co / "installed.so").exists(),
+               "%s: --discard-local refuses empty untracked directory at tracked path (rc %s)" % (flavor, rc))
+        (co / "src/core/good.cpp").rmdir()
+        g(co, "restore", "--source=HEAD", "--staged", "--worktree", "--", "src/core/good.cpp")
+
+        # (iv) Deleted tracked subtree where an ancestor dir is replaced by an untracked file.
+        shutil.rmtree(co / "src/core")
+        (co / "src/core").write_text("UNTRACKED-ANCESTOR-FILE\n")
+        rc = m.install("", "x", True, info, rebuild=True, discard=True)
+        expect(rc == 1 and (co / "src/core").read_text() == "UNTRACKED-ANCESTOR-FILE\n" and not (co / "installed.so").exists(),
+               "%s: --discard-local refuses untracked file at ancestor of tracked path (rc %s)" % (flavor, rc))
+        (co / "src/core").unlink()
+
+        # (v) Ancestor replaced by an untracked symlink pointing outside the repo.
+        outside = home / ("outside-%s" % flavor)
+        outside.mkdir()
+        (outside / "good.cpp").write_text("OUTSIDE-SECRET\n")
+        os.symlink(outside, co / "src/core")
+        rc = m.install("", "x", True, info, rebuild=True, discard=True)
+        expect(rc == 1 and (co / "src/core").is_symlink() and (outside / "good.cpp").read_text() == "OUTSIDE-SECRET\n",
+               "%s: --discard-local refuses untracked symlink at ancestor of tracked path (rc %s)" % (flavor, rc))
+        (co / "src/core").unlink()
+        g(co, "restore", "--source=HEAD", "--staged", "--worktree", "--", "src/core/good.cpp")
+
+        # (vi) Staged-delete + untracked symlink replacement at tracked path.
+        g(co, "rm", "--cached", "src/core/good.cpp")
+        (co / "src/core/good.cpp").unlink()
+        os.symlink(outside / "good.cpp", co / "src/core/good.cpp")
+        rc = m.install("", "x", True, info, rebuild=True, discard=True)
+        expect(rc == 1 and (co / "src/core/good.cpp").is_symlink() and (outside / "good.cpp").read_text() == "OUTSIDE-SECRET\n",
+               "%s: --discard-local refuses staged-delete + untracked symlink replacement (rc %s)" % (flavor, rc))
+        (co / "src/core/good.cpp").unlink()
+        g(co, "restore", "--source=HEAD", "--staged", "--worktree", "--", "src/core/good.cpp")
+
+        # (vi-b) Gitignored untracked file colliding with a `git rm --cached` tracked path.
+        (co / ".gitignore").write_text(".build/\nsrc/core/good.cpp\n")
+        g(co, "rm", "--cached", "src/core/good.cpp")
+        (co / "src/core/good.cpp").write_text("IGNORED-USER-DATA\n")
+        rc = m.install("", "x", True, info, rebuild=True, discard=True)
+        expect(rc == 1 and (co / "src/core/good.cpp").read_text() == "IGNORED-USER-DATA\n",
+               "%s: --discard-local refuses gitignored untracked file colliding with tracked path (rc %s)" % (flavor, rc))
+        (co / "src/core/good.cpp").unlink()
+        g(co, "restore", "--source=HEAD", "--staged", "--worktree", "--", ".gitignore", "src/core/good.cpp")
+
+        # (vii) Renamed tracked file: destination is kept on disk (unstaged),
+        # original tracked path is restored from HEAD.
+        g(co, "mv", "src/core/good.cpp", "src/core/renamed.cpp")
+        (co / "src/core/renamed.cpp").write_text("USER-RENAMED-EDIT\n")
+        rc = m.install("", "x", True, info, rebuild=True, discard=True)
+        expect(rc == 0 and (co / "src/core/good.cpp").read_text() == "GOOD-2\n"
+               and (co / "src/core/renamed.cpp").read_text() == "USER-RENAMED-EDIT\n",
+               "%s: --discard-local keeps renamed destination on disk and restores HEAD path (rc %s)" % (flavor, rc))
+        (co / "src/core/renamed.cpp").unlink()
+
+        # (viii) TOCTOU guard: a colliding file appearing while waiting at the prompt
+        # aborts without writing anything.
+        (co / "src/core/good.cpp").write_text("EDIT-BEFORE-PROMPT\n")
+        def race_ask(prompt, yes):
+            (co / "src/core/good.cpp").unlink()
+            (co / "src/core/good.cpp").mkdir()
+            (co / "src/core/good.cpp/raced.txt").write_text("RACED-UNTRACKED\n")
+            return True
+        m.ask = race_ask
+        rc = m.install("", "x", False, info, rebuild=True, discard=True)
+        m.ask = real_ask
+        expect(rc == 1 and (co / "src/core/good.cpp/raced.txt").read_text() == "RACED-UNTRACKED\n",
+               "%s: --discard-local re-checks collisions after prompt before writing (rc %s)" % (flavor, rc))
+        shutil.rmtree(co / "src/core/good.cpp")
+        g(co, "restore", "--source=HEAD", "--staged", "--worktree", "--", "src/core/good.cpp")
+        (co / "src/core/evil.cpp").write_text("EVIL-UNTRACKED\n")
+
+        # (ix) Verify `git reset --hard` does not exist anywhere in ui/bin/hyprdrive.
+        expect("reset\", \"--hard" not in (ROOT / "ui/bin/hyprdrive").read_text(),
+               "%s: ui/bin/hyprdrive never runs git reset --hard" % flavor)
 
         # 5. shell-stale, asked after a reload: the hdpanel installed with the
         # plugin answers, about the panel the shell loads -- never the hdpanel

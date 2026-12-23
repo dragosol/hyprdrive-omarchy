@@ -9,7 +9,7 @@
   hyprdrive update --rebuild        build and reload the plugin from the version you have
                                     (the settings are newer than the plugin running)
   hyprdrive update --yes            do not ask before installing
-  hyprdrive update --discard-local  discard local edits to tracked files before updating
+  hyprdrive update --discard-local  revert listed tracked-file edits before updating (keeps untracked files)
   hyprdrive update --terminal [...] run `hyprdrive update [...]` in your terminal
                                     (the settings' button; exit 3: no terminal found)
   hyprdrive update --never-check    the settings stop looking for updates on their own
@@ -525,6 +525,166 @@ def git(src, *args, capture=False):
     return run(["git", "-C", str(src), *args])
 
 
+def git_raw(src, *args):
+    r = subprocess.run(["git", "-C", str(src), *args], capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def parse_status_z(raw):
+    """Parse `git status --porcelain=v1 -z` bytes into [(xy, path, orig_path)]."""
+    if raw is None:
+        return None
+    parts = raw.split(b"\0")
+    entries = []
+    i = 0
+    while i < len(parts):
+        item = parts[i]
+        i += 1
+        if not item:
+            continue
+        if len(item) < 4 or item[2:3] != b" ":
+            return None
+        xy = item[:2].decode("ascii", errors="replace")
+        path = os.fsdecode(item[3:])
+        orig = None
+        if xy[0] in ("R", "C") or xy[1] in ("R", "C"):
+            if i >= len(parts):
+                return None
+            orig = os.fsdecode(parts[i])
+            i += 1
+        entries.append((xy, path, orig))
+    return entries
+
+
+def _ancestors(rel_path):
+    parts = rel_path.split("/")
+    return ["/".join(parts[:k]) for k in range(1, len(parts))]
+
+
+def plan_tracked_discard(src):
+    """Build a strict path-scoped discard plan for tracked edits in src.
+    Never uses `git reset --hard`, never deletes newly staged or untracked
+    files, and refuses if any untracked/ignored file, directory, or symlink
+    sits at, inside, or above a tracked path to be restored.
+
+    Returns (plan, error_message).
+    """
+    raw = git_raw(src, "status", "--porcelain=v1", "-z", "--untracked-files=no")
+    entries = parse_status_z(raw)
+    if entries is None:
+        return None, "%s is not a usable git checkout." % src
+    if not entries:
+        return {"restore": [], "unstage": [], "lines": []}, None
+
+    git_dir_str = git(src, "rev-parse", "--git-dir", capture=True)
+    if git_dir_str:
+        gd = pathlib.Path(git_dir_str)
+        if not gd.is_absolute():
+            gd = pathlib.Path(src) / gd
+        for marker in ("MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"):
+            if (gd / marker).exists():
+                return None, "%s has a git operation in progress (%s); finish or abort it first." % (src, marker)
+
+    restore = []
+    unstage = []
+    lines = []
+    for xy, path, orig in entries:
+        x = xy[0]
+        if "U" in xy or xy in ("AA", "DD"):
+            return None, "%s has an unresolved merge conflict at %s; resolve it first." % (src, path)
+        if x in ("A", "C"):
+            # Newly added/copied in index (not in HEAD): only unstage so the
+            # user's file on disk is kept untouched.
+            unstage.append(path)
+            lines.append("%s %s (will be unstaged and kept on disk)" % (xy, path))
+        elif x == "R" and orig is not None:
+            # Renamed: unstage the new path (kept on disk) and restore the
+            # original tracked path from HEAD.
+            unstage.append(path)
+            restore.append(orig)
+            lines.append("%s %s -> %s (will restore %s and keep %s on disk)" % (xy, orig, path, orig, path))
+        else:
+            restore.append(path)
+            lines.append("%s %s" % (xy, path))
+
+    restore = sorted(set(restore))
+    unstage = sorted(set(unstage))
+
+    if restore:
+        tree_raw = git_raw(src, "ls-tree", "-z", "HEAD", "--", *[":(literal)" + p for p in restore])
+        if tree_raw is None:
+            return None, "Could not inspect HEAD paths in %s." % src
+        head_modes = {}
+        for rec in tree_raw.split(b"\0"):
+            if not rec or b"\t" not in rec:
+                continue
+            meta, name = rec.split(b"\t", 1)
+            mode = meta.split(b" ", 1)[0].decode("ascii", errors="replace")
+            head_modes[os.fsdecode(name)] = mode
+        for p in restore:
+            mode = head_modes.get(p)
+            if mode is None:
+                return None, "Refusing to revert %s: path is not present in HEAD." % p
+            if mode == "160000":
+                return None, "Refusing to revert submodule %s automatically." % p
+
+    # Enumerate ALL untracked AND ignored files on disk so a restore can never
+    # overwrite or delete content that was outside the listed tracked scope.
+    others_raw = git_raw(src, "ls-files", "--others", "-z")
+    if others_raw is None:
+        return None, "Could not inspect untracked files in %s." % src
+    untracked_files = {os.fsdecode(p) for p in others_raw.split(b"\0") if p}
+    untracked_children = {}
+    for uf in sorted(untracked_files):
+        for anc in _ancestors(uf):
+            untracked_children.setdefault(anc, uf)
+
+    collisions = []
+    src_root = pathlib.Path(src)
+    for p in restore:
+        if p in untracked_files:
+            collisions.append((p, p))
+            continue
+        if p in untracked_children:
+            collisions.append((p, untracked_children[p]))
+            continue
+        target_fs = src_root / p
+        if os.path.lexists(target_fs) and os.path.isdir(target_fs) and not os.path.islink(target_fs):
+            collisions.append((p, p + "/"))
+            continue
+        for anc in _ancestors(p):
+            anc_fs = src_root / anc
+            if anc in untracked_files:
+                collisions.append((p, anc))
+                break
+            if os.path.lexists(anc_fs) and (os.path.islink(anc_fs) or not os.path.isdir(anc_fs)):
+                collisions.append((p, anc))
+                break
+
+    if collisions:
+        details = "\n".join("  %s (collides with tracked path %s)" % (u, t) for t, u in collisions)
+        return None, (
+            "%s has untracked content in the way of tracked paths, so nothing was changed:\n%s\n"
+            "Move or remove those untracked paths first, then try again."
+        ) % (src, details)
+
+    return {"restore": restore, "unstage": unstage, "lines": lines}, None
+
+
+def apply_tracked_discard(src, plan):
+    """Apply a verified plan from plan_tracked_discard without `git reset --hard`."""
+    unstage = plan.get("unstage") or []
+    restore = plan.get("restore") or []
+    if unstage:
+        if git(src, "reset", "-q", "HEAD", "--", *[":(literal)" + p for p in unstage]) != 0:
+            return False
+    if restore:
+        if git(src, "restore", "--source=HEAD", "--staged", "--worktree", "--", *[":(literal)" + p for p in restore]) != 0:
+            return False
+    remaining = git_raw(src, "status", "--porcelain=v1", "-z", "--untracked-files=no")
+    return remaining == b""
+
+
 def ask(prompt, yes):
     if yes:
         return True
@@ -646,6 +806,7 @@ def install_locked(target_ref, label, yes, info, rebuild=False, src=None, discar
         except (TypeError, ValueError, KeyError):
             label = "the plugin"
     dirty = ""
+    discard_plan = None
     if src is not None:
         dirty = git(src, "status", "--porcelain", "--untracked-files=no", capture=True)
         if dirty is None:
@@ -655,24 +816,36 @@ def install_locked(target_ref, label, yes, info, rebuild=False, src=None, discar
             if not discard or first:
                 print("%s has local changes, so it is left alone:\n%s" % (src, dirty))
                 if not first:
-                    print("Commit or stash them, or run `hyprdrive update --discard-local` to discard them and update.")
+                    print("Commit or stash them, or run `hyprdrive update --discard-local` to revert tracked changes and update.")
                 else:
                     print("Commit or stash them, then run `%s` again." % again)
                 return 1
-            print("%s has local changes to tracked files:\n%s" % (src, dirty))
+            discard_plan, discard_err = plan_tracked_discard(src)
+            if discard_err:
+                print(discard_err)
+                return 1
+            print("%s has local changes to tracked files (untracked files will be kept):\n%s" % (src, "\n".join(discard_plan["lines"])))
         print("Checkout: %s" % src)
     else:
         print("No Hyprdrive checkout found: one will be cloned into %s." % CLONE_DIR)
     print(("Rebuilding %s." if rebuild and not first else "Installing %s.") % label)
     # Nothing is fetched, cloned or changed before this answer.
-    prompt = "Discard these local changes and go ahead?" if (dirty and discard and not first) else "Go ahead?"
+    prompt = "Revert these tracked changes and go ahead?" if (discard_plan is not None and not first) else "Go ahead?"
     if not ask(prompt, yes):
         print("Nothing changed.")
         return 0
-    if dirty and discard and not first:
-        # Tracked files only (never `git clean`): untracked files stay untouched.
-        if git(src, "reset", "--hard", "HEAD") != 0:
-            print("Could not discard local changes in %s. Nothing changed." % src)
+    if discard_plan is not None and not first:
+        # Re-verify immediately before writing so nothing added or changed while
+        # waiting for confirmation can ever be touched outside the confirmed list.
+        recheck_plan, recheck_err = plan_tracked_discard(src)
+        if recheck_err:
+            print(recheck_err)
+            return 1
+        if (recheck_plan["restore"], recheck_plan["unstage"]) != (discard_plan["restore"], discard_plan["unstage"]):
+            print("Local changes in %s changed while waiting for confirmation. Nothing changed." % src)
+            return 1
+        if not apply_tracked_discard(src, recheck_plan):
+            print("Could not revert tracked changes in %s. Nothing changed." % src)
             return 1
     back = None  # where the checkout was, to go back to if the build fails
     if not rebuild:
