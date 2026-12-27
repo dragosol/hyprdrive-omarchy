@@ -633,7 +633,7 @@ def plan_tracked_discard(src):
     others_raw = git_raw(src, "ls-files", "--others", "-z")
     if others_raw is None:
         return None, "Could not inspect untracked files in %s." % src
-    untracked_files = {os.fsdecode(p) for p in others_raw.split(b"\0") if p}
+    untracked_files = {os.fsdecode(p).rstrip("/") for p in others_raw.split(b"\0") if p}
     untracked_children = {}
     for uf in sorted(untracked_files):
         for anc in _ancestors(uf):
@@ -683,6 +683,102 @@ def apply_tracked_discard(src, plan):
             return False
     remaining = git_raw(src, "status", "--porcelain=v1", "-z", "--untracked-files=no")
     return remaining == b""
+
+
+def _list_tree_paths(src, rev):
+    """All tracked paths in rev's tree as a list of relative POSIX strings, or None."""
+    raw = git_raw(src, "ls-tree", "-r", "-z", "--name-only", rev)
+    if raw is None:
+        return None
+    return [os.fsdecode(p) for p in raw.split(b"\0") if p]
+
+
+def check_checkout_collisions(src, target_sha, extra_keep=()):
+    """Refuse checking out target_sha if any untracked or ignored file,
+    directory (including empty directories), or symlink on disk would be
+    overwritten or removed by the checkout, or sits at/above a path in
+    target_sha. Also protects paths in extra_keep (e.g. newly staged/renamed
+    files that --discard-local promised to keep on disk)."""
+    target_paths = _list_tree_paths(src, target_sha)
+    if target_paths is None:
+        return "Could not inspect target commit %s in %s." % (target_sha[:12], src)
+    head_sha = resolve_commit(src, "HEAD")
+    if head_sha:
+        head_list = _list_tree_paths(src, head_sha)
+        if head_list is None:
+            return "Could not inspect HEAD commit %s in %s." % (head_sha[:12], src)
+        head_paths = set(head_list)
+    else:
+        head_paths = set()
+    head_dirs = set()
+    for hp in head_paths:
+        head_dirs.update(_ancestors(hp))
+
+    others_raw = git_raw(src, "ls-files", "--others", "-z")
+    if others_raw is None:
+        return "Could not inspect untracked files in %s." % src
+    untracked_files = {os.fsdecode(p).rstrip("/") for p in others_raw.split(b"\0") if p}
+    for kp in extra_keep:
+        k = kp.rstrip("/")
+        if k:
+            untracked_files.add(k)
+    untracked_children = {}
+    for uf in sorted(untracked_files):
+        for anc in _ancestors(uf):
+            untracked_children.setdefault(anc, uf)
+
+    collisions = []
+    seen = set()
+
+    def add_collision(target_path, local_path):
+        key = (target_path, local_path)
+        if key not in seen:
+            seen.add(key)
+            collisions.append(key)
+
+    src_root = pathlib.Path(src)
+    for p in target_paths:
+        if p in untracked_files:
+            add_collision(p, p)
+            continue
+        if p in untracked_children:
+            add_collision(p, untracked_children[p])
+            continue
+        target_fs = src_root / p
+        if os.path.lexists(target_fs) and os.path.isdir(target_fs) and not os.path.islink(target_fs):
+            if p not in head_dirs:
+                add_collision(p, p + "/")
+                continue
+            extra_dir = None
+            for root_dir, dirnames, _ in os.walk(target_fs, followlinks=False):
+                for dn in dirnames:
+                    sub_fs = pathlib.Path(root_dir) / dn
+                    rel = sub_fs.relative_to(src_root).as_posix()
+                    if os.path.islink(sub_fs) or rel not in head_dirs:
+                        extra_dir = rel + ("" if os.path.islink(sub_fs) else "/")
+                        break
+                if extra_dir:
+                    break
+            if extra_dir:
+                add_collision(p, extra_dir)
+                continue
+        for anc in _ancestors(p):
+            if anc in untracked_files:
+                add_collision(p, anc)
+                break
+            if anc not in head_paths:
+                anc_fs = src_root / anc
+                if os.path.lexists(anc_fs) and (os.path.islink(anc_fs) or not os.path.isdir(anc_fs)):
+                    add_collision(p, anc)
+                    break
+
+    if collisions:
+        details = "\n".join("  %s (collides with %s in %s)" % (u, t, target_sha[:12]) for t, u in collisions)
+        return (
+            "%s has untracked or ignored content in the way of %s, so nothing was changed:\n%s\n"
+            "Move or remove those local paths first, then try again."
+        ) % (src, target_sha[:12], details)
+    return None
 
 
 def ask(prompt, yes):
@@ -834,6 +930,38 @@ def install_locked(target_ref, label, yes, info, rebuild=False, src=None, discar
     if not ask(prompt, yes):
         print("Nothing changed.")
         return 0
+    back_branch = None  # where the checkout was, to go back to if the build fails
+    back_sha = None
+    if not rebuild:
+        if src is None:
+            CLONE_DIR.parent.mkdir(parents=True, exist_ok=True)
+            branch = branch_of(lines_of(info)[0])
+            if run(["git", "clone", "-b", branch, "https://github.com/%s.git" % REPO, str(CLONE_DIR)]) != 0:
+                return 1
+            src = CLONE_DIR
+        else:
+            back_branch = git(src, "symbolic-ref", "-q", "--short", "HEAD", capture=True)
+            back_sha = resolve_commit(src, "HEAD")
+        if git(src, "fetch", "--tags", "origin") != 0:
+            return 1
+        if SHA_RE.fullmatch(target_ref) and git(src, "fetch", "origin", target_ref) != 0:
+            return 1
+        # The approved release's commit, resolved here once: the tag's commit,
+        # or exactly the SHA the marketplace approved. That object is checked
+        # out (on Omarchy the checkout is the settings panel) and exported.
+        sha = resolve_commit(src, target_ref)
+        if sha is None or (SHA_RE.fullmatch(target_ref) and sha != target_ref):
+            print("%s is not a commit in %s: nothing built." % (target_ref, src))
+            return 1
+        # Check release-checkout collisions BEFORE discarding tracked edits so
+        # a release that starts tracking a local ignored/untracked path (or a
+        # newly staged/renamed file we promised to keep) aborts cleanly without
+        # touching either tracked or untracked files.
+        extra_keep = discard_plan["unstage"] if (discard_plan is not None and not first) else ()
+        chk_err = check_checkout_collisions(src, sha, extra_keep=extra_keep)
+        if chk_err:
+            print(chk_err)
+            return 1
     if discard_plan is not None and not first:
         # Re-verify immediately before writing so nothing added or changed while
         # waiting for confirmation can ever be touched outside the confirmed list.
@@ -847,28 +975,14 @@ def install_locked(target_ref, label, yes, info, rebuild=False, src=None, discar
         if not apply_tracked_discard(src, recheck_plan):
             print("Could not revert tracked changes in %s. Nothing changed." % src)
             return 1
-    back = None  # where the checkout was, to go back to if the build fails
     if not rebuild:
-        if src is None:
-            CLONE_DIR.parent.mkdir(parents=True, exist_ok=True)
-            branch = branch_of(lines_of(info)[0])
-            if run(["git", "clone", "-b", branch, "https://github.com/%s.git" % REPO, str(CLONE_DIR)]) != 0:
-                return 1
-            src = CLONE_DIR
-        else:
-            back = git(src, "symbolic-ref", "-q", "--short", "HEAD", capture=True) or git(src, "rev-parse", "HEAD", capture=True)
-        if git(src, "fetch", "--tags", "origin") != 0:
+        # Re-check right before checkout and pass --no-overwrite-ignore so git
+        # can never silently overwrite an ignored file, directory, or symlink.
+        chk_err = check_checkout_collisions(src, sha)
+        if chk_err:
+            print(chk_err)
             return 1
-        if SHA_RE.fullmatch(target_ref) and git(src, "fetch", "origin", target_ref) != 0:
-            return 1
-        # The approved release's commit, resolved here once: the tag's commit,
-        # or exactly the SHA the marketplace approved. That object is checked
-        # out (on Omarchy the checkout is the settings panel) and exported.
-        sha = resolve_commit(src, target_ref)
-        if sha is None or (SHA_RE.fullmatch(target_ref) and sha != target_ref):
-            print("%s is not a commit in %s: nothing built." % (target_ref, src))
-            return 1
-        if git(src, "checkout", "--detach", sha) != 0:
+        if git(src, "checkout", "--detach", "--no-overwrite-ignore", sha) != 0:
             return 1
 
     def failed(what):
@@ -876,10 +990,24 @@ def install_locked(target_ref, label, yes, info, rebuild=False, src=None, discar
         # marketplace's checkout IS the settings panel, so a release checked
         # out and then not built left new settings driving the old plugin --
         # every change to a newer setting snapped back. Back where it was, the
-        # panel and the plugin it was built with match again.
+        # panel and the plugin it was built with match again -- unless rolling
+        # back would overwrite an untracked or ignored local file.
         print(what)
-        if back and git(src, "checkout", "-q", back) == 0:
-            print("%s is back where it was, so the settings still match the plugin you have." % src)
+        if back_sha:
+            rb_err = check_checkout_collisions(src, back_sha)
+            if rb_err:
+                print("Did not roll %s back to %s to protect local files:\n%s" % (src, back_branch or back_sha[:12], rb_err))
+                return 1
+            branch_sha = (git(src, "rev-parse", "--verify", "--quiet", "refs/heads/" + back_branch + "^{commit}", capture=True)
+                          if back_branch else None)
+            if back_branch and branch_sha == back_sha:
+                rc = git(src, "checkout", "-q", "--no-overwrite-ignore", back_branch)
+            else:
+                rc = git(src, "checkout", "-q", "--no-overwrite-ignore", "--detach", back_sha)
+            if rc == 0:
+                print("%s is back where it was, so the settings still match the plugin you have." % src)
+            else:
+                print("Could not roll %s back to %s (local files left untouched)." % (src, back_branch or back_sha[:12]))
         return 1
 
     prefix = info.get("prefix") or str(HOME / ".local")
@@ -964,7 +1092,7 @@ def install_locked(target_ref, label, yes, info, rebuild=False, src=None, discar
         if FLAVOR == "omarchy":
             print("The settings panel is that checkout, so it may not match this plugin.")
         print("To make them match again, either build what is checked out now: `hyprdrive update --rebuild`,")
-        print("or go back to what was built: `git -C %s checkout --detach %s`." % (shlex.quote(str(src)), sha))
+        print("or go back to what was built: `git -C %s checkout --detach --no-overwrite-ignore %s`." % (shlex.quote(str(src)), sha))
         return 1
     if shutil.which("hyprctl") and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         # NO RELOAD INTO A REPLACED HYPRLAND (review, 2026-11-09): after a
