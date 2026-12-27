@@ -459,6 +459,162 @@ with contextlib.redirect_stdout(shown), tempfile.TemporaryDirectory() as tmp:
         expect("reset\", \"--hard" not in (ROOT / "ui/bin/hyprdrive").read_text(),
                "%s: ui/bin/hyprdrive never runs git reset --hard" % flavor)
 
+        # 4d. #19263 follow-up: release and rollback checkout MUST NEVER overwrite
+        # ignored local files, directories (including empty ones), or symlinks.
+        # Build v3.0.0 (starts tracking src/ignored/evil.cpp, which is ignored in v2.0.0).
+        (work / "src/ignored").mkdir(exist_ok=True)
+        (work / "src/ignored/evil.cpp").write_text("RELEASE-TRACKED-OVERWRITE\n")
+        (work / "manifest.json").write_text('{"version": "3.0.0"}')
+        g(work, "add", "-f", "src/ignored/evil.cpp", "manifest.json")
+        g(work, "commit", "-q", "-m", "three-tracks-ignored")
+        g(work, "tag", "v3.0.0")
+        SHA3 = g(work, "rev-parse", "HEAD")
+
+        # v3.1.0 starts tracking ign_empty, ign_dir, ign_link as regular files.
+        g(work, "checkout", "-q", "v2.0.0")
+        (work / "ign_empty").write_text("TRACKED-FILE-EMPTY\n")
+        (work / "ign_dir").write_text("TRACKED-FILE-DIR\n")
+        (work / "ign_link").write_text("TRACKED-FILE-LINK\n")
+        (work / "manifest.json").write_text('{"version": "3.1.0"}')
+        g(work, "add", "-f", "ign_empty", "ign_dir", "ign_link", "manifest.json")
+        g(work, "commit", "-q", "-m", "three-one-tracks-ignored-shapes")
+        g(work, "tag", "v3.1.0")
+
+        # v4.0.0 tracks src/ignored/rb.txt; v4.1.0 stops tracking it and fails `make install`
+        # so rollback checkout runs from v4.1.0 back to v4.0.0.
+        g(work, "checkout", "-q", "v2.0.0")
+        (work / "src/ignored").mkdir(exist_ok=True)
+        (work / "src/ignored/rb.txt").write_text("TRACKED-IN-V4\n")
+        (work / "manifest.json").write_text('{"version": "4.0.0"}')
+        g(work, "add", "-f", "src/ignored/rb.txt", "manifest.json")
+        g(work, "commit", "-q", "-m", "four-tracks-rb")
+        g(work, "tag", "v4.0.0")
+        SHA4 = g(work, "rev-parse", "HEAD")
+        g(work, "rm", "-q", "src/ignored/rb.txt")
+        (work / "Makefile").write_text("install:\n\t@exit 2\n")
+        (work / "manifest.json").write_text('{"version": "4.1.0"}')
+        g(work, "commit", "-q", "-am", "four-one-untracks-rb-and-fails")
+        g(work, "tag", "v4.1.0")
+        SHA41 = g(work, "rev-parse", "HEAD")
+        g(work, "push", "-q", str(origin), "--tags")
+
+        # (i) Plain update to v3.0.0 refuses when release starts tracking ignored file.
+        (co / "installed.so").unlink(missing_ok=True)
+        (co / "src/ignored/evil.cpp").write_text("USER-IGNORED-SECRET\n")
+        rc = m.install("v3.0.0", "x", True, info)
+        expect(rc == 1 and g(co, "rev-parse", "HEAD") == SHA2
+               and (co / "src/ignored/evil.cpp").read_text() == "USER-IGNORED-SECRET\n"
+               and not (co / "installed.so").exists(),
+               "%s: release checkout refuses to overwrite ignored local file (rc %s)" % (flavor, rc))
+
+        # (ii) --discard-local with dirty tracked file + release tracking ignored file:
+        # refuses BEFORE reverting tracked edits or touching ignored file.
+        (co / "src/core/good.cpp").write_text("USER-DIRTY-KEEP\n")
+        rc = m.install("v3.0.0", "x", True, info, discard=True)
+        expect(rc == 1 and g(co, "rev-parse", "HEAD") == SHA2
+               and (co / "src/ignored/evil.cpp").read_text() == "USER-IGNORED-SECRET\n"
+               and (co / "src/core/good.cpp").read_text() == "USER-DIRTY-KEEP\n",
+               "%s: --discard-local refuses release colliding with ignored file before reverting tracked edits (rc %s)" % (flavor, rc))
+        g(co, "restore", "--source=HEAD", "--staged", "--worktree", "--", "src/core/good.cpp")
+
+        # (iii) --discard-local with newly staged (`git add -f`) ignored file colliding with v3.0.0:
+        # refuses without deleting or overwriting it.
+        g(co, "add", "-f", "src/ignored/evil.cpp")
+        rc = m.install("v3.0.0", "x", True, info, discard=True)
+        expect(rc == 1 and g(co, "rev-parse", "HEAD") == SHA2
+               and (co / "src/ignored/evil.cpp").read_text() == "USER-IGNORED-SECRET\n",
+               "%s: --discard-local refuses release colliding with newly staged ignored file (rc %s)" % (flavor, rc))
+        g(co, "reset", "-q", "HEAD", "--", "src/ignored/evil.cpp")
+
+        # (iv) Release checkout refuses ignored empty dir, non-empty dir, and external symlink.
+        (co / ".git/info/exclude").write_text("ign_empty/\nign_dir/\nign_link\n")
+        (co / "ign_empty").mkdir()
+        rc = m.install("v3.1.0", "x", True, info)
+        expect(rc == 1 and (co / "ign_empty").is_dir() and g(co, "rev-parse", "HEAD") == SHA2,
+               "%s: release checkout refuses ignored empty directory at tracked path (rc %s)" % (flavor, rc))
+        (co / "ign_empty").rmdir()
+
+        (co / "ign_dir").mkdir()
+        (co / "ign_dir/keep.txt").write_text("KEEP-IGNORED-DIR\n")
+        rc = m.install("v3.1.0", "x", True, info)
+        expect(rc == 1 and (co / "ign_dir/keep.txt").read_text() == "KEEP-IGNORED-DIR\n" and g(co, "rev-parse", "HEAD") == SHA2,
+               "%s: release checkout refuses ignored non-empty directory at tracked path (rc %s)" % (flavor, rc))
+        shutil.rmtree(co / "ign_dir")
+
+        os.symlink(outside / "good.cpp", co / "ign_link")
+        rc = m.install("v3.1.0", "x", True, info)
+        expect(rc == 1 and (co / "ign_link").is_symlink() and (outside / "good.cpp").read_text() == "OUTSIDE-SECRET\n"
+               and g(co, "rev-parse", "HEAD") == SHA2,
+               "%s: release checkout refuses ignored symlink at tracked path (rc %s)" % (flavor, rc))
+        (co / "ign_link").unlink()
+        (co / ".git/info/exclude").write_text("")
+
+        # (v) Release checkout TOCTOU race: ignored file appears right after pre-check,
+        # right before `git checkout --detach --no-overwrite-ignore`.
+        (co / "src/ignored/evil.cpp").unlink()
+        raced_fwd = [False]
+        def race_fwd_git(src_arg, *a, capture=False):
+            if not raced_fwd[0] and pathlib.Path(src_arg) == co and a[:2] == ("checkout", "--detach"):
+                raced_fwd[0] = True
+                (co / "src/ignored/evil.cpp").write_text("RACED-IGNORED-FILE\n")
+            return real_git(src_arg, *a, capture=capture)
+        m.git = race_fwd_git
+        rc = m.install("v3.0.0", "x", True, info)
+        m.git = real_git
+        expect(rc == 1 and g(co, "rev-parse", "HEAD") == SHA2
+               and (co / "src/ignored/evil.cpp").read_text() == "RACED-IGNORED-FILE\n",
+               "%s: --no-overwrite-ignore blocks TOCTOU ignored file on release checkout (rc %s)" % (flavor, rc))
+        (co / "src/ignored/evil.cpp").write_text("EVIL-IGNORED\n")
+
+        # (vi) Rollback checkout refuses to overwrite an ignored file created before rollback.
+        g(co, "checkout", "-q", "--detach", SHA4)
+        def fail_make_with_ignored(cmd, cwd=None, env=None):
+            if cmd[:2] == ["make", "install"]:
+                (co / "src/ignored").mkdir(exist_ok=True)
+                (co / "src/ignored/rb.txt").write_text("LOCAL-DURING-BUILD\n")
+                return 2
+            return real_run(cmd, cwd, env)
+        m.run = fail_make_with_ignored
+        rc = m.install("v4.1.0", "x", True, info)
+        m.run = real_run
+        expect(rc == 1 and (co / "src/ignored/rb.txt").read_text() == "LOCAL-DURING-BUILD\n"
+               and g(co, "rev-parse", "HEAD") == SHA41,
+               "%s: rollback checkout refuses to overwrite ignored file on disk (rc %s)" % (flavor, rc))
+
+        # (vii) Rollback checkout TOCTOU race: ignored file appears after rollback pre-check,
+        # right before `git checkout -q --no-overwrite-ignore`.
+        (co / "src/ignored/rb.txt").unlink()
+        g(co, "checkout", "-q", "--detach", SHA4)
+        raced_rb = [False]
+        def race_rb_git(src_arg, *a, capture=False):
+            if not raced_rb[0] and pathlib.Path(src_arg) == co and a[:2] == ("checkout", "-q"):
+                raced_rb[0] = True
+                (co / "src/ignored").mkdir(exist_ok=True)
+                (co / "src/ignored/rb.txt").write_text("RACED-ROLLBACK-IGNORED\n")
+            return real_git(src_arg, *a, capture=capture)
+        m.git = race_rb_git
+        rc = m.install("v4.1.0", "x", True, info)
+        m.git = real_git
+        expect(rc == 1 and (co / "src/ignored/rb.txt").read_text() == "RACED-ROLLBACK-IGNORED\n"
+               and g(co, "rev-parse", "HEAD") == SHA41,
+               "%s: --no-overwrite-ignore blocks TOCTOU ignored file on rollback checkout (rc %s)" % (flavor, rc))
+
+        # (viii) Clean rollback without any ignored collision still restores v4.0.0.
+        (co / "src/ignored/rb.txt").unlink()
+        g(co, "checkout", "-q", "--detach", SHA4)
+        rc = m.install("v4.1.0", "x", True, info)
+        expect(rc == 1 and g(co, "rev-parse", "HEAD") == SHA4
+               and (co / "src/ignored/rb.txt").read_text() == "TRACKED-IN-V4\n",
+               "%s: clean rollback without collision still returns checkout to v4.0.0 (rc %s)" % (flavor, rc))
+        g(co, "checkout", "-q", "--detach", SHA2)
+
+        # (ix-b) Every git checkout call in ui/bin/hyprdrive passes --no-overwrite-ignore.
+        cli_src = (ROOT / "ui/bin/hyprdrive").read_text()
+        bad_checkouts = [l.strip() for l in cli_src.splitlines()
+                         if re.search(r'\bgit\([^)]*"checkout"', l) and "--no-overwrite-ignore" not in l]
+        expect(not bad_checkouts,
+               "%s: every git checkout call in ui/bin/hyprdrive uses --no-overwrite-ignore (%r)" % (flavor, bad_checkouts))
+
         # 5. shell-stale, asked after a reload: the hdpanel installed with the
         # plugin answers, about the panel the shell loads -- never the hdpanel
         # beside the CLI, which run from a checkout is the checkout's.
